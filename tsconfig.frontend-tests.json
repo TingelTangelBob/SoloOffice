@@ -45,6 +45,7 @@
     "src/utils/dashboardPeriod.ts",
     "src/utils/calendarJobTitle.ts",
     "src/utils/euerAllowanceDays.ts",
+    "src/utils/euerAllowanceDraft.ts",
     "src/utils/taxDashboardDisplay.ts",
     "src/utils/serialStateWriter.ts",
     "src/utils/documentTemplateWrites.ts",
