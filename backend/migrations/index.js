@@ -67,6 +67,8 @@ import * as migration058 from './058_invoice_item_course_names.js';
 import * as migration059 from './059_work_location_days.js';
 import * as migration060 from './060_recurring_expense_archive.js';
 import * as migration061 from './061_euer_forecasts.js';
+import * as migration062 from './062_euer_allowance_series.js';
+import * as migration063 from './063_income_tax_items.js';
 
 // List of all migrations in execution order
 export const migrations = [
@@ -131,6 +133,8 @@ export const migrations = [
   migration059,
   migration060,
   migration061,
+  migration062,
+  migration063,
 ];
 
 /**

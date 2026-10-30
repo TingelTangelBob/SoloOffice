@@ -2,6 +2,7 @@ import express from 'express';
 import { pool, query } from '../database.js';
 import { normalizeEuerVatFields } from '../utils/euerVatValidation.js';
 import { assertDateOnly } from '../shared/recurrence.js';
+import { EUER_ALLOWANCE_KINDS, getAllowanceDefinition } from '../shared/allowances.js';
 
 // pg liefert DATE als lokale Mitternacht; String(Date) ergäbe kein ISO-Datum.
 const storedDateKey = value => assertDateOnly(value);
@@ -39,6 +40,10 @@ function toEntry(row) {
     customerId: row.customer_id || undefined,
     status: row.status || 'active',
     correctionReason: row.correction_reason || undefined,
+    allowanceKind: row.allowance_kind || null,
+    allowanceMethod: row.allowance_method || null,
+    allowanceSeriesId: row.allowance_series_id || null,
+    allowanceDetails: row.allowance_details || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -72,6 +77,31 @@ async function syncInvoicePaymentStatus(client, invoiceId) {
   `, [invoiceId]);
 }
 
+const ALLOWANCE_DETAILS_MAX_LENGTH = 8000;
+
+/**
+ * Optionaler Rechenweg eines Pauschalpostens. Zeitanteilige Monatsanteile
+ * entstehen ausschließlich über /api/euer-allowances; hier sind nur Pro-Einheit-
+ * und Einmalposten zulässig. Gibt `null` (keine Angaben), ein Objekt oder einen
+ * Fehlertext zurück.
+ */
+export function normalizeAllowanceFields(data, { seriesAllowed = false } = {}) {
+  const kind = data.allowanceKind ?? null;
+  const method = data.allowanceMethod ?? null;
+  const details = data.allowanceDetails ?? null;
+  const seriesId = data.allowanceSeriesId ?? null;
+  if (kind === null && method === null && details === null && seriesId === null) return null;
+  if (data.category !== 'allowance' || data.entryType !== 'expense') return 'Rechenweg-Angaben sind nur bei Pauschalen als Ausgabe möglich.';
+  if (!EUER_ALLOWANCE_KINDS.includes(kind)) return 'Ungültige Art der Pauschale.';
+  const definition = getAllowanceDefinition(kind);
+  if (!definition.methods.includes(method)) return 'Der Rechenweg passt nicht zur Art der Pauschale.';
+  if (seriesId !== null && (!seriesAllowed || !uuidPattern.test(String(seriesId)))) return 'Monatsanteile zeitanteiliger Pauschalen werden über die Pauschale selbst verwaltet.';
+  if (method === 'time_proportional' && seriesId === null) return 'Zeitanteilige Pauschalen werden über „Pauschale erfassen“ angelegt.';
+  if (details !== null && (typeof details !== 'object' || Array.isArray(details))) return 'Ungültige Berechnungsgrundlage.';
+  if (details !== null && JSON.stringify(details).length > ALLOWANCE_DETAILS_MAX_LENGTH) return 'Die Berechnungsgrundlage ist zu umfangreich.';
+  return { kind, method, details, seriesId };
+}
+
 function validateEntry(data, allowRecurringSource = false) {
   const entryType = String(data.entryType || '');
   const entryDate = String(data.entryDate || '');
@@ -90,13 +120,15 @@ function validateEntry(data, allowRecurringSource = false) {
   if (!categories.has(category)) return 'Ungültige Kategorie.';
   if (!Number.isFinite(amount) || amount < 0) return 'Der Betrag muss eine positive Zahl sein.';
   if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) return 'Der MwSt.-Satz muss zwischen 0 und 100 liegen.';
-  if (!sourceTypes.has(sourceType) && !(allowRecurringSource && sourceType === 'recurring_expense')) return 'Ungültige Buchungsquelle.';
+  if (!sourceTypes.has(sourceType) && !(allowRecurringSource === true && sourceType === 'recurring_expense')) return 'Ungültige Buchungsquelle.';
   if (sourceId && !uuidPattern.test(sourceId)) return 'Ungültige Quellenreferenz.';
   if (externalReference.length > 255) return 'Die externe Zahlungs-ID darf höchstens 255 Zeichen enthalten.';
   if (data.correctionReason && String(data.correctionReason).length > 500) return 'Der Korrekturgrund darf höchstens 500 Zeichen enthalten.';
   if (data.customerId && !uuidPattern.test(String(data.customerId))) return 'Ungültiger Kundenbezug.';
   const vat = normalizeEuerVatFields(data, entryType, amount, taxRate);
   if (vat.error) return vat.error;
+  const allowance = normalizeAllowanceFields({ ...data, entryType, category }, { seriesAllowed: allowRecurringSource === 'series' });
+  if (typeof allowance === 'string') return allowance;
 
   return null;
 }
@@ -174,7 +206,8 @@ async function validateSource(data, currentId = null, executor = query) {
 
 const entryColumns = `id, entry_type, entry_date, document_date, description, category, amount, tax_rate,
   vat_treatment, net_amount, vat_amount, input_tax_deductible, euer_year, notes,
-  source_type, source_id, external_reference, customer_id, status, correction_reason, created_at, updated_at`;
+  source_type, source_id, external_reference, customer_id, status, correction_reason,
+  allowance_kind, allowance_method, allowance_series_id, allowance_details, created_at, updated_at`;
 
 // Ein Kundenbezug gilt nur für Einnahmen ohne Rechnung; Zahlungen zu
 // Rechnungen erhalten den Kunden über die Rechnung.
@@ -257,6 +290,7 @@ router.post('/', async (req, res, next) => {
       sourceType = 'manual', sourceId, externalReference, correctionReason,
       documentDate = null, vatTreatment = null, netAmount = null, vatAmount = null, inputTaxDeductible = null,
     } = req.body;
+    const allowance = normalizeAllowanceFields(req.body);
     const customer = await resolveCustomerId({ ...req.body, sourceType }, client.query.bind(client));
     if (customer.error) {
       await client.query('ROLLBACK');
@@ -265,13 +299,15 @@ router.post('/', async (req, res, next) => {
     const result = await client.query(`
       INSERT INTO euer_entries
         (entry_type, entry_date, description, category, amount, tax_rate, notes, source_type, source_id, external_reference, correction_reason, customer_id,
-         document_date, vat_treatment, net_amount, vat_amount, input_tax_deductible)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         document_date, vat_treatment, net_amount, vat_amount, input_tax_deductible,
+         allowance_kind, allowance_method, allowance_details)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
       RETURNING ${entryColumns}
     `, [
       entryType, entryDate, String(description).trim(), category, Number(amount), Number(taxRate),
       notes || null, sourceType, sourceId || null, externalReference || null, correctionReason || null, customer.customerId,
       documentDate || null, vatTreatment || null, netAmount ?? null, vatAmount ?? null, inputTaxDeductible ?? null,
+      allowance?.kind ?? null, allowance?.method ?? null, allowance?.details == null ? null : JSON.stringify(allowance.details),
     ]);
     if (sourceType === 'receipt') {
       const receiptResult = await client.query(`
@@ -327,7 +363,19 @@ router.put('/:id', async (req, res, next) => {
       sourceType: req.body.sourceType || current.sourceType || 'manual',
       sourceId: req.body.sourceId === '' ? undefined : (req.body.sourceId ?? current.sourceId),
     };
-    const allowRecurringSource = current.sourceType === 'recurring_expense' && merged.sourceId === current.sourceId;
+    // Ein Monatsanteil bleibt Teil seiner Reihe; die Reihe selbst ist nicht änderbar.
+    merged.allowanceSeriesId = current.allowanceSeriesId;
+    if (!current.allowanceSeriesId && (merged.category !== 'allowance' || merged.entryType !== 'expense')) {
+      // Wird ein Pauschalposten umkategorisiert, entfällt sein Rechenweg.
+      Object.assign(merged, { allowanceKind: null, allowanceMethod: null, allowanceDetails: null });
+    }
+    if (current.allowanceSeriesId && (merged.allowanceKind !== current.allowanceKind || merged.allowanceMethod !== current.allowanceMethod
+      || merged.category !== 'allowance' || merged.entryType !== 'expense')) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Art und Rechenweg eines Monatsanteils bleiben erhalten.' });
+    }
+    const allowRecurringSource = current.sourceType === 'recurring_expense' && merged.sourceId === current.sourceId
+      ? true : current.allowanceSeriesId ? 'series' : false;
     if (current.sourceType === 'recurring_expense' && merged.sourceType !== current.sourceType) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Der Quellenverweis einer Fixkostenbuchung bleibt erhalten.' });
@@ -355,7 +403,7 @@ router.put('/:id', async (req, res, next) => {
           tax_rate = $6, notes = $7, source_type = $8, source_id = $9,
           external_reference = $10, correction_reason = $11, customer_id = $12,
           document_date = $13, vat_treatment = $14, net_amount = $15, vat_amount = $16,
-          input_tax_deductible = $17, updated_at = NOW()
+          input_tax_deductible = $17, allowance_kind = $19, allowance_method = $20, allowance_details = $21, updated_at = NOW()
       WHERE id = $18 AND status = 'active'
       RETURNING ${entryColumns}
     `, [
@@ -364,6 +412,8 @@ router.put('/:id', async (req, res, next) => {
       merged.sourceType, merged.sourceId || null, merged.externalReference || null, merged.correctionReason || null,
       customer.customerId, merged.documentDate || null, merged.vatTreatment || null, merged.netAmount ?? null,
       merged.vatAmount ?? null, merged.inputTaxDeductible ?? null, req.params.id,
+      merged.allowanceKind ?? null, merged.allowanceMethod ?? null,
+      merged.allowanceDetails == null ? null : JSON.stringify(merged.allowanceDetails),
     ]);
     if (result.rows.length === 0) {
       await client.query('ROLLBACK');
