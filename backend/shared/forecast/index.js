@@ -2,7 +2,8 @@ import { resolveTaxParams } from '../taxParams/index.js';
 import { calculateSocial, chamberContribution } from './social.js';
 import { calculateTaxes } from './tax.js';
 import { calculateThresholds } from './thresholds.js';
-import { addDays, assertDateOnly, nextOccurrence, occurrenceOnOrAfter, isRecurringExpenseDue } from '../recurrence.js';
+import { addDays, assertDateOnly } from '../recurrence.js';
+import { dueDates, expensePrice } from './schedule.js';
 
 const round = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const amount = value => Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -50,28 +51,6 @@ function totals(entries, year, cutoff, startDate = null, asOfDate = cutoff) {
     }
   }
   return monthly.map(item => Object.fromEntries(Object.entries(item).map(([key, value]) => [key, round(value)])));
-}
-
-function expensePrice(expense, date) {
-  let price = { amount: amount(expense.amountGross ?? expense.amount), taxRate: expense.taxRate == null ? null : amount(expense.taxRate) };
-  for (const change of expense.priceChanges || expense.price_changes || []) {
-    if (String(change.validFrom) <= date) price = { amount: amount(change.amountGross ?? change.amount), taxRate: change.taxRate == null ? price.taxRate : amount(change.taxRate) };
-  }
-  return price;
-}
-
-function dueDates(expense, year, fromDate) {
-  const start = datePart(expense.startDate ?? expense.start_date);
-  const interval = Math.max(1, Number(expense.intervalCount ?? expense.intervalValue ?? expense.interval_value) || 1);
-  const unit = expense.intervalUnit ?? expense.interval_unit ?? (expense.interval === 'yearly' ? 'year' : 'month');
-  const recurrenceUnit = unit === 'weeks' ? 'week' : unit === 'months' ? 'month' : unit;
-  let due = occurrenceOnOrAfter(start, `${year}-01-01`, interval, recurrenceUnit);
-  const list = [];
-  for (let count = 0; count < 500 && due.slice(0, 4) === String(year); count += 1) {
-    if (due >= fromDate && isRecurringExpenseDue(expense, due)) list.push(due);
-    due = nextOccurrence(start, due, interval, recurrenceUnit);
-  }
-  return list;
 }
 
 function fixedSchedule(expenses, runs, year, nowDate, warnings) {
