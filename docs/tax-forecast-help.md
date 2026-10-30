@@ -14,3 +14,9 @@ Registry-Eintrag.
 Alle Rechts- und Haftungstexte sind Entwürfe und vor einer Veröffentlichung
 anwaltlich zu prüfen. Die Schätzungen sind unverbindliche Arbeitswerte; sie
 stellen keine Steuer- oder Rechtsberatung und keine amtliche Erklärung dar.
+
+Die EÜR-Jahresprognose (Ist, automatisch, manuell geplant) ist davon getrennt
+und fließt nicht in die Steuerschätzung ein. Pauschalen-Katalog mit
+Rechenwegen und amtlichen Quellen: `backend/shared/allowances.js`; dort sind
+keine gesetzlichen Werte hinterlegt (`suggestions` bleibt leer, bis Variante
+A/B/C entschieden ist). Beschreibung: [`steuern-abgaben.md`](steuern-abgaben.md).

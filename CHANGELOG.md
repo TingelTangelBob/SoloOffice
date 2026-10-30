@@ -13,6 +13,17 @@ Alle relevanten Änderungen an SoloOffice werden hier versioniert dokumentiert.
   und löschen. Sie werden getrennt ausgewiesen und fließen nicht in Exporte,
   USt-Auswertungen oder Steuerberechnungen ein.
 - EÜR-Buchungszeilen wurden in Tabellen- und Mobilansicht verdichtet.
+- Pauschalen haben eine Art mit Rechenweg: zeitanteilig (Jahresbetrag auf
+  Monate verteilt, Restcent im letzten Monat), pro Einheit (z. B. Tage,
+  Kilometer, Verpflegungsstufen mit eigenem Satz und optionalen Jahresgrenzen)
+  oder einmalig. Gesetzliche Werte werden weiterhin nicht vorgegeben.
+- Prüfhinweise erkennen doppelt erfasste Pauschalen, Homeoffice neben
+  Arbeitszimmer, überschrittene eigene Grenzen und private Posten in der EÜR.
+- Posten nur für die Einkommensteuererklärung werden getrennt geführt und
+  zählen nicht zur EÜR.
+- Die EÜR-Prognose trennt Ist, automatisch (künftige Fixkosten, offene
+  Pauschalmonate, optionale Einnahmen-Hochrechnung) und manuell geplant; die
+  Monatsübersicht kann Werte inklusive Prognose mit Jahressumme zeigen.
 
 ## v0.9.11b – Vorlagen, Dokumente und verlässliche Auswertungen (23. Oktober 2026)
 
