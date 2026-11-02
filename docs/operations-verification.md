@@ -173,3 +173,64 @@ Die technische Prüfung ersetzt weder Anmeldung mit einem echten Konto noch
 SMTP-Zustellung, Fachabläufe, OCR-Qualität, Responsive-Prüfung oder externe
 E-Rechnungsvalidatoren. Diese Punkte bleiben in der
 [manuellen Release-Checkliste](manual-release-checklist.md) getrennt geführt.
+
+## Anonymer Staging-Smoke-Test
+
+Der lesende Smoke-Test aus `scripts/smoke-staging.mjs` prüft Startseite, Assets,
+`/healthz` und den anonymen `401`-Schutz von `/api/auth/me`. Er meldet keine
+Zugangsdaten und führt keine Anmeldung oder Schreibaktion aus:
+
+```bash
+node scripts/smoke-staging.mjs
+```
+
+Eine andere HTTPS-Instanz kann als einzelnes Argument übergeben werden. Der
+Build-Commit wird nicht über eine öffentliche HTTP-Antwort veröffentlicht und
+muss separat über Server-Image-Labels oder einen freigegebenen Verify belegt
+werden.
+
+## Dashboard-Kennzahlen über den Control Plane
+
+SO-41 stellt `GET /api/dashboard/v1/kennzahlen` als getrennten, nur lesenden
+Listener bereit. Der Listener ist in der Control Plane implementiert, aber auf
+Staging am 02.11.2026 noch nicht aktiv: Port `8101` antwortete nicht und der
+Kennzahlenpfad auf dem normalen Control-Plane-Port lieferte `404`. Bis zur
+Freigabe bleibt das Dashboard ohne SoloOffice-Kennzahlen.
+
+### Betreiber-Checkliste für Staging
+
+Diese Schritte sind noch nicht auf dem Server ausgeführt:
+
+1. Token mit einem kryptografischen Zufallsgenerator auf dem Mac erzeugen
+   (siehe `PROJEKT-KENNZAHLEN.md`). Den Klartext direkt in den geschützten
+   Kennzahlenquellen-Eintrag im Dashboard übernehmen. Nicht in Shell-History,
+   Logs, Ticket oder Serverdatei ablegen.
+2. Den berechneten SHA-256-Wert als
+   `DASHBOARD_KENNZAHLEN_TOKEN_SHA256=<SHA256_HEX>` in
+   `/opt/solooffice-staging/control-plane/.env` setzen. Nur den Hash auf dem
+   Server speichern.
+3. In derselben Datei `DASHBOARD_KENNZAHLEN_HOSTPORT=8101` und
+   `DASHBOARD_KENNZAHLEN_PORT=3011` setzen. Der Compose-Overlay bindet den
+   Hostport nur als `127.0.0.1:8101` ein; den Listener nicht öffentlich
+   veröffentlichen.
+4. Vor dem Umschalten ein vollständiges Backup erstellen. Den Control Plane
+   aus dem freigegebenen Quellstand mit `docker compose config` prüfen und den
+   Stack gemäß Betreiber-Deployablauf neu erstellen. Dabei keine vollständige
+   Compose-Ausgabe in Tickets oder Logs kopieren.
+5. Lesend mit `docker compose ps`, `docker port <CP_CONTAINER> 3011/tcp` und
+   `ss -ltnp` prüfen, dass `127.0.0.1:8101` aktiv ist. Ein Aufruf ohne Token
+   muss `401` liefern; mit dem nur im Dashboard gehaltenen Token muss der
+   Antwortstatus `200` sein.
+6. Den Dashboard-SSH-Tunnel einrichten: lokal `127.0.0.1:18702` auf
+   Server-Loopback `127.0.0.1:8101` weiterleiten. Als Quelle den Pfad
+   `/api/dashboard/v1/kennzahlen` verwenden und „über SSH-Tunnel“ markieren.
+   `PROJEKT-KENNZAHLEN.md` beschreibt dafür den Tunnelzugang und die
+   Dashboard-Quelle.
+7. `bash control-plane/deploy/hetzner/verify.sh staging` ausführen. Der
+   Verify muss den Loopback-Port und `401` ohne Token bestätigen; anschließend
+   einen authentifizierten Testabruf aus dem Dashboard durchführen.
+
+Keine der oben genannten Serveränderungen wurde im Rahmen des Lesetests
+ausgeführt. Die Control-Plane-Verifikation prüft Hostport, Hash-Format,
+Loopback-Bindung und den anonymen `401`-Status, ohne Hash oder Token
+auszugeben.
