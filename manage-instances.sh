@@ -315,6 +315,11 @@ backup_instance() {
     # Keep the complete backup set private even when the host uses a permissive
     # default umask.
     umask 077
+    local retention_days="${BACKUP_KEEP_DAYS:-14}"
+    if [[ ! "$retention_days" =~ ^[1-9][0-9]{0,3}$ ]]; then
+        print_error "BACKUP_KEEP_DAYS muss eine ganze Zahl zwischen 1 und 9999 sein."
+        return 1
+    fi
 
     # Get database configuration
     local DB_NAME
@@ -519,6 +524,17 @@ backup_instance() {
             return 1
         fi
     fi
+
+    local old_backup old_timestamp retention_minutes
+    retention_minutes=$((retention_days * 1440))
+    while IFS= read -r -d '' old_backup; do
+        old_timestamp="${old_backup##*/backup_${instance_name}_}"
+        old_timestamp="${old_timestamp%.sql}"
+        rm -f -- "$old_backup" \
+            "${backup_dir}/env_${instance_name}_${old_timestamp}" \
+            "${backup_dir}/env_backend_${instance_name}_${old_timestamp}"
+    done < <(find "$backup_dir" -maxdepth 1 -type f \
+        -name "backup_${instance_name}_*.sql" -mmin "+$retention_minutes" -print0)
 
     print_success "Backup erfolgreich erstellt!"
     print_info "Dateien:"
