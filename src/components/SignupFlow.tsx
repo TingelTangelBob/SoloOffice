@@ -35,6 +35,7 @@ interface SignupFlowProps {
   params: SignupParams;
   legalLinks: { agb: string; datenschutz: string };
   onBackToLogin: () => void;
+  onFormVisibilityChange: (visible: boolean) => void;
 }
 
 const inputClass = 'mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100';
@@ -58,7 +59,7 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   return message ? <span id={id} className="mt-1 block text-xs text-red-700">{message}</span> : null;
 }
 
-export function SignupFlow({ params, legalLinks, onBackToLogin }: SignupFlowProps) {
+export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibilityChange }: SignupFlowProps) {
   const initialStep = (): Step => {
     if (params.verify) return 'verifying';
     if (params.checkout === 'success') return readStatusToken() ? 'wait' : 'thanks';
@@ -87,6 +88,10 @@ export function SignupFlow({ params, legalLinks, onBackToLogin }: SignupFlowProp
   const focusInviteError = useRef(false);
   const previousStep = useRef<Step>(step);
   const initialParams = useRef(params);
+
+  // Die Auswahl bleibt beim Formular sichtbar, nicht aber bei Bestätigung,
+  // Zahlung und Warteschritten, die einen eigenen Rückweg besitzen.
+  useEffect(() => { onFormVisibilityChange(step === 'form'); }, [onFormVisibilityChange, step]);
 
   // Tokens gehören nicht in Adressleiste, Verlauf oder Weitergabe.
   useEffect(() => {
@@ -343,7 +348,6 @@ export function SignupFlow({ params, legalLinks, onBackToLogin }: SignupFlowProp
             Konto erstellen
           </button>
         </form>
-        {back('Schon ein Konto? Anmelden')}
       </>
     );
   } else if (step === 'sent') {

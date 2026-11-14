@@ -24,8 +24,9 @@ export function AuthPage() {
   const [resetToken, setResetToken] = useState(() => searchParams.get('resetPassword') || '');
   const [mode, setMode] = useState<AuthMode>(() => (searchParams.get('resetPassword') ? 'reset' : 'login'));
   // Registrierung über das Control Plane (`signupAvailable`): ersetzt die eigene Registrierung der Fachapp.
-  const [signupParams] = useState(() => readSignupParams(window.location.search));
+  const [signupParams, setSignupParams] = useState(() => readSignupParams(window.location.search));
   const [signupAvailable, setSignupAvailable] = useState<boolean | null>(null);
+  const [signupFormVisible, setSignupFormVisible] = useState(() => !signupParams.verify && !signupParams.checkout);
 
   useEffect(() => {
     let active = true;
@@ -132,7 +133,7 @@ export function AuthPage() {
 
   return (
     <main className="relative isolate flex min-h-screen items-center justify-center overflow-hidden px-4 py-8" style={{ background: 'linear-gradient(180deg, #fff 0%, #fbfdff 45%, #eef4fe 100%)' }}>
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={{ background: `url("${import.meta.env.BASE_URL}berglandschaft.svg") center bottom / max(100%, 1600px) auto no-repeat, radial-gradient(ellipse at 50% 85%, #dbeafe 0%, transparent 65%)` }} />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={{ background: `url("${import.meta.env.BASE_URL}berglandschaft.svg?v=2") center bottom / max(100%, 1600px) auto no-repeat, radial-gradient(ellipse at 50% 85%, #dbeafe 0%, transparent 65%)` }} />
       <section className={`w-full ${mode === 'signup' ? 'max-w-2xl' : 'max-w-md'} rounded-2xl bg-white p-6 shadow-xl shadow-blue-950/10 sm:p-8`}>
         <div className="mb-6 text-center">
           <div className="inline-flex items-center gap-2.5 text-gray-900">
@@ -148,23 +149,27 @@ export function AuthPage() {
           <h1 className="mt-2 text-sm font-normal text-gray-500">{title}</h1>
         </div>
 
-        {!invitationToken && mode !== 'signup' && (mode === 'login' || mode === 'register') && (
-          <div className="mb-6 grid grid-cols-2 rounded-lg bg-gray-100 p-1">
-            {(['login', 'register'] as AuthMode[]).map(option => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => selectMode(option === 'register' && signupAvailable ? 'signup' : option)}
-                className={`rounded-md px-3 py-2 text-sm font-medium transition ${mode === option ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
-              >
-                {option === 'login' ? 'Anmelden' : signupAvailable ? 'Konto erstellen' : 'Registrieren'}
-              </button>
-            ))}
+        {!invitationToken && (mode === 'login' || mode === 'register' || (mode === 'signup' && signupFormVisible)) && (
+          <div role="group" aria-label="Anmeldung oder Konto erstellen" className="mb-6 grid grid-cols-2 rounded-lg bg-gray-100 p-1">
+            {(['login', 'register'] as AuthMode[]).map(option => {
+              const active = option === 'login' ? mode === 'login' : mode === 'register' || mode === 'signup';
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => selectMode(option === 'register' && signupAvailable ? 'signup' : option)}
+                  aria-pressed={active}
+                  className={`rounded-md px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${active ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
+                >
+                  {option === 'login' ? 'Anmelden' : signupAvailable ? 'Konto erstellen' : 'Registrieren'}
+                </button>
+              );
+            })}
           </div>
         )}
 
         {mode === 'signup' ? (
-          <SignupFlow params={signupParams} legalLinks={legalLinks} onBackToLogin={() => selectMode('login')} />
+          <SignupFlow params={signupParams} legalLinks={legalLinks} onBackToLogin={() => { setSignupParams(readSignupParams(window.location.search)); selectMode('login'); }} onFormVisibilityChange={setSignupFormVisible} />
         ) : (
         <form onSubmit={handleSubmit} className="form-consistent-fields space-y-4" autoComplete="on">
           {(isRegistration || isInvitation) && (
