@@ -96,8 +96,8 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
   // Tokens gehören nicht in Adressleiste, Verlauf oder Weitergabe.
   useEffect(() => {
     try {
-      const { verify, checkout, invite, register } = initialParams.current;
-      if (verify || checkout || invite || register) window.history.replaceState(window.history.state, '', stripSignupParams(window.location.href));
+      const { verify, checkout, invite, referral, register } = initialParams.current;
+      if (verify || checkout || invite || referral || register) window.history.replaceState(window.history.state, '', stripSignupParams(window.location.href));
     } catch { /* Adresse bleibt, wie sie ist. */ }
   }, []);
 
@@ -117,11 +117,11 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
 
   // Ein Serverfehler zum optionalen Code muss auch bei geschlossenem Bereich sichtbar sein.
   useEffect(() => {
-    if (focusInviteError.current && errors.inviteToken && (config?.inviteRequired || showMore)) {
+    if (focusInviteError.current && errors.inviteToken && showMore) {
       document.getElementById('signup-inviteToken')?.focus();
       focusInviteError.current = false;
     }
-  }, [errors, config?.inviteRequired, showMore]);
+  }, [errors, showMore]);
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -207,7 +207,11 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
     const found = validateSignupForm({ name, email, inviteToken, inviteRequired, acceptTerms, acceptPrivacy });
     setErrors(found);
     const firstInvalid = (['name', 'email', 'inviteToken', 'acceptTerms', 'acceptPrivacy'] as const).find(key => found[key]);
-    if (firstInvalid) { document.getElementById(`signup-${firstInvalid}`)?.focus(); return; }
+    if (firstInvalid) {
+      if (firstInvalid === 'inviteToken') { focusInviteError.current = true; setShowMore(true); }
+      else document.getElementById(`signup-${firstInvalid}`)?.focus();
+      return;
+    }
     setBusy(true);
     try {
       await apiService.startSignup({
@@ -217,6 +221,7 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
         acceptPrivacy: true,
         ...(planId ? { planId } : {}),
         ...(inviteToken.trim() ? { inviteToken: inviteToken.trim() } : {}),
+        ...(initialParams.current.referral ? { referralToken: initialParams.current.referral } : {}),
       });
       // Immer derselbe Text, damit nicht erkennbar wird, ob die Adresse schon bekannt ist.
       setNotice('');
@@ -278,6 +283,7 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
         <h2 ref={headingRef} tabIndex={-1} className="sr-only">Konto erstellen</h2>
         <p className="mb-4 text-sm text-gray-600">Wir schicken Ihnen einen Bestätigungslink. Ein Passwort legen Sie erst später fest, wenn Ihr Zugang eingerichtet ist.</p>
         {configError && status(configError, 'error')}
+        {config?.betaSignupEnabled && (config.betaSignupAvailable ? <p className="mb-4 text-sm text-gray-600">Die Teilnahme an der Beta ist kostenlos. Es wird kein kostenpflichtiger Tarif automatisch gestartet.</p> : status('Die Beta-Registrierung ist gerade nicht verfügbar. Bitte wenden Sie sich an den Support.', 'error'))}
         <form onSubmit={submitStart} noValidate className="form-consistent-fields space-y-3" aria-busy={busy}>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -294,22 +300,15 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
               <FieldError id="signup-email-error" message={errors.email} />
             </div>
           </div>
-          {config?.inviteRequired && (
-            <div>
-              <label htmlFor="signup-inviteToken" className="block text-sm text-gray-700">Einladungscode</label>
-              <input id="signup-inviteToken" name="invite-code" required autoComplete="off" value={inviteToken} onChange={event => setInviteToken(event.target.value)} aria-invalid={Boolean(errors.inviteToken)} aria-describedby={errors.inviteToken ? 'signup-inviteToken-error' : 'signup-inviteToken-hint'} className={inputClass} />
-              <span id="signup-inviteToken-hint" className="mt-1 block text-xs text-gray-500">Den Code haben Sie von uns erhalten.</span>
-              <FieldError id="signup-inviteToken-error" message={errors.inviteToken} />
-            </div>
-          )}
-          {!config?.inviteRequired && (
+          {config?.inviteRequired && <p className="text-sm text-gray-600">Der Beta-Zugang ist derzeit nur mit Einladungscode möglich. <a href="mailto:solooffice@solooffice.de?subject=Anfrage%20zur%20SoloOffice-Beta" className="text-blue-700 hover:underline">Per E-Mail für die Beta-Warteliste anfragen</a></p>}
+          {config && (
             <div>
               <button type="button" aria-expanded={showMore} aria-controls="signup-more" onClick={() => setShowMore(open => !open)} className={linkButtonClass}>
-                {showMore ? 'Weniger anzeigen' : 'Mehr: Einladungscode'}
+                {showMore ? 'Einladungscode ausblenden' : 'Ich habe einen Einladungscode'}
               </button>
               <div id="signup-more" hidden={!showMore} className="mt-2">
-                <label htmlFor="signup-inviteToken" className="block text-sm text-gray-700">Einladungscode (optional)</label>
-                <input id="signup-inviteToken" name="invite-code" autoComplete="off" value={inviteToken} onChange={event => setInviteToken(event.target.value)} aria-invalid={Boolean(errors.inviteToken)} aria-describedby={errors.inviteToken ? 'signup-inviteToken-error' : undefined} className={inputClass} />
+                <label htmlFor="signup-inviteToken" className="block text-sm text-gray-700">Einladungscode{config.inviteRequired ? '' : ' (optional)'}</label>
+                <input id="signup-inviteToken" name="invite-code" required={config.inviteRequired} autoComplete="off" value={inviteToken} onChange={event => setInviteToken(event.target.value)} aria-invalid={Boolean(errors.inviteToken)} aria-describedby={errors.inviteToken ? 'signup-inviteToken-error' : undefined} className={inputClass} />
                 <FieldError id="signup-inviteToken-error" message={errors.inviteToken} />
               </div>
             </div>
@@ -343,7 +342,7 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
             <FieldError id="signup-acceptPrivacy-error" message={errors.acceptPrivacy} />
           </div>
           {status(formError, 'error')}
-          <button type="submit" disabled={busy || (!config && !configError)} className={primaryButtonClass}>
+          <button type="submit" disabled={busy || (!config && !configError) || Boolean(config?.betaSignupEnabled && !config.betaSignupAvailable)} className={primaryButtonClass}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             Konto erstellen
           </button>

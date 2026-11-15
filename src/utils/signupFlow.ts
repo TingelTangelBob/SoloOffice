@@ -17,10 +17,11 @@ export interface SignupParams {
   verify: string;
   checkout: 'success' | 'cancelled' | null;
   invite: string;
+  referral: string;
   register: boolean;
 }
 
-const SIGNUP_QUERY_KEYS = ['verify', 'checkout', 'einladung', 'register'];
+const SIGNUP_QUERY_KEYS = ['verify', 'checkout', 'einladung', 'empfehlung', 'register'];
 
 /** Parameter der Anmeldeseite, die ein einmaliges Token tragen. */
 export const AUTH_LINK_QUERY_KEYS = ['invite', 'verifyEmail', 'resetPassword'] as const;
@@ -32,12 +33,13 @@ export function readSignupParams(search: string): SignupParams {
     verify: (params.get('verify') || '').trim(),
     checkout: checkout === 'success' || checkout === 'cancelled' ? checkout : null,
     invite: (params.get('einladung') || '').trim(),
+    referral: (params.get('empfehlung') || '').trim(),
     register: params.has('register'),
   };
 }
 
 export function hasSignupParams(params: SignupParams): boolean {
-  return Boolean(params.verify || params.checkout || params.invite || params.register);
+  return Boolean(params.verify || params.checkout || params.invite || params.referral || params.register);
 }
 
 /** Adresse ohne die Registrierungs-Parameter (Tokens gehören nicht in Adressleiste und Verlauf). */

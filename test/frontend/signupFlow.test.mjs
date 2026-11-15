@@ -18,12 +18,15 @@ import {
 
 test('Adressparameter werden gelesen und samt Tokens aus der Adresse entfernt', () => {
   const params = readSignupParams('?verify=abc&checkout=success&einladung=inv&register=&x=1');
-  assert.deepEqual(params, { verify: 'abc', checkout: 'success', invite: 'inv', register: true });
+  assert.deepEqual(params, { verify: 'abc', checkout: 'success', invite: 'inv', referral: '', register: true });
   assert.equal(hasSignupParams(params), true);
   assert.equal(hasSignupParams(readSignupParams('?invite=x')), false);
   assert.equal(readSignupParams('?checkout=boom').checkout, null);
   assert.equal(stripSignupParams('https://app.test/?verify=abc&x=1&checkout=cancelled#settings'), '/?x=1#settings');
   assert.equal(stripSignupParams('https://app.test/?einladung=t'), '/');
+  assert.equal(readSignupParams('?empfehlung=abc').referral, 'abc');
+  assert.equal(hasSignupParams(readSignupParams('?empfehlung=abc')), true);
+  assert.equal(stripSignupParams('https://app.test/?empfehlung=abc&x=1'), '/?x=1');
 });
 
 test('Fortsetzungs-Token: sessionStorage mit try/catch, gesperrter Speicher bricht nichts', () => {

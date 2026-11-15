@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2, LockKeyhole, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiService } from '../services/api';
@@ -27,6 +27,18 @@ export function AuthPage() {
   const [signupParams, setSignupParams] = useState(() => readSignupParams(window.location.search));
   const [signupAvailable, setSignupAvailable] = useState<boolean | null>(null);
   const [signupFormVisible, setSignupFormVisible] = useState(() => !signupParams.verify && !signupParams.checkout);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [contentHeight, setContentHeight] = useState<number>();
+
+  // Die Formularhöhe gleitet beim Umschalten mit; ohne ResizeObserver bleibt
+  // sie automatisch und der Ablauf weiterhin vollständig benutzbar.
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setContentHeight(content.getBoundingClientRect().height));
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -134,9 +146,9 @@ export function AuthPage() {
   return (
     <main className="relative isolate flex min-h-screen items-center justify-center overflow-hidden px-4 py-8" style={{ background: 'linear-gradient(180deg, #fff 0%, #fbfdff 45%, #eef4fe 100%)' }}>
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={{ background: `url("${import.meta.env.BASE_URL}berglandschaft.svg?v=2") center bottom / max(100%, 1600px) auto no-repeat, radial-gradient(ellipse at 50% 85%, #dbeafe 0%, transparent 65%)` }} />
-      <section className={`w-full ${mode === 'signup' ? 'max-w-2xl' : 'max-w-md'} rounded-2xl bg-white p-6 shadow-xl shadow-blue-950/10 sm:p-8`}>
+      <section className={`w-full ${mode === 'signup' ? 'max-w-2xl' : 'max-w-md'} rounded-2xl bg-white p-6 shadow-xl shadow-blue-950/10 motion-safe:transition-[max-width] motion-safe:duration-300 motion-safe:ease-out sm:p-8`}>
         <div className="mb-6 text-center">
-          <div className="inline-flex items-center gap-2.5 text-gray-900">
+          <div className="inline-flex items-center gap-2.5 rounded-xl bg-blue-50 px-4 py-2 text-gray-900">
             <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
               <path d="M6 4.5A2.5 2.5 0 0 1 8.5 2h9.67c.66 0 1.3.26 1.77.73l5.33 5.33c.47.47.73 1.11.73 1.77V27.5A2.5 2.5 0 0 1 23.5 30h-15A2.5 2.5 0 0 1 6 27.5v-23Z" fill="#2563eb" />
               <path d="M18.5 2.3v5.2a2.5 2.5 0 0 0 2.5 2.5h5.2" fill="#60a5fa" />
@@ -146,7 +158,7 @@ export function AuthPage() {
             </svg>
             <span className="text-xl font-semibold tracking-tight">SoloOffice</span>
           </div>
-          <h1 className="mt-2 text-sm font-normal text-gray-500">{title}</h1>
+          <h1 className={!isInvitation && (mode === 'login' || mode === 'register' || mode === 'signup') ? 'sr-only' : 'mt-2 text-sm font-normal text-gray-500'}>{title}</h1>
         </div>
 
         {!invitationToken && (mode === 'login' || mode === 'register' || (mode === 'signup' && signupFormVisible)) && (
@@ -168,6 +180,8 @@ export function AuthPage() {
           </div>
         )}
 
+        <div className="overflow-hidden motion-safe:transition-[height] motion-safe:duration-300 motion-safe:ease-out" style={{ height: contentHeight === undefined ? 'auto' : contentHeight }}>
+        <div ref={contentRef}><div key={mode} className="auth-mode-content">
         {mode === 'signup' ? (
           <SignupFlow params={signupParams} legalLinks={legalLinks} onBackToLogin={() => { setSignupParams(readSignupParams(window.location.search)); selectMode('login'); }} onFormVisibilityChange={setSignupFormVisible} />
         ) : (
@@ -243,6 +257,8 @@ export function AuthPage() {
         {!invitationToken && mode === 'login' && <button type="button" onClick={() => selectMode('forgot')} className="mt-4 w-full text-sm text-blue-700 hover:underline">Passwort vergessen?</button>}
         {invitationToken && mode !== 'signup' && <button type="button" onClick={() => { dropLinkTokens('invite'); selectMode('login'); }} className="mt-4 w-full text-sm text-gray-600 hover:underline">Zur Anmeldung</button>}
         {!invitationToken && (mode === 'forgot' || mode === 'reset') && <button type="button" onClick={() => { if (resetToken) dropLinkTokens('resetPassword'); selectMode('login'); }} className="mt-4 w-full text-sm text-gray-600 hover:underline">Zurück zur Anmeldung</button>}
+        </div>
+        </div></div>
 
         <footer className="mt-8 border-t border-gray-200 pt-4 text-center text-xs text-gray-500">
           <a href={legalLinks.impressum} target="_blank" rel="noreferrer" className="hover:text-gray-900 hover:underline">Impressum</a>
@@ -258,6 +274,7 @@ export function AuthPage() {
           )}
         </footer>
       </section>
+      <style>{`@media (prefers-reduced-motion: no-preference) { .auth-mode-content { animation: auth-mode-enter 180ms ease-out both; } @keyframes auth-mode-enter { from { opacity: .88; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } } }`}</style>
     </main>
   );
 }

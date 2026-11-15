@@ -58,6 +58,11 @@ export function validateStartInput(body) {
     if (!INVITE_PATTERN.test(inviteToken)) return { error: 'Der Einladungscode ist ungültig.', field: 'inviteToken' };
     value.inviteToken = inviteToken;
   }
+  if (body.referralToken !== undefined && body.referralToken !== null && body.referralToken !== '') {
+    const referralToken = text(body.referralToken, 200);
+    if (!INVITE_PATTERN.test(referralToken)) return { error: 'Der Empfehlungslink ist ungültig.', field: null };
+    value.referralToken = referralToken;
+  }
   return { value };
 }
 
@@ -84,7 +89,7 @@ export function mapSignupConfig(raw) {
   const plans = mapPlansResponse(raw).plans
     .filter(plan => !stripeConfigured || plan.checkoutAvailable)
     .map(({ id, name, description, priceCents, currency, interval }) => ({ id, name, description, priceCents, currency, interval }));
-  return { registrationMode, inviteRequired, stripeConfigured, plans };
+  return { registrationMode, inviteRequired, stripeConfigured, plans, betaSignupEnabled: raw?.betaSignupEnabled === true, betaSignupAvailable: raw?.betaSignupAvailable === true };
 }
 
 /** `start`: immer dieselbe Antwort, egal was die Gegenseite meldet. */
