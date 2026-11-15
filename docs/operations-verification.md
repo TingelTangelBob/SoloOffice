@@ -226,7 +226,7 @@ Diese Schritte sind noch nicht auf dem Server ausgeführt:
    `/api/dashboard/v1/kennzahlen` verwenden und „über SSH-Tunnel“ markieren.
    `PROJEKT-KENNZAHLEN.md` beschreibt dafür den Tunnelzugang und die
    Dashboard-Quelle.
-7. `bash control-plane/deploy/hetzner/verify.sh staging` ausführen. Der
+7. Im Control-Plane-Verzeichnis `bash deploy/hetzner/verify.sh staging` ausführen. Der
    Verify muss den Loopback-Port und `401` ohne Token bestätigen; anschließend
    einen authentifizierten Testabruf aus dem Dashboard durchführen.
 
