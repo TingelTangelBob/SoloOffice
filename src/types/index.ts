@@ -1329,6 +1329,10 @@ export interface AccountOverview {
   entitlements: Record<string, boolean>;
   billingProfile: AccountBillingProfile | null;
   stripeConfigured: boolean;
+  /** SO-52: Beta-Teilnahme; später dauerhaft discountPercent Rabatt. */
+  beta?: { eligible: boolean; discountPercent: number };
+  /** SO-53: Empfehlungslinks verfügbar. */
+  referrals?: { available: boolean };
 }
 
 export interface AccountPlan {

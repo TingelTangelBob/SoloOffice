@@ -279,6 +279,10 @@ class ApiService {
     return this.request<{ url: string }>('/account/checkout', { method: 'POST', body: JSON.stringify({ planId }) });
   }
 
+  async createReferralLink(): Promise<{ url: string; createdAt: string | null }> {
+    return this.request<{ url: string; createdAt: string | null }>('/account/referrals', { method: 'POST', body: '{}' });
+  }
+
   async openAccountPortal(): Promise<{ url: string }> {
     return this.request<{ url: string }>('/account/portal', { method: 'POST', body: '{}' });
   }

@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, CreditCard, ExternalLink, FileText, Loader2, Receipt, RefreshCw, Wallet } from 'lucide-react';
+import { ReferralCard } from './ReferralCard';
 import { SettingsCard, SettingsField } from './SettingsUi';
 import { settingsInputClass } from './settingsStyles';
 import { Notice } from '../Notice';
@@ -248,7 +249,11 @@ export function BillingArea() {
   const badge = KIND_BADGE[kind];
   const stripeReady = overview.stripeConfigured;
   const running = hasRunningSubscription(kind);
-  const canCheckout = stripeReady && !running && kind !== 'suspended';
+  // SO-52: Der kostenlose Beta-Zugang läuft ohne Stripe-Abo. Beta-Teilnehmer
+  // können jederzeit freiwillig buchen und zahlen dann dauerhaft den Beta-Preis.
+  const betaPercent = overview.beta?.eligible ? overview.beta.discountPercent : 0;
+  const betaFree = betaPercent > 0 && !subscription?.hasStripeCustomer && kind === 'active';
+  const canCheckout = stripeReady && (!running || betaFree) && kind !== 'suspended';
   const showPortal = stripeReady && Boolean(subscription?.hasStripeCustomer);
   const bookablePlans = (plans ?? []).filter(plan => plan.checkoutAvailable);
 
@@ -320,6 +325,12 @@ export function BillingArea() {
         )}
         {kind === 'ended' && <p className="mt-2 text-sm text-gray-600">Ihr Abo ist beendet. Wählen Sie unten einen Tarif, um es neu zu starten.</p>}
         {kind === 'none' && <p className="mt-2 text-sm text-gray-600">Es besteht noch kein Abo.</p>}
+        {betaPercent > 0 && (
+          <p className="mt-2 text-sm text-gray-600">
+            {betaFree ? 'Sie nutzen SoloOffice kostenlos in der Beta. ' : ''}
+            Als Beta-Teilnehmer erhalten Sie dauerhaft {betaPercent} % Rabatt auf Ihren Tarif.
+          </p>
+        )}
 
         {overview.limits && (overview.limits.maxWorkspaces !== null || overview.limits.maxMembers !== null) && (
           <p className="mt-2 text-sm text-gray-600">
@@ -358,7 +369,12 @@ export function BillingArea() {
                   <li key={plan.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-gray-200 p-4">
                     <p className="font-semibold text-gray-900">{plan.name}</p>
                     {plan.description && <p className="text-sm text-gray-600">{plan.description}</p>}
-                    {plan.priceCents !== null && <p className="text-sm text-gray-800">{money(plan.priceCents, plan.currency)} pro {formatInterval(plan.interval)}</p>}
+                    {plan.priceCents !== null && (betaPercent > 0 ? (
+                      <p className="text-sm text-gray-800">
+                        {money(Math.round(plan.priceCents * (100 - betaPercent) / 100), plan.currency)} pro {formatInterval(plan.interval)}{' '}
+                        <span className="text-gray-500">(statt <s>{money(plan.priceCents, plan.currency)}</s>, dauerhaft −{betaPercent} % Beta-Rabatt)</span>
+                      </p>
+                    ) : <p className="text-sm text-gray-800">{money(plan.priceCents, plan.currency)} pro {formatInterval(plan.interval)}</p>)}
                     <button
                       type="button"
                       onClick={() => void goToStripe(() => apiService.startAccountCheckout(plan.id))}
@@ -379,6 +395,8 @@ export function BillingArea() {
           )}
         </SettingsCard>
       )}
+
+      {overview.referrals?.available && <ReferralCard />}
 
       <SettingsCard sectionId="zahlungsverlauf" icon={Receipt} title="Zahlungsverlauf">
         {historyError ? (
