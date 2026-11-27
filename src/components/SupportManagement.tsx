@@ -10,6 +10,7 @@ import { useFeedback } from '../context/FeedbackContext';
 import { useCompany } from '../context/CompanyContext';
 import { formatDate } from '../utils/formatters';
 import type { DateFormat, SupportMessage, SupportStatus, SupportTicket, SupportTicketCategory, SupportTicketDetail } from '../types';
+import { SUPPORT_AREAS, supportOriginArea } from '../utils/supportContext';
 
 interface SupportManagementProps {
   /** Ticket-Kennung aus dem URL-Hash (`#support/<id>`) oder `neu`. */
@@ -179,6 +180,7 @@ function NewTicketView({ locale, navigate }: { locale: Formatting; navigate: (fi
   const { notify } = useFeedback();
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState<SupportTicketCategory>('question');
+  const [area, setArea] = useState(() => supportOriginArea() ?? '');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -187,7 +189,7 @@ function NewTicketView({ locale, navigate }: { locale: Formatting; navigate: (fi
     if (!subject.trim() || !body.trim()) return;
     setBusy(true);
     try {
-      const result = await apiService.createSupportTicket({ subject: subject.trim(), body: body.trim(), category, page: window.location.hash.slice(1) || undefined });
+      const result = await apiService.createSupportTicket({ subject: subject.trim(), body: body.trim(), category, page: area || undefined });
       notify({ variant: 'success', message: result.mail?.sent ? `Anfrage ${result.ticket.reference} gesendet. Eine Bestätigung ist per E-Mail unterwegs.` : `Anfrage ${result.ticket.reference} gesendet.` });
       navigate(result.ticket.id);
     } catch (error) {
@@ -213,11 +215,22 @@ function NewTicketView({ locale, navigate }: { locale: Formatting; navigate: (fi
             </select>
           </label>
         </div>
+        <label className="block text-sm text-gray-700 sm:max-w-md">Betroffener Bereich
+          <select value={area} onChange={event => setArea(event.target.value)} className="form-input mt-1 w-full">
+            <option value="">Allgemein / weiß nicht</option>
+            {SUPPORT_AREAS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </select>
+        </label>
+        {category === 'billing' && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            Ihren Tarif und die Kündigung verwalten Sie unter Einstellungen → Tarif. Für Fragen zu Rechnungen, Abo, Kündigung oder Widerruf sind Sie hier richtig.
+          </p>
+        )}
         <label className="block text-sm text-gray-700">Nachricht
           <textarea value={body} onChange={event => setBody(event.target.value)} className="form-input mt-1 min-h-44 w-full" placeholder="Beschreiben Sie Ihr Anliegen so genau wie möglich – bei Fehlern gern mit den Schritten, die dorthin führen, und was Sie erwartet hätten." maxLength={10000} required />
         </label>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-gray-500">Mit der Anfrage werden Ihre E-Mail-Adresse, der Name des Arbeitsbereichs und die Programmversion übermittelt – keine Rechnungs- oder Kundendaten.</p>
+          <p className="text-xs text-gray-500">Mit der Anfrage werden Ihre E-Mail-Adresse, der Name des Arbeitsbereichs, die Programmversion und der gewählte Bereich übermittelt – keine Rechnungs- oder Kundendaten.</p>
           <button type="submit" disabled={busy || !subject.trim() || !body.trim()} className="btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}Anfrage senden
           </button>
