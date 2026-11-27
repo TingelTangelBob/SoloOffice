@@ -15,6 +15,7 @@ Mac ist keine lokale Node-/PostgreSQL-Installation erforderlich.
 | Backend-Regressionssuite | 342 Testdeklarationen für Auth, Validierung, Restore-Archive, Health, Shutdown, kontrollierten RLS-Neustart, CORS, Request-IDs, Metriken, PDFKit-Ausgabe, Rechnungsnummern und die Importplanung der Datenübernahme | bei jedem Backend-Image-Build |
 | PostgreSQL-Integration | 81 Testdeklarationen für alle Migrationen, Rollenentmachtung, erzwungene RLS, Trennung zweier Workspaces, parallele Dokumentnummern, Rechnungsintegrität, Control-Plane-Workspaces und die Datenübernahme (Import, übernommene Rechnungen, Rückgängig) | im gemeinsamen GitHub-Qualitätsworkflow |
 | Statische Audit-Verträge | sicherheits- und fachkritische Quellverträge | vor beiden Image-Builds in GitHub Actions |
+| XRechnung-Validierung | drei Beispielrechnungen aus dem Anwendungsgenerator gegen KoSIT-Validator 1.6.3 und XRechnung 3.0.2; lokal `npm run test:xrechnung` (Java 11+), Details in [E-Rechnungsvalidierung](e-rechnung-validation.md) | im GitHub-Qualitätsworkflow, optional vor dem Push |
 | Abhängigkeits-Audit | vollständiger Frontend-Baum ab hoher Kritikalität sowie produktive Frontend-/Backend-Bäume ab mittlerer Kritikalität | vor beiden Image-Builds in GitHub Actions |
 | Betriebsverträge | Shell-Syntax, Archiv-Commit, OCI-Labels, komplette Compose-Instanz, Healthchecks und geschützte Update-/Prüfpfade | in GitHub Actions und nach jedem Instanzupdate |
 

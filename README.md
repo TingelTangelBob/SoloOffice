@@ -29,7 +29,7 @@ Der aktuelle Versionsstand ist **v0.9.10b**, ein Beta-/Testrelease für Tests un
 - Belegverwaltung mit lokaler OCR für PDF, JPG, PNG und WEBP. Die Verarbeitung läuft im Backend-Container; erkannte Werte sind Vorschläge und werden erst nach Prüfung übernommen.
 - Verknüpfung geprüfter Belege mit EÜR-Buchungen
 
-Die lokale Prüfung von E-Rechnungen ersetzt keine Validierung mit den offiziellen KOSIT- bzw. FeRD-/Factur-X-Werkzeugen. Einzelheiten und Prüffälle stehen in [E-Rechnungsvalidierung](docs/e-rechnung-validation.md).
+Die lokale Prüfung von E-Rechnungen ersetzt keine Validierung mit den offiziellen KOSIT- bzw. FeRD-/Factur-X-Werkzeugen. Einzelheiten und Prüffälle stehen in [E-Rechnungsvalidierung](docs/e-rechnung-validation.md); die XRechnung-Prüfung mit KoSIT läuft lokal mit `npm run test:xrechnung` (Java 11+) und in der CI.
 
 ### EÜR, Steuern und Auswertungen
 
