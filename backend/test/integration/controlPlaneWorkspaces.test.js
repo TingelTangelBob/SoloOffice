@@ -8,6 +8,7 @@ import {
   provisionWorkspace,
   setWorkspaceSuspension,
 } from '../../services/controlPlaneWorkspaces.js';
+import { listeKunden, setzeWorkspaceStatus } from '../../services/bpDashboard.js';
 import { deleteWorkspaceData } from '../../services/workspaceDeletion.js';
 import { runWithRequestContext } from '../../utils/requestContext.js';
 import { hashPassword } from '../../utils/auth.js';
@@ -258,4 +259,33 @@ test('unbekannte Workspaces werden nicht stillschweigend akzeptiert', async () =
       return true;
     },
   );
+});
+
+test('BP-Dashboard: Statuswechsel per vorgangId ist idempotent, abweichender Inhalt ergibt 409', async () => {
+  const provisioned = await provision({
+    name: 'Dashboard-Test GmbH',
+    ownerEmail: `dashboard-${suffix}@example.com`,
+    idempotencyKey: key('provision-dashboard'),
+  });
+  const workspaceId = provisioned.body.workspaceId;
+  const vorgangId = randomUUID();
+  createdKeys.add(`bp-dashboard:${vorgangId}`);
+
+  const erst = await setzeWorkspaceStatus({ workspaceId, vorgangId, status: 'suspended', reason: 'Zahlung offen' });
+  assert.deepEqual(erst, { verfuegbar: true, vorgangId, workspace: { id: workspaceId, status: 'suspended' } });
+  const wiederholt = await setzeWorkspaceStatus({ workspaceId, vorgangId, status: 'suspended', reason: 'Zahlung offen' });
+  assert.equal(wiederholt.workspace.status, 'suspended');
+
+  await assert.rejects(
+    () => setzeWorkspaceStatus({ workspaceId, vorgangId, status: 'active', reason: 'Zahlung offen' }),
+    error => error instanceof ControlPlaneOperationError && error.status === 409,
+  );
+  const stand = await pool.query('SELECT suspended_at FROM workspaces WHERE id = $1', [workspaceId]);
+  assert.ok(stand.rows[0].suspended_at, 'Ein abgelehnter Vorgang darf den Zustand nicht ändern.');
+
+  const vorher = (await pool.query("SELECT id FROM workspaces WHERE id < $1 ORDER BY id DESC LIMIT 1", [workspaceId])).rows[0]?.id || null;
+  const seite = await listeKunden({ cursor: vorher });
+  const kunde = seite.kunden.find(k => k.id === workspaceId);
+  assert.ok(kunde, 'Der Workspace erscheint in der Kundenliste.');
+  assert.equal(kunde.name, 'Dashboard-Test GmbH');
 });

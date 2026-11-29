@@ -55,6 +55,19 @@ services:
       # Leer: Ursprung von TELEMETRY_URL im gehosteten Betrieb, sonst aus.
       - CONTROL_PLANE_URL=${CONTROL_PLANE_URL:-}
       - CONTROL_PLANE_TIMEOUT_MS=${CONTROL_PLANE_TIMEOUT_MS:-8000}
+      # Privater Listener für das BP-Dashboard (bp-dashboard/v1). Er ist aus,
+      # solange kein Schlüssel-Hash gesetzt ist. Im Container lauscht er auf
+      # allen Adressen, nach außen veröffentlicht Compose ihn nur auf
+      # 127.0.0.1 des Servers. Siehe docs/bp-dashboard-api.md.
+      - BP_DASHBOARD_PORT=3012
+      - BP_DASHBOARD_HOST=0.0.0.0
+      - BP_DASHBOARD_ALLOW_NON_LOOPBACK=true
+      - BP_DASHBOARD_READ_TOKEN_SHA256=${BP_DASHBOARD_READ_TOKEN_SHA256:-}
+      - BP_DASHBOARD_ADMIN_TOKEN_SHA256=${BP_DASHBOARD_ADMIN_TOKEN_SHA256:-}
+    # Ohne BP_DASHBOARD_HOST_PORT wählt Docker einen freien Port. So kollidieren
+    # Staging und Prod auf demselben Server nicht.
+    ports:
+      - "127.0.0.1:${BP_DASHBOARD_HOST_PORT:-}:3012"
     deploy:
       resources:
         limits:

@@ -215,12 +215,27 @@ export async function provisionWorkspace({ name, ownerEmail, idempotencyKey, ope
  * Sperrt oder entsperrt einen Workspace. Es werden keine Daten gelöscht:
  * Lesen und Export bleiben erlaubt, nur Schreibzugriffe werden abgewiesen.
  */
-export async function setWorkspaceSuspension({ workspaceId, suspended, reason, idempotencyKey, operationId, requestHash }) {
+export async function setWorkspaceSuspension({
+  workspaceId, suspended, reason, idempotencyKey, operationId, requestHash, rejectConflictingReplay = false,
+}) {
   const operation = suspended ? 'suspend' : 'unsuspend';
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await lockIdempotencyKey(client, idempotencyKey);
+
+    // Das BP-Dashboard schickt je Vorgang eine eigene Kennung. Kommt dieselbe
+    // Kennung mit anderem Inhalt, ist das ein Fehler beim Aufrufer.
+    if (rejectConflictingReplay) {
+      const stored = await findStoredRequest(client, idempotencyKey);
+      if (stored && stored.request_hash !== requestHash) {
+        throw new ControlPlaneOperationError(
+          409,
+          'IDEMPOTENCY_KEY_CONFLICT',
+          'Dieser Idempotency-Key wurde bereits für einen anderen Vorgang verwendet.',
+        );
+      }
+    }
 
     const existing = await client.query(
       'SELECT id, name, slug, suspended_at, suspended_reason FROM workspaces WHERE id = $1 FOR UPDATE',
