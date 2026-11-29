@@ -31,6 +31,7 @@ import telemetryRouter from './routes/telemetry.js';
 import supportRouter from './routes/support.js';
 import accountRouter from './routes/account.js';
 import signupRouter from './routes/signup.js';
+import betaRequestRouter from './routes/betaRequest.js';
 import notificationSettingsRouter from './routes/notificationSettings.js';
 import userPreferencesRouter from './routes/userPreferences.js';
 import workspaceSetupRouter from './routes/workspaceSetup.js';
@@ -86,6 +87,10 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+// Formular der Website solooffice.de: eigene CORS-Regel ohne Cookies, deshalb
+// vor dem globalen CORS und außerhalb der CSRF-Prüfung (routes/betaRequest.js).
+app.use('/api/signup/beta-request', betaRequestRouter);
 
 // Middleware
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:8080,http://localhost:5173')
