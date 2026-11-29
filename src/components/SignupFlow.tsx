@@ -300,7 +300,7 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
               <FieldError id="signup-email-error" message={errors.email} />
             </div>
           </div>
-          {config?.inviteRequired && <p className="text-sm text-gray-600">Der Beta-Zugang ist derzeit nur mit Einladungscode möglich. <a href="mailto:solooffice@solooffice.de?subject=Anfrage%20zur%20SoloOffice-Beta" className="text-blue-700 hover:underline">Per E-Mail für die Beta-Warteliste anfragen</a></p>}
+          {config?.inviteRequired && <p className="text-sm text-gray-600">Der Beta-Zugang ist derzeit nur mit Einladungscode möglich. <a href="mailto:info@solooffice.de?subject=Anfrage%20zur%20SoloOffice-Beta" className="text-blue-700 hover:underline">Per E-Mail für die Beta-Warteliste anfragen</a></p>}
           {config && (
             <div>
               <button type="button" aria-expanded={showMore} aria-controls="signup-more" onClick={() => setShowMore(open => !open)} className={linkButtonClass}>
