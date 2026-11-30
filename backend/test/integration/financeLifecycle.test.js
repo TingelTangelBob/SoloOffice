@@ -224,7 +224,7 @@ test('Preiswechsel ab künftiger Gültigkeit lässt bestätigte Snapshots unver�
       assert.equal(Number(confirmedBefore.rows[0].snapshot.amount), 500);
       assert.equal(Number(confirmedAfter.rows[0].snapshot.amount), 500);
       const future = await client.query(`SELECT snapshot FROM recurring_expense_runs
-        WHERE expense_id=$1 AND due_date >= $2 AND status='planned' ORDER BY due_date LIMIT 1`, [fixtures.businessId, today]);
+        WHERE expense_id=$1 AND due_date > $2 AND status='planned' ORDER BY due_date LIMIT 1`, [fixtures.businessId, today]);
       assert.equal(Number(future.rows[0].snapshot.amount), 650);
       await client.query('ROLLBACK');
     } catch (error) {

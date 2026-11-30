@@ -27,6 +27,7 @@ import importsRouter from './routes/imports.js';
 import authRouter from './routes/auth.js';
 import workspacesRouter from './routes/workspaces.js';
 import controlPlaneWorkspacesRouter from './routes/controlPlaneWorkspaces.js';
+import { startBpDashboardListener } from './bpDashboardListener.js';
 import telemetryRouter from './routes/telemetry.js';
 import supportRouter from './routes/support.js';
 import accountRouter from './routes/account.js';
@@ -280,12 +281,17 @@ async function startServer() {
     const httpServer = app.listen(PORT, '0.0.0.0', () => {
       logger.info(`Server started`, { port: PORT, environment: process.env.NODE_ENV || 'development' });
     });
+    // Privater Listener für das BP-Dashboard; startet nur, wenn konfiguriert.
+    const bpDashboardServer = await startBpDashboardListener();
+    app.locals.bpDashboardServer = bpDashboardServer;
     const shutdown = createGracefulShutdown({
       httpServer,
       closeDatabase: () => pool.end(),
       clearMaintenance: () => {
         if (app.locals.maintenanceInterval) clearInterval(app.locals.maintenanceInterval);
         if (app.locals.digestInterval) clearInterval(app.locals.digestInterval);
+        app.locals.bpDashboardServer?.close();
+        app.locals.bpDashboardServer?.closeAllConnections?.();
       },
       logger,
       timeoutMs: Number(process.env.SHUTDOWN_TIMEOUT_MS || 10_000),

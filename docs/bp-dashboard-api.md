@@ -1,0 +1,60 @@
+# BP-Dashboard-Schnittstelle (`bp-dashboard/v1`)
+
+Über diese Schnittstelle holt das BP-Dashboard Daten aus der Fachapp ab und kann dort Workspaces sperren oder entsperren. Sie löst die Dashboard-API der Control Plane ab. Grundlage ist der Plan „Control Plane ablösen“, Phase 1.
+
+Nur der gehostete Betrieb braucht sie. Self-Hosting-Installationen lassen sie aus.
+
+## Aufbau
+
+- Die Schnittstelle ist ein **eigener Listener** (`backend/bpDashboardListener.js`) mit eigenem Express-Objekt. Sie hängt nicht an der öffentlichen API, und der Reverse-Proxy reicht sie nicht nach außen durch.
+- **Ohne Container** lauscht sie standardmäßig auf `127.0.0.1`. **Im Container** lauscht sie auf Port 3012 aller Adressen. Compose veröffentlicht diesen Port nur auf `127.0.0.1` des Servers, siehe `docker-compose.saas.yml`. Das Dashboard erreicht ihn per SSH-Tunnel.
+- Es gibt **zwei getrennte Schlüssel**. Der Leseschlüssel gilt für `GET /kunden`. Der Administrationsschlüssel gilt für `/workspaces*`. Die Fachapp kennt von beiden nur den SHA-256-Hash. Die Schlüssel selbst liegen ausschließlich im BP-Dashboard.
+- Das Ratenlimit liegt bei 120 Anfragen pro Minute und wird nur im Prozessspeicher gezählt.
+- Jede Antwort trägt `Cache-Control: no-store`. Fehler kommen ohne Details zurück: `unauthorized`, `invalid_request`, `not_found`, `conflict`, `internal_error`.
+
+## Endpunkte
+
+Basis: `/api/bp-dashboard/v1`, Authentifizierung mit `Authorization: Bearer <Schlüssel>`.
+
+| Methode und Pfad | Schlüssel | Antwort |
+|---|---|---|
+| `GET /kunden?cursor=<uuid>` | Lesen | `{ verfuegbar: true, kunden: [{ id, name, email, erstellt, zuletztAktiv }], nextCursor }`, höchstens 200 pro Seite |
+| `GET /workspaces` | Administration | `{ workspaces: [{ id, name, status }] }`, höchstens 500 |
+| `POST /workspaces/:id/status` | Administration | Body `{ vorgangId, reason, status: 'active' \| 'suspended', akteur }`, Antwort `{ verfuegbar: true, vorgangId, workspace: { id, status } }` |
+
+- **Kunden:** Ein Kunde ist ein Workspace, so festgelegt in Entscheidung E1. `email` ist die Adresse des Eigentümers. Ist der Eigentümer noch nicht angemeldet, bleibt `email` leer.
+- **Sperren:** Die Fachapp setzt den Status in einer Datenbanktransaktion und ruft dabei nichts außerhalb auf. `vorgangId` dient als Idempotenz-Schlüssel (`bp-dashboard:<vorgangId>`). Dieselbe `vorgangId` mit gleichem Inhalt wird als Wiederholung behandelt. Dieselbe `vorgangId` mit anderem Inhalt ergibt `409`. Ein unbekannter Workspace ergibt `404`. Gesperrte Workspaces bleiben lesbar und exportierbar.
+- **Noch nicht enthalten:**
+  - `POST /workspaces/anlegen` kommt mit Phase 4 (Registrierung).
+  - `/tickets*` kommt mit Phase 2 (eigene Ticket-Tabelle).
+  - Bis dahin antworten beide mit `404`.
+
+## Einrichten auf dem Server
+
+1. Die beiden Schlüssel auf dem Server erzeugen und nur ihre Hashes in die Instanz-Umgebung schreiben. Die Schlüssel selbst nie ins Terminal oder in Logs ausgeben. Ein Beispiel, das die Schlüssel in Dateien mit Modus 600 ablegt:
+
+   ```bash
+   umask 077
+   openssl rand -hex 32 > bp-dashboard-lesen.key
+   openssl rand -hex 32 > bp-dashboard-admin.key
+   printf 'BP_DASHBOARD_READ_TOKEN_SHA256=%s\n' "$(tr -d '\n' < bp-dashboard-lesen.key | sha256sum | cut -d' ' -f1)"
+   printf 'BP_DASHBOARD_ADMIN_TOKEN_SHA256=%s\n' "$(tr -d '\n' < bp-dashboard-admin.key | sha256sum | cut -d' ' -f1)"
+   ```
+
+2. `BP_DASHBOARD_HOST_PORT` je Instanz festlegen. Staging und Prod brauchen verschiedene Ports.
+3. Den Stack neu starten. Im Log steht danach `BP-Dashboard-Listener gestartet`.
+4. Im BP-Dashboard Folgendes eintragen:
+   - `PRODUKT_SOLOOFFICE_API_ORIGIN` auf den Tunnel-Endpunkt setzen.
+   - Den Leseschlüssel als Zugang `daten` hinterlegen.
+   - Den Administrationsschlüssel als Zugang `administration` hinterlegen.
+   - Danach die Schlüsseldateien auf dem Server löschen.
+
+## Variablen
+
+| Variable | Bedeutung |
+|---|---|
+| `BP_DASHBOARD_READ_TOKEN_SHA256` | Hash des Leseschlüssels. Ist er leer, bleibt der Listener aus. |
+| `BP_DASHBOARD_ADMIN_TOKEN_SHA256` | Hash des Administrationsschlüssels. Ist er leer, gibt es nur lesende Endpunkte. Er muss sich vom Lese-Hash unterscheiden. |
+| `BP_DASHBOARD_PORT` | Port des Listeners. Im Container legt Compose ihn auf 3012 fest. Er darf nicht gleich `PORT` sein. |
+| `BP_DASHBOARD_HOST` | Standard `127.0.0.1`. Andere Adressen sind nur mit `BP_DASHBOARD_ALLOW_NON_LOOPBACK=true` erlaubt. |
+| `BP_DASHBOARD_HOST_PORT` | Port auf `127.0.0.1` des Servers (nur Compose). Ist er leer, wählt Docker einen freien Port. |
