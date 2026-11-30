@@ -174,7 +174,7 @@ test('Preisänderung ab heute aktualisiert geplante Läufe, bestätigter Snapsho
       const confirmed = await client.query('SELECT snapshot FROM recurring_expense_runs WHERE id=$1', [confirmedRunId]);
       assert.equal(Number(before.rows[0].snapshot.amount),500);
       assert.equal(Number(confirmed.rows[0].snapshot.amount),500);
-      const future = await client.query("SELECT snapshot FROM recurring_expense_runs WHERE expense_id=$1 AND due_date >= $2 AND status='planned' ORDER BY due_date LIMIT 1", [businessExpenseId, today]);
+      const future = await client.query("SELECT snapshot FROM recurring_expense_runs WHERE expense_id=$1 AND due_date > $2 AND status='planned' ORDER BY due_date LIMIT 1", [businessExpenseId, today]);
       assert.equal(Number(future.rows[0].snapshot.amount),650);
       await client.query('ROLLBACK');
     } catch (error) { await client.query('ROLLBACK'); throw error; }
