@@ -50,6 +50,8 @@ export const ACCOUNT_ACTIONS = Object.freeze([
   'billing/checkout',
   'billing/portal',
   'billing/history',
+  // SO-53: Empfehlungslink; das Control Plane sperrt ihn, solange Freimonate nicht verbuchbar sind.
+  'referrals/create',
 ]);
 
 /** Aktionen der Registrierung (ohne Workspace-Bezug, Pfad unter `/internal/fachapp/signup/`). */

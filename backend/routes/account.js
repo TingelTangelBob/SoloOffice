@@ -6,6 +6,7 @@ import {
   mapBillingProfile,
   mapPlansResponse,
   mapRedirectResponse,
+  mapReferralLinkResponse,
   validateBillingProfileInput,
 } from '../services/accountMapping.js';
 import { persistentRateLimit } from '../middleware/rateLimit.js';
@@ -115,6 +116,17 @@ export function createAccountRouter({
       const redirect = mapRedirectResponse(await call('billing/portal', req), env);
       if (!redirect) return res.status(502).json({ error: BAD_REDIRECT_MESSAGE, code: 'REDIRECT_URL_REJECTED' });
       return res.json(redirect);
+    } catch (error) {
+      return handleError(res, error, next);
+    }
+  });
+
+  router.post('/referrals', async (req, res, next) => {
+    try {
+      const link = mapReferralLinkResponse(await call('referrals/create', req));
+      if (!link) return res.status(502).json({ error: 'Der Empfehlungslink konnte nicht erzeugt werden.', code: 'REFERRAL_LINK_INVALID' });
+      res.set('Cache-Control', 'no-store');
+      return res.status(201).json(link);
     } catch (error) {
       return handleError(res, error, next);
     }

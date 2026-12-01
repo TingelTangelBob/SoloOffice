@@ -8,6 +8,7 @@ import {
   mapBillingHistoryResponse,
   mapPlansResponse,
   mapRedirectResponse,
+  mapReferralLinkResponse,
   safeReturnUrl,
   validateBillingProfileInput,
 } from '../services/accountMapping.js';
@@ -240,7 +241,7 @@ test('validateBillingProfileInput und callAccountAction', async () => {
   assert.ok(validateBillingProfileInput({ legalName: 'A', addressLine1: 'B', postalCode: '1', city: 'C', countryCode: 'DE', billingEmail: 'kaputt' }).error);
   assert.ok(validateBillingProfileInput({ legalName: 'A'.repeat(201), addressLine1: 'B', postalCode: '1', city: 'C', countryCode: 'DE' }).error);
 
-  assert.deepEqual([...ACCOUNT_ACTIONS], ['account/get', 'account/billing-profile', 'plans/list', 'billing/checkout', 'billing/portal', 'billing/history']);
+  assert.deepEqual([...ACCOUNT_ACTIONS], ['account/get', 'account/billing-profile', 'plans/list', 'billing/checkout', 'billing/portal', 'billing/history', 'referrals/create']);
   await assert.rejects(callAccountAction('tickets/list', {}), /Unbekannte/);
   // Der Kontext (Workspace) lässt sich nicht durch Eingaben überschreiben.
   let sent;
@@ -258,4 +259,31 @@ test('gesperrter Arbeitsbereich erreicht Checkout, Portal und Rechnungsprofil', 
   assert.equal(run('POST', '/account/portal'), true);
   assert.equal(run('PUT', '/account/billing-profile'), true);
   assert.equal(run('POST', '/invoices'), false);
+});
+
+test('SO-52/SO-53: Beta- und Empfehlungsstatus, Empfehlungslink nur mit gültigem Token', async () => {
+  const mapped = mapAccountResponse({ account: { email: 'a@example.test' }, beta: { eligible: true, discountPercent: 50 }, referrals: { available: true } });
+  assert.deepEqual(mapped.beta, { eligible: true, discountPercent: 50 });
+  assert.deepEqual(mapped.referrals, { available: true });
+  assert.deepEqual(mapAccountResponse({}).beta, { eligible: false, discountPercent: 0 });
+  assert.equal(mapAccountResponse({ beta: { eligible: true, discountPercent: 500 } }).beta.discountPercent, 0);
+  assert.equal(mapReferralLinkResponse({ url: 'javascript:alert(1)' }), null);
+  assert.equal(mapReferralLinkResponse({ url: 'https://app.example.test/?empfehlung=kurz' }), null);
+  const token = 'A'.repeat(43);
+  await withServer({ fetchImpl: async url => {
+    assert.ok(url.endsWith('/internal/fachapp/referrals/create'));
+    return jsonResponse(201, { id: 'x', url: `https://app.example.test/?empfehlung=${token}`, createdAt: '2026-11-15T10:00:00.000Z' });
+  } }, async ({ request }) => {
+    const res = await request('POST', '/referrals', {});
+    assert.equal(res.status, 201);
+    assert.equal(res.body.url, `https://app.example.test/?empfehlung=${token}`);
+    assert.equal(res.body.id, undefined, 'keine interne ID an den Browser');
+  });
+  await withServer({ fetchImpl: async () => jsonResponse(503, { error: 'Empfehlungen sind derzeit noch nicht verfügbar.', code: 'REFERRALS_UNAVAILABLE' }) }, async ({ request }) => {
+    const res = await request('POST', '/referrals', {});
+    assert.equal(res.status, 502, '5xx des Control Plane wird wie bei allen Konto-Aktionen zu 502');
+  });
+  await withServer({ role: 'admin', fetchImpl: async () => { throw new Error('darf nicht gerufen werden'); } }, async ({ request }) => {
+    assert.equal((await request('POST', '/referrals', {})).status, 403);
+  });
 });

@@ -127,7 +127,25 @@ export function mapAccountResponse(raw) {
     entitlements,
     billingProfile: mapBillingProfile(data.billingProfile),
     stripeConfigured: Boolean(data.stripeConfigured),
+    // SO-52: Beta-Teilnehmer zahlen später dauerhaft 50 % (vom Control Plane bei Stripe erzwungen).
+    beta: {
+      eligible: Boolean(data.beta?.eligible),
+      discountPercent: Number.isInteger(data.beta?.discountPercent) && data.beta.discountPercent > 0 && data.beta.discountPercent <= 100 ? data.beta.discountPercent : 0,
+    },
+    // SO-53: Empfehlungslinks nur, wenn das Control Plane Freimonate verbuchen kann.
+    referrals: { available: Boolean(data.referrals?.available) },
   };
+}
+
+/** Antwort von `referrals/create`: nur eine http(s)-Adresse mit Empfehlungstoken. */
+export function mapReferralLinkResponse(raw) {
+  try {
+    const url = new URL(String(raw?.url || ''));
+    if (!['https:', 'http:'].includes(url.protocol) || !/^[A-Za-z0-9_-]{16,128}$/.test(url.searchParams.get('empfehlung') || '')) return null;
+    return { url: url.toString(), createdAt: isoOrNull(raw?.createdAt) };
+  } catch {
+    return null;
+  }
 }
 
 /** Antwort von `plans/list`; nur buchbare Tarife, keine Stripe-Preis-IDs. */
