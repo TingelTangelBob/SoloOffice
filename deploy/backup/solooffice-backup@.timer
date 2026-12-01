@@ -1,0 +1,11 @@
+[Unit]
+Description=Täglicher SoloOffice-Backup-Zeitplan für Instanz %i
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+Persistent=true
+RandomizedDelaySec=15m
+Unit=solooffice-backup@%i.service
+
+[Install]
+WantedBy=timers.target

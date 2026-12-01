@@ -235,6 +235,9 @@ lokalen Docker-Volume `backups_data`; der vollständige Instanzdump liegt nach
 `manage-instances.sh backup` im lokalen Verzeichnis `./backups/`. Beide Orte
 sind keine Ausfallvorsorge. Ohne eigene Aufbewahrungsregel wächst
 `./backups/` weiter und alte Dateien werden nicht automatisch gelöscht.
+Der SQL-Dump enthält auch Belege und Dokumente, da SoloOffice diese in
+PostgreSQL speichert. Die verschlüsselten Instanzdateien enthalten zusätzlich
+`.env.<name>` und `.env.backend.<name>`.
 
 Vor jeder Aktualisierung:
 
@@ -253,9 +256,36 @@ unvollständigen Dump und startet ein zuvor laufendes Backend wieder.
 
 Dieses Skript legt neben dem SQL-Dump auch Kopien der beiden Instanz-
 Konfigurationen mit Datenbankpasswort und `ENCRYPTION_KEY` an. Der Backup-
-Ordner wird deshalb auf `700`, die erzeugten Dateien auf `600` gesetzt. Die
-Dateien dürfen nicht in Git oder ein öffentliches Webverzeichnis gelangen und
-sollten zusätzlich verschlüsselt an einem zweiten Ort aufbewahrt werden.
+Ordner wird deshalb auf `700`, die erzeugten Dateien auf `600` gesetzt. Nach
+einem erfolgreichen neuen Backup rotiert das Skript vollständige ältere
+Backup-Sätze anhand von `BACKUP_KEEP_DAYS` (Standard: 14 Tage). Ungültige Werte
+brechen vor Beginn ab. Die Dateien dürfen nicht in Git oder ein öffentliches
+Webverzeichnis gelangen und sollten zusätzlich verschlüsselt an einem zweiten
+Ort aufbewahrt werden.
+
+### Täglichen Zeitplan einrichten
+
+Der sichere Automatikweg verwendet den vorhandenen Host-Befehl
+`manage-instances.sh backup`. Er muss das Backend kontrolliert anhalten und
+PostgreSQL per Compose steuern. Ein Backup-Container mit Docker-Socket würde
+dafür weitreichenden Hostzugriff benötigen. Die mitgelieferten systemd-Units
+führen den Befehl täglich aus, mit bis zu 15 Minuten Zufallsversatz, und
+behalten standardmäßig 14 Tage:
+
+```bash
+sudo install -m 644 deploy/backup/solooffice-backup@.service /etc/systemd/system/
+sudo install -m 644 deploy/backup/solooffice-backup@.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now solooffice-backup@<name>.timer
+sudo systemctl list-timers 'solooffice-backup@*'
+sudo journalctl -u solooffice-backup@<name>.service --since today --no-pager
+```
+
+Die Units erwarten den Checkout unter `/opt/solooffice`. Bei einem anderen
+Pfad `WorkingDirectory` und `ExecStart` in
+`/etc/systemd/system/solooffice-backup@.service` vor dem Aktivieren anpassen.
+Die Sicherungen bleiben lokal; ein Offsite-Ziel und dessen Überwachung müssen
+zusätzlich eingerichtet werden.
 
 SoloOffice prüft ein Offsite-Ziel nicht automatisch. Der Betreiber muss
 Übertragungsfehler überwachen, Aufbewahrungsfristen festlegen und regelmäßig
@@ -272,7 +302,7 @@ Ziel und Logrotation gehören ebenfalls zum Betreiber:
 Das Ziel muss vorab angelegt, zugriffsbeschränkt und gegen den Ausfall des
 SoloOffice-Hosts geschützt sein. `rsync` verschlüsselt den Transport über SSH;
 die Verschlüsselung der Daten am Ziel muss der Betreiber zusätzlich
-sicherstellen. Der Cronjob löscht weder lokale noch entfernte alte Dateien.
+sicherstellen. Die Rotation auf dem Host löscht keine entfernten Dateien.
 
 ### Nächtliches Backup per systemd-Timer (optional)
 
