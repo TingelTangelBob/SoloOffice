@@ -36,6 +36,7 @@
     "src/utils/timeZones.ts",
     "src/utils/tableSort.ts",
     "src/utils/hashRouter.ts",
+    "src/utils/supportContext.ts",
     "src/utils/settingsNavigation.ts",
     "src/utils/settingsSearch.ts",
     "src/utils/accountBillingDisplay.ts",

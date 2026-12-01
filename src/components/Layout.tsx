@@ -1,6 +1,6 @@
 import { preloadPage } from '../utils/pageLoaders';
 import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Users, Settings, BarChart3, Building2, X, Briefcase, Calendar, Home, FileCheck, FileScan, Search, Copy, Calculator, ChevronDown, ChevronRight, CreditCard, ExternalLink, LifeBuoy, LogOut, MoreHorizontal, Package, UserRound } from 'lucide-react';
+import { FileText, Users, Settings, BarChart3, Building2, X, Briefcase, Calendar, Home, FileCheck, FileScan, Search, Copy, Calculator, ChevronDown, ChevronRight, CreditCard, ExternalLink, LifeBuoy, LogOut, MessageSquare, MoreHorizontal, Package, UserRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { DynamicColors } from './DynamicColors';
 import { useCompany } from '../context/CompanyContext';
@@ -26,6 +26,7 @@ import { apiService } from '../services/api';
 import type { TakeoverStatus, WorkspaceSetup } from '../types';
 import { useExtensions } from '../hooks/useExtensions';
 import { useAccountBillingStatus } from '../hooks/useAccountBilling';
+import { useSupportAvailability } from '../hooks/useSupportAvailability';
 import { searchCustomers } from '../utils/customerSearch';
 
 interface LayoutProps {
@@ -105,6 +106,8 @@ export function Layout({ children, currentPage, onPageChange }: LayoutProps) {
   const { user, workspace, logout } = useAuth();
   // Mit Control Plane und als Eigentümer führt „Tarif“ in die Einstellungen, sonst auf die Preisseite.
   const accountBilling = useAccountBillingStatus(workspace?.id);
+  // Nur im gehosteten Betrieb mit Control Plane gibt es Support-Tickets.
+  const supportAvailable = useSupportAvailability() === true;
   const { backgroundTasks, dismissBackgroundTask } = useFeedback();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const closeMobileMenu = useCallback((restoreFocus = false) => {
@@ -881,6 +884,7 @@ export function Layout({ children, currentPage, onPageChange }: LayoutProps) {
                       <ActionMenuItem icon={<UserRound className="h-4 w-4" />} onClick={() => handlePageChange('profile')}>Benutzerdaten</ActionMenuItem>
                       <ActionMenuItem icon={<CreditCard className="h-4 w-4" />} onClick={() => (accountBilling?.canManage ? handlePageChange('settings', 'billing') : openLandingPage('/preise'))}>Tarif</ActionMenuItem>
                       <ActionMenuItem icon={<LifeBuoy className="h-4 w-4" />} onClick={() => handlePageChange('help')}>Hilfe &amp; Support</ActionMenuItem>
+                      {supportAvailable && <ActionMenuItem icon={<MessageSquare className="h-4 w-4" />} onClick={() => handlePageChange('support')}>Meine Support-Anfragen</ActionMenuItem>}
                     </div>
                     <div className="sidebar-account-menu-section">
                       <ActionMenuItem icon={<ExternalLink className="h-4 w-4" />} onClick={() => openLandingPage('/datenschutz')}>Datenschutzerklärung</ActionMenuItem>

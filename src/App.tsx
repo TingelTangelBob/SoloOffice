@@ -12,6 +12,7 @@ import { useFeedback } from './context/FeedbackContext';
 import { AuthPage } from './components/AuthPage';
 import { trackTelemetry } from './services/telemetry';
 import { navigatePage, readPageState, type PageState } from './utils/hashRouter';
+import { rememberSupportOrigin } from './utils/supportContext';
 import { confirmNavigation, guardScopeForNavigation, isNavigationBlocked } from './utils/navigationGuard';
 
 /**
@@ -279,6 +280,9 @@ function App() {
       .then(confirmed => { if (confirmed) navigate(); })
       .finally(() => { guardPending.current = false; });
   }, []);
+
+  // Herkunft für Support-Anfragen: zuletzt genutzter Fachbereich (nur der Bereichsschlüssel).
+  useEffect(() => { rememberSupportOrigin(currentPageState.page); }, [currentPageState.page]);
 
   // URL ist die gemeinsame Quelle für Hauptseite und Einstellungs-Unterbereich.
   useEffect(() => {
