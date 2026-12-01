@@ -162,19 +162,25 @@ test('Preisänderung ab heute aktualisiert geplante Läufe, bestätigter Snapsho
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      // Der Trigger prüft Snapshots gegen CURRENT_DATE der Datenbank. Das Datum
-      // des Tests muss daher dazu passen, sonst gilt ein Lauf als vergangen.
-      const { rows: [{ today, horizon }] } = await client.query("SELECT CURRENT_DATE::text AS today, (CURRENT_DATE + INTERVAL '60 days')::date::text AS horizon");
-      await generateRuns(client, horizon, { canAccessPrivate: true, today });
+      const today = dateKey((await client.query('SELECT CURRENT_DATE')).rows[0].current_date);
+      const firstDueDate = new Date(`${today}T00:00:00Z`);
+      firstDueDate.setUTCDate(firstDueDate.getUTCDate() + 1);
+      const startDate = firstDueDate.toISOString().slice(0, 10);
+      const generationEnd = new Date(firstDueDate);
+      generationEnd.setUTCDate(generationEnd.getUTCDate() + 90);
+      const newExpense = await createExpense(client.query.bind(client), { name: `Preiswechsel ${suffix}`, category: 'rent', amountGross: 500,
+        startDate, nextDueDate: startDate, interval: 'monthly' }, today);
+      assert.ok(newExpense.expense, newExpense.error);
+      await generateRuns(client, generationEnd.toISOString().slice(0, 10), { canAccessPrivate: true, today });
       const before = await client.query('SELECT snapshot FROM recurring_expense_runs WHERE id=$1', [confirmedRunId]);
-      const changed = await updateExpense(client.query.bind(client), businessExpenseId, {
+      const changed = await updateExpense(client.query.bind(client), newExpense.expense.id, {
         priceChanges: [{ validFrom: today, amountGross: 650 }],
       }, today);
       assert.ok(changed.expense);
       const confirmed = await client.query('SELECT snapshot FROM recurring_expense_runs WHERE id=$1', [confirmedRunId]);
       assert.equal(Number(before.rows[0].snapshot.amount),500);
       assert.equal(Number(confirmed.rows[0].snapshot.amount),500);
-      const future = await client.query("SELECT snapshot FROM recurring_expense_runs WHERE expense_id=$1 AND due_date > $2 AND status='planned' ORDER BY due_date LIMIT 1", [businessExpenseId, today]);
+      const future = await client.query("SELECT snapshot FROM recurring_expense_runs WHERE expense_id=$1 AND status='planned' ORDER BY due_date LIMIT 1", [newExpense.expense.id]);
       assert.equal(Number(future.rows[0].snapshot.amount),650);
       await client.query('ROLLBACK');
     } catch (error) { await client.query('ROLLBACK'); throw error; }

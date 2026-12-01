@@ -15,6 +15,7 @@ Validatoren zu prüfen:
 6. ZUGFeRD-PDF mit `factur-x.xml`, XMP, ICC-OutputIntent und eingebetteten Schriften
 
 Die Anwendung lädt keine Validatoren oder Prüfkonfigurationen zur Laufzeit aus
+<<<<<<< HEAD
 dem Internet. Die externe XRechnungsprüfung steckt vollständig in einem
 gemeinsamen Skript, `scripts/validate-xrechnung.sh`. CI und lokale Ausführung
 rufen dasselbe Skript auf; im Workflow steht keine eigene Validierungslogik.
@@ -74,6 +75,22 @@ Push durch. Nur eine tatsächlich abgelehnte Rechnung blockiert den Push.
 
 Der Cache darf die Downloads wiederverwenden. Validator, Konfiguration und
 erzeugte Rechnungen werden nicht ins Repository übernommen.
+=======
+dem Internet. Der CI-Job lädt für die externe XRechnungsprüfung fest gepinnte
+KoSIT-Artefakte und prüft ihre SHA-256-Prüfsummen vor jedem Lauf. Der
+GitHub-Actions-Cache darf die Downloads wiederverwenden; auch Cache-Dateien
+werden erneut geprüft. Validator, Konfiguration und erzeugte Rechnungen werden
+nicht ins Repository übernommen.
+
+Der Job baut drei Beispielrechnungen mit dem Anwendungsgenerator und prüft
+Regelbesteuerung mit mehreren Steuersätzen, Kleinunternehmer nach § 19 UStG
+sowie einen Auslandskunden mit Sonderzeichen. Er nutzt den offiziellen
+[KoSIT-Validator v1.6.3](https://github.com/itplr-kosit/validator/releases/tag/v1.6.3)
+und die [XRechnung-Konfiguration v2026-08-31](https://github.com/itplr-kosit/validator-configuration-xrechnung/releases/tag/v2026-08-31)
+für XRechnung 3.0.2. Der Validator benötigt Java 11 oder neuer; die CI nutzt
+Java 17. Details zur offiziellen Aufrufsyntax stehen in der
+[KoSIT-Konfigurationsdokumentation](https://github.com/itplr-kosit/validator-configuration-xrechnung/blob/master/docs/usage.md).
+>>>>>>> feat/so-quoten-xrechnung-20261102
 
 Der FeRD-/Factur-X-Validator für ZUGFeRD wird weiterhin nicht automatisch
 heruntergeladen. Der ZUGFeRD-PDF-Fall aus der manuellen Release-Prüfung bleibt

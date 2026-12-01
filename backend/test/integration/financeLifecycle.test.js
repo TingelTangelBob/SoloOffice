@@ -213,10 +213,18 @@ test('Preiswechsel ab künftiger Gültigkeit lässt bestätigte Snapshots unver�
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const { rows: [{ today, horizon }] } = await client.query("SELECT CURRENT_DATE::text AS today, (CURRENT_DATE + INTERVAL '60 days')::date::text AS horizon");
-      await generateRuns(client, horizon, { canAccessPrivate: true, today });
+      const today = (await client.query('SELECT CURRENT_DATE::text AS today')).rows[0].today;
+      const firstDueDate = new Date(`${today}T00:00:00Z`);
+      firstDueDate.setUTCDate(firstDueDate.getUTCDate() + 1);
+      const startDate = firstDueDate.toISOString().slice(0, 10);
+      const generationEnd = new Date(firstDueDate);
+      generationEnd.setUTCDate(generationEnd.getUTCDate() + 90);
+      const newExpense = await createExpense(client.query.bind(client), { name: `Preiswechsel ${suffix}`, category: 'rent', amountGross: 500,
+        startDate, nextDueDate: startDate, interval: 'monthly' }, today);
+      assert.ok(newExpense.expense, newExpense.error);
+      await generateRuns(client, generationEnd.toISOString().slice(0, 10), { canAccessPrivate: true, today });
       const confirmedBefore = await client.query('SELECT snapshot FROM recurring_expense_runs WHERE id=$1', [fixtures.businessRunId]);
-      const changed = await updateExpense(client.query.bind(client), fixtures.businessId, {
+      const changed = await updateExpense(client.query.bind(client), newExpense.expense.id, {
         priceChanges: [{ validFrom: today, amountGross: 650 }],
       }, today);
       assert.ok(changed.expense);
@@ -224,7 +232,7 @@ test('Preiswechsel ab künftiger Gültigkeit lässt bestätigte Snapshots unver�
       assert.equal(Number(confirmedBefore.rows[0].snapshot.amount), 500);
       assert.equal(Number(confirmedAfter.rows[0].snapshot.amount), 500);
       const future = await client.query(`SELECT snapshot FROM recurring_expense_runs
-        WHERE expense_id=$1 AND due_date > $2 AND status='planned' ORDER BY due_date LIMIT 1`, [fixtures.businessId, today]);
+        WHERE expense_id=$1 AND status='planned' ORDER BY due_date LIMIT 1`, [newExpense.expense.id]);
       assert.equal(Number(future.rows[0].snapshot.amount), 650);
       await client.query('ROLLBACK');
     } catch (error) {
