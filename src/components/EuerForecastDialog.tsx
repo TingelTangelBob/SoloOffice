@@ -83,7 +83,7 @@ export function EuerForecastDialog({
           </tbody>
         </table>
 
-        {projectionExtras && <div className="text-sm text-gray-700">{projectionExtras}</div>}
+        {projectionExtras && <div data-unsaved-ignore className="text-sm text-gray-700">{projectionExtras}</div>}
 
         <section aria-labelledby="euer-forecast-plans-title">
           <div className="flex items-center justify-between gap-3">

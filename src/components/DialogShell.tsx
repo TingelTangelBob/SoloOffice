@@ -255,7 +255,10 @@ export function DialogShell({
       onMouseDown={event => {
         if (event.target === event.currentTarget) void requestClose();
       }}
-      onChangeCapture={unsavedChangesGuard ? () => setFieldsEdited(true) : undefined}
+      onChangeCapture={unsavedChangesGuard ? event => {
+        // Ansichtseinstellungen (data-unsaved-ignore) sind keine ungespeicherten Eingaben.
+        if (!(event.target instanceof Element && event.target.closest('[data-unsaved-ignore]'))) setFieldsEdited(true);
+      } : undefined}
     >
       {onSubmit ? (
         <form
