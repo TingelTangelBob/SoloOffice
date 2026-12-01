@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { pool, query } from '../database.js';
 import { runWithRequestContext } from '../utils/requestContext.js';
 import { requireAuth, loadSession, clearAuthCookies } from '../middleware/auth.js';
-import { sendSystemEmail } from '../services/emailService.js';
+import { sendAccountEmail } from '../services/emailService.js';
 import { systemMails } from '../services/emailTemplates.js';
 import { lockRegistrationBootstrap } from '../services/registrationBootstrap.js';
 import { persistentRateLimit } from '../middleware/rateLimit.js';
@@ -121,13 +121,13 @@ function verificationRequired() {
 async function sendVerificationEmail(req, { workspaceId, email, token, name }) {
   const link = `${publicAppUrl(req)}?verifyEmail=${encodeURIComponent(token)}`;
   const mail = systemMails.verification({ email, link, name });
-  await sendSystemEmail({ workspaceId, to: email, ...mail });
+  await sendAccountEmail({ fallbackWorkspaceId: workspaceId, to: email, ...mail });
 }
 
 async function sendPasswordResetEmail(req, { workspaceId, email, token, name }) {
   const link = `${publicAppUrl(req)}?resetPassword=${encodeURIComponent(token)}`;
   const mail = systemMails.passwordReset({ email, link, name, ttlHours: 1 });
-  await sendSystemEmail({ workspaceId, to: email, ...mail });
+  await sendAccountEmail({ fallbackWorkspaceId: workspaceId, to: email, ...mail });
 }
 
 /**
@@ -345,7 +345,7 @@ router.post('/forgot-password', async (req, res) => {
   if (!isValidEmail(email)) return res.json({ message: genericMessage });
 
   try {
-    const userResult = await query('SELECT id, email FROM users WHERE LOWER(email) = LOWER($1) AND is_active = TRUE', [email]);
+    const userResult = await query('SELECT id, email, first_name, last_name FROM users WHERE LOWER(email) = LOWER($1) AND is_active = TRUE', [email]);
     const user = userResult.rows[0];
     if (user) {
       const token = createOpaqueToken();
@@ -459,7 +459,15 @@ router.post('/change-password', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'Das bisherige Passwort ist nicht korrekt.' });
   }
   const passwordHash = await hashPassword(req.body.password);
-  await query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [passwordHash, req.auth.userId]);
+  // Offene Reset-Links verlieren mit dem neuen Passwort ihre Gültigkeit.
+  await query(`
+    UPDATE users
+    SET password_hash = $1,
+        password_reset_token_hash = NULL,
+        password_reset_expires_at = NULL,
+        updated_at = NOW()
+    WHERE id = $2
+  `, [passwordHash, req.auth.userId]);
   await query('UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL', [req.auth.userId, req.auth.sessionId]);
   res.status(204).send();
 });

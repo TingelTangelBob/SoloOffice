@@ -6,6 +6,7 @@ import { hasPermission } from '../middleware/auth.js';
 import { captureInvoiceSnapshot } from '../services/invoiceSnapshot.js';
 import { lockDocumentNumber } from '../utils/documentNumberLock.js';
 import { lockWorkspaceMigrationState } from '../utils/workspaceMigrationLock.js';
+import { resolveStoredContentType } from '../utils/fileTypes.js';
 import {
   IMPORT_RESOURCES,
   MAX_IMPORT_CELL_LENGTH,
@@ -1233,9 +1234,14 @@ function validateOriginalDocument(body) {
   if (!content || !/^[A-Za-z0-9+/]+={0,2}$/.test(content)) throw httpError(400, 'Der Dateiinhalt ist ungültig.');
   const buffer = Buffer.from(content, 'base64');
   if (buffer.length === 0 || buffer.length > MAX_ORIGINAL_DOCUMENT_BYTES) throw httpError(413, 'Das Original darf höchstens 10 MB groß sein.');
-  if (contentType === 'application/pdf' && buffer.subarray(0, 5).toString('latin1') !== '%PDF-') throw httpError(400, 'Die Datei ist kein gültiges PDF.');
-  if (contentType.endsWith('/xml') && !/^\s*(\uFEFF)?</.test(buffer.subarray(0, 64).toString('utf8'))) throw httpError(400, 'Die Datei ist kein gültiges XML.');
-  return { name, contentType, content, size: buffer.length, sha256: createHash('sha256').update(buffer).digest('hex') };
+  // Der gespeicherte Typ kommt aus den Magic Bytes, nicht aus der Angabe des Clients.
+  const detectedType = resolveStoredContentType(buffer, contentType, 'originalDocument');
+  if (!detectedType) {
+    if (contentType === 'application/pdf') throw httpError(400, 'Die Datei ist kein gültiges PDF.');
+    if (contentType.endsWith('/xml')) throw httpError(400, 'Die Datei ist kein gültiges XML.');
+    throw httpError(400, 'Der Dateiinhalt passt nicht zu PDF, XML, PNG oder JPEG.');
+  }
+  return { name, contentType: detectedType, content, size: buffer.length, sha256: createHash('sha256').update(buffer).digest('hex') };
 }
 
 router.put('/original-documents/:invoiceId', async (req, res) => {

@@ -1,6 +1,7 @@
 import express from 'express';
 import { createHash } from 'node:crypto';
 import { query } from '../database.js';
+import { resolveStoredContentType } from '../utils/fileTypes.js';
 
 const router = express.Router();
 const MAX_XML_SIZE = 10 * 1024 * 1024;
@@ -155,6 +156,9 @@ router.post('/', async (req, res, next) => {
     if (!['application/xml', 'text/xml'].includes(contentType)) return res.status(400).json({ error: 'Der E-Rechnungseingang unterstützt derzeit XML-Dateien.' });
 
     const buffer = decodeBase64(req.body?.content);
+    // Nur XML ohne aktive Inhalte (SVG, XHTML, Skripte); gespeichert wird immer application/xml.
+    const storedContentType = resolveStoredContentType(buffer, contentType, 'eInvoice');
+    if (!storedContentType) return res.status(400).json({ error: 'Die Datei ist keine gültige XML-E-Rechnung.' });
     const parsed = parseIncomingXml(buffer);
     if (parsed.error && !parsed.format) return res.status(400).json({ error: parsed.error });
     const sha256 = createHash('sha256').update(buffer).digest('hex');
@@ -170,7 +174,7 @@ router.post('/', async (req, res, next) => {
       req.auth.workspaceId,
       filename,
       buffer.toString('base64'),
-      contentType,
+      storedContentType,
       buffer.length,
       sha256,
       parsed.format,

@@ -1,13 +1,25 @@
 import express from 'express';
-import * as os from 'node:os';
-import net from 'node:net';
-import { lookup } from 'node:dns/promises';
 import { query } from '../database.js';
 import logger from '../utils/logger.js';
-import { testEmailConnection } from '../services/emailService.js';
+import { customerMailInstanceFallbackAllowed } from '../services/emailService.js';
 import { renderSystemEmail } from '../services/emailTemplates.js';
 import { decryptSecret, encryptSecret } from '../utils/secretBox.js';
-import { isSingleEmailAddress, publicSmtpSettings, smtpErrorMessage, smtpPassword, smtpTransportOptions, validateSmtpSettings } from '../utils/smtpSettings.js';
+import { SmtpSettingsError, isSingleEmailAddress, publicSmtpSettings, smtpErrorMessage, smtpPassword, smtpTransportOptions, validateSmtpSettings } from '../utils/smtpSettings.js';
+import { assertSmtpTarget } from '../utils/smtpTarget.js';
+
+const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+/**
+ * Das gespeicherte Passwort gilt nur für den gespeicherten Server und
+ * Benutzer. Wer eins davon ändert, muss das Passwort neu eingeben. Sonst
+ * könnte ein Admin das Passwort an einen eigenen Server schicken lassen.
+ */
+export function storedPasswordUsable(stored, draft) {
+  if (!stored?.smtp_pass_encrypted) return false;
+  return sameText(stored.smtp_host, draft?.smtp_host) && sameText(stored.smtp_user, draft?.smtp_user);
+}
+
+const PASSWORD_REQUIRED = 'Bei geändertem SMTP-Server oder Benutzer bitte das Passwort neu eingeben.';
 
 const router = express.Router();
 
@@ -266,10 +278,15 @@ router.get('/smtp-settings', async (req, res) => {
 
 router.post('/smtp-settings', async (req, res) => {
   try {
-    const existing = await query('SELECT id, smtp_pass_encrypted FROM smtp_settings WHERE id = 1');
+    const existing = await query('SELECT id, smtp_host, smtp_user, smtp_pass_encrypted FROM smtp_settings WHERE id = 1');
     const stored = existing.rows[0];
-    const settings = validateSmtpSettings(req.body, { hasStoredPassword: Boolean(stored?.smtp_pass_encrypted) });
-    const encryptedPassword = settings.smtp_pass ? encryptSecret(settings.smtp_pass) : stored?.smtp_pass_encrypted || null;
+    const keepStored = storedPasswordUsable(stored, req.body);
+    const settings = validateSmtpSettings(req.body, { hasStoredPassword: keepStored });
+    if (!settings.smtp_pass && stored?.smtp_pass_encrypted && !keepStored && settings.smtp_user) {
+      throw new SmtpSettingsError(PASSWORD_REQUIRED);
+    }
+    if (settings.smtp_host) await assertSmtpTarget(settings.smtp_host, settings.smtp_port);
+    const encryptedPassword = settings.smtp_pass ? encryptSecret(settings.smtp_pass) : keepStored ? stored.smtp_pass_encrypted : null;
     const values = [settings.smtp_host, settings.smtp_port, settings.smtp_secure, settings.smtp_user,
       encryptedPassword, settings.email_from, settings.email_from_name, settings.is_enabled, settings.test_email];
     if (stored) {
@@ -286,69 +303,6 @@ router.post('/smtp-settings', async (req, res) => {
     logger.error('Error updating SMTP settings', { code: error.code });
     res.status(error.status || 500).json({ success: false,
       message: error.status === 400 ? error.message : 'Die Mail-Einstellungen konnten nicht gespeichert werden.' });
-  }
-});
-
-// Debug environment and database configuration
-router.post('/debug-config', async (req, res) => {
-  try {
-    // Get environment variables
-    const envConfig = {
-      SMTP_HOST: process.env.SMTP_HOST,
-      SMTP_PORT: process.env.SMTP_PORT,
-      SMTP_SECURE: process.env.SMTP_SECURE,
-      SMTP_USER: process.env.SMTP_USER,
-      SMTP_PASS: process.env.SMTP_PASS ? '****' : undefined,
-      EMAIL_FROM: process.env.EMAIL_FROM,
-      EMAIL_FROM_NAME: process.env.EMAIL_FROM_NAME,
-      NODE_ENV: process.env.NODE_ENV
-    };
-
-    // Get database settings
-    let dbConfig = null;
-    try {
-      const result = await query('SELECT * FROM smtp_settings WHERE id = 1');
-      if (result.rows.length > 0) {
-        const settings = result.rows[0];
-        dbConfig = {
-          smtp_host: settings.smtp_host,
-          smtp_port: settings.smtp_port,
-          smtp_secure: settings.smtp_secure,
-          smtp_user: settings.smtp_user,
-          smtp_pass: settings.smtp_pass_encrypted ? '****' : null,
-          email_from: settings.email_from,
-          email_from_name: settings.email_from_name,
-          is_enabled: settings.is_enabled
-        };
-      }
-    } catch (error) {
-      logger.error('Error fetching database settings:', error);
-    }
-
-    // Determine which config would be used
-    const activeConfig = dbConfig && dbConfig.is_enabled ? 'database' : 'environment';
-    
-    res.json({
-      success: true,
-      debug: {
-        activeConfig,
-        environment: envConfig,
-        database: dbConfig,
-        containerInfo: {
-          hostname: os.hostname(),
-          platform: os.platform(),
-          networkInterfaces: os.networkInterfaces()
-        }
-      }
-    });
-
-  } catch (error) {
-    logger.error('Error debugging config:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Fehler beim Debugging der Konfiguration',
-      error: error.message
-    });
   }
 });
 
@@ -443,6 +397,8 @@ router.post('/test-smtp', async (req, res) => {
       if (stored?.is_enabled) {
         input = stored;
         password = decryptSecret(stored.smtp_pass_encrypted);
+      } else if (!customerMailInstanceFallbackAllowed()) {
+        throw new SmtpSettingsError('Für diesen Workspace ist noch kein Mailserver gespeichert.');
       } else {
         input = { smtp_host: process.env.SMTP_HOST, smtp_port: process.env.SMTP_PORT || 587,
           smtp_secure: process.env.SMTP_SECURE === 'true', smtp_user: process.env.SMTP_USER,
@@ -451,9 +407,16 @@ router.post('/test-smtp', async (req, res) => {
       }
     } else {
       input = settings;
-      password = smtpPassword(settings?.smtp_pass) || (stored?.smtp_pass_encrypted ? decryptSecret(stored.smtp_pass_encrypted) : '');
+      const typed = smtpPassword(settings?.smtp_pass);
+      if (typed) password = typed;
+      else if (storedPasswordUsable(stored, settings)) password = decryptSecret(stored.smtp_pass_encrypted);
+      else if (stored?.smtp_pass_encrypted && settings?.smtp_user) throw new SmtpSettingsError(PASSWORD_REQUIRED);
+      else password = '';
     }
     config = validateSmtpSettings(input, { hasStoredPassword: Boolean(password), forConnection: true });
+    // Die Instanz-Einstellungen aus der Umgebung setzt der Betreiber; alle
+    // anderen Ziele werden geprüft.
+    if (!(use_database_settings && !stored?.is_enabled)) await assertSmtpTarget(config.smtp_host, config.smtp_port);
     const { default: nodemailer } = await import('nodemailer');
     transporter = nodemailer.createTransport(smtpTransportOptions(config, password));
     await Promise.race([
@@ -493,103 +456,6 @@ router.post('/test-smtp', async (req, res) => {
   }
 });
 
-// Test network connectivity to SMTP server
-router.post('/test-network', async (req, res) => {
-  try {
-    const { host, port } = req.body;
-    
-    if (!host || !port) {
-      return res.status(400).json({
-        success: false,
-        message: 'Host und Port sind erforderlich'
-      });
-    }
-
-    const results = {
-      dns: null,
-      tcp: null,
-      timing: {}
-    };
-
-    try {
-      // DNS Lookup Test
-      const dnsStart = Date.now();
-      const addresses = await lookup(host);
-      results.dns = {
-        success: true,
-        address: addresses.address,
-        family: addresses.family,
-        timing: Date.now() - dnsStart
-      };
-    } catch (dnsError) {
-      results.dns = {
-        success: false,
-        error: dnsError.message,
-        timing: Date.now() - dnsStart || 0
-      };
-    }
-
-    // TCP Connection Test
-    const tcpStart = Date.now();
-    const tcpPromise = new Promise((resolve) => {
-      const socket = new net.Socket();
-      const timeout = setTimeout(() => {
-        socket.destroy();
-        resolve({
-          success: false,
-          error: 'Connection timeout (10s)',
-          timing: Date.now() - tcpStart
-        });
-      }, 10000);
-
-      socket.connect(port, host, () => {
-        clearTimeout(timeout);
-        socket.destroy();
-        resolve({
-          success: true,
-          timing: Date.now() - tcpStart
-        });
-      });
-
-      socket.on('error', (error) => {
-        clearTimeout(timeout);
-        socket.destroy();
-        resolve({
-          success: false,
-          error: error.message,
-          timing: Date.now() - tcpStart
-        });
-      });
-    });
-
-    results.tcp = await tcpPromise;
-
-    const overallSuccess = results.dns.success && results.tcp.success;
-
-    res.json({
-      success: overallSuccess,
-      message: overallSuccess 
-        ? 'Netzwerkverbindung erfolgreich' 
-        : 'Netzwerkverbindung fehlgeschlagen',
-      results,
-      recommendations: overallSuccess ? [] : [
-        !results.dns.success ? 'DNS-Problem: Überprüfen Sie den Hostnamen' : null,
-        !results.tcp.success ? 'TCP-Problem: Überprüfen Sie Port und Firewall' : null,
-        'Stellen Sie sicher, dass Docker externe Verbindungen erlaubt',
-        'Überprüfen Sie Unternehmens-Firewall/Proxy-Einstellungen'
-      ].filter(Boolean)
-    });
-
-  } catch (error) {
-    logger.error('Network test error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Fehler beim Netzwerktest',
-      error: error.message
-    });
-  }
-});
-
 // Eine echte Testmail verwendet ausschließlich den gespeicherten SMTP-Stand.
 router.post('/send-test-email', async (req, res) => {
   let transporter;
@@ -614,6 +480,7 @@ router.post('/send-test-email', async (req, res) => {
     }
     const password = decryptSecret(dbSettings.smtp_pass_encrypted);
     const settings = validateSmtpSettings(dbSettings, { hasStoredPassword: Boolean(password) });
+    await assertSmtpTarget(settings.smtp_host, settings.smtp_port);
     const { default: nodemailer } = await import('nodemailer');
     transporter = nodemailer.createTransport(smtpTransportOptions(settings, password));
     const testMail = renderSystemEmail({

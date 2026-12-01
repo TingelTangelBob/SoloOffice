@@ -2,6 +2,7 @@ import express from 'express';
 import { pool } from '../database.js';
 import { randomUUID } from 'crypto';
 import logger from '../utils/logger.js';
+import { resolveStoredContentType } from '../utils/fileTypes.js';
 import { findAllJobs, findJobById } from '../queries/jobQueries.js';
 import { lockDocumentNumber } from '../utils/documentNumberLock.js';
 import { expandRecurrence, normalizeRecurrence, sameRecurrenceRule } from '../utils/jobRecurrenceRule.js';
@@ -194,7 +195,7 @@ export const insertJobInstance = async (client, data) => {
       await client.query(`
         INSERT INTO job_attachments (job_id, name, content, content_type, size)
         VALUES ($1, $2, $3, $4, $5)
-      `, [jobId, attachment.name, attachment.content, attachment.contentType, attachment.size]);
+      `, [jobId, attachment.name, attachment.content, resolveStoredContentType(attachment.content, attachment.contentType, 'attachment'), attachment.size]);
     }
   }
 
@@ -704,7 +705,7 @@ router.put('/:id', async (req, res) => {
           await client.query(`
             INSERT INTO job_attachments (job_id, name, content, content_type, size)
             VALUES ($1, $2, $3, $4, $5)
-          `, [id, attachment.name, attachment.content, attachment.contentType, attachment.size]);
+          `, [id, attachment.name, attachment.content, resolveStoredContentType(attachment.content, attachment.contentType, 'attachment'), attachment.size]);
         }
       }
     }

@@ -3,6 +3,7 @@ import { findQuoteById } from '../queries/quoteQueries.js';
 import { findInvoiceById } from '../queries/invoiceQueries.js';
 import { generateInvoiceNumber, validateCompanyForInvoice } from './invoiceService.js';
 import { captureInvoiceSnapshot } from './invoiceSnapshot.js';
+import { resolveStoredContentType } from '../utils/fileTypes.js';
 import { calculateDocumentMoney } from '../utils/documentMoney.js';
 import { invoiceError } from '../utils/invoicePolicy.js';
 import { invoiceDateParts } from '../utils/invoiceNumberPattern.js';
@@ -91,7 +92,7 @@ export async function createQuote(data) {
       await client.query(`
         INSERT INTO quote_attachments (quote_id, name, content, content_type, size)
         VALUES ($1, $2, $3, $4, $5)
-      `, [quoteId, attachment.name, attachment.content, attachment.contentType, attachment.size]);
+      `, [quoteId, attachment.name, attachment.content, resolveStoredContentType(attachment.content, attachment.contentType, 'attachment'), attachment.size]);
     }
 
     await client.query('COMMIT');
@@ -226,7 +227,7 @@ export async function updateQuote(id, data) {
         await client.query(`
           INSERT INTO quote_attachments (quote_id, name, content, content_type, size)
           VALUES ($1, $2, $3, $4, $5)
-        `, [id, attachment.name, attachment.content, attachment.contentType, attachment.size]);
+        `, [id, attachment.name, attachment.content, resolveStoredContentType(attachment.content, attachment.contentType, 'attachment'), attachment.size]);
       }
     }
 
@@ -408,7 +409,7 @@ export async function convertQuoteToInvoice(id) {
       await client.query(`
         INSERT INTO invoice_attachments (invoice_id, name, content, content_type, size)
         VALUES ($1, $2, $3, $4, $5)
-      `, [invoiceId, attachment.name, attachment.content, attachment.contentType, attachment.size]);
+      `, [invoiceId, attachment.name, attachment.content, resolveStoredContentType(attachment.content, attachment.contentType, 'attachment'), attachment.size]);
     }
 
     // Update quote to mark as converted

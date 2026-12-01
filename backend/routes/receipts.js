@@ -4,6 +4,7 @@ import { decodeBase64Content, isOcrQueueOverloaded, runLocalOcr } from '../servi
 import { createInvoice } from '../services/invoiceService.js';
 import { normalizeEuerVatFields } from '../utils/euerVatValidation.js';
 import { assertDateOnly } from '../shared/recurrence.js';
+import { resolveStoredContentType } from '../utils/fileTypes.js';
 
 const router = express.Router();
 const MAX_RECEIPT_SIZE = 25 * 1024 * 1024;
@@ -51,10 +52,14 @@ function validateUpload(data) {
     return { error: error.message };
   }
   if (buffer.length > MAX_RECEIPT_SIZE) return { error: 'Der Beleg darf höchstens 25 MB groß sein.' };
-  if (contentType === 'application/pdf' && buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
-    return { error: 'Die ausgewählte PDF-Datei ist ungültig.' };
+  // Gespeichert wird der aus dem Inhalt bestimmte Typ, nie die Angabe des Clients.
+  const detectedType = resolveStoredContentType(buffer, contentType, 'receipt');
+  if (!detectedType) {
+    return { error: contentType === 'application/pdf'
+      ? 'Die ausgewählte PDF-Datei ist ungültig.'
+      : 'Der Dateiinhalt passt nicht zu einer PDF-, JPG-, PNG- oder WEBP-Datei.' };
   }
-  return { name, contentType, size: buffer.length, buffer };
+  return { name, contentType: detectedType, size: buffer.length, buffer };
 }
 
 function sendOcrQueueOverload(res, error) {

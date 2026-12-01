@@ -1,6 +1,8 @@
 import express from 'express';
 import { query } from '../database.js';
 import logger from '../utils/logger.js';
+import { MailGuardError, checkDocumentContent, decodeBase64, normaliseRecipients, safeAttachments, safeCustomText, takeWorkspaceMailQuota } from '../utils/mailGuard.js';
+import { escapeHtml } from '../services/emailTemplates.js';
 import { findAllQuotes, findQuoteById } from '../queries/quoteQueries.js';
 import { createQuote, updateQuote, deleteQuote, convertQuoteToInvoice, convertQuoteToJob } from '../services/quoteService.js';
 
@@ -104,7 +106,18 @@ router.delete('/:id', async (req, res) => {
 router.post('/:id/send-email', async (req, res) => {
   try {
     const { id } = req.params;
-    const { customerEmails, customText, attachments, pdfBuffer } = req.body;
+    const { customerEmails: rawRecipients, customText: rawText, attachments: rawAttachments, pdfBuffer: rawPdf } = req.body;
+    let customerEmails, customText, attachments, pdfBuffer;
+    try {
+      customerEmails = normaliseRecipients(rawRecipients);
+      customText = safeCustomText(rawText);
+      attachments = safeAttachments(rawAttachments);
+      pdfBuffer = rawPdf ? checkDocumentContent(decodeBase64(rawPdf, 'Das Angebot')).toString('base64') : rawPdf;
+      takeWorkspaceMailQuota(req.auth?.workspaceId, customerEmails.length);
+    } catch (guardError) {
+      if (guardError instanceof MailGuardError) return res.status(guardError.status).json({ success: false, message: guardError.message });
+      throw guardError;
+    }
 
     // Get quote with all details
     const quoteResult = await query(`
@@ -156,8 +169,8 @@ router.post('/:id/send-email', async (req, res) => {
 
     const quoteData = {
       id: quote.id,
-      quoteNumber: quote.quote_number,
-      customerName: quote.customer_name,
+      quoteNumber: escapeHtml(quote.quote_number),
+      customerName: escapeHtml(quote.customer_name),
       issueDate: quote.issue_date,
       validUntil: quote.valid_until,
       items: quote.items || [],
