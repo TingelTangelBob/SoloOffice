@@ -96,8 +96,8 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
   // Tokens gehören nicht in Adressleiste, Verlauf oder Weitergabe.
   useEffect(() => {
     try {
-      const { verify, checkout, invite, register } = initialParams.current;
-      if (verify || checkout || invite || register) window.history.replaceState(window.history.state, '', stripSignupParams(window.location.href));
+      const { verify, checkout, invite, referral, register } = initialParams.current;
+      if (verify || checkout || invite || referral || register) window.history.replaceState(window.history.state, '', stripSignupParams(window.location.href));
     } catch { /* Adresse bleibt, wie sie ist. */ }
   }, []);
 
@@ -217,6 +217,7 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
         acceptPrivacy: true,
         ...(planId ? { planId } : {}),
         ...(inviteToken.trim() ? { inviteToken: inviteToken.trim() } : {}),
+        ...(initialParams.current.referral ? { referralToken: initialParams.current.referral } : {}),
       });
       // Immer derselbe Text, damit nicht erkennbar wird, ob die Adresse schon bekannt ist.
       setNotice('');

@@ -58,6 +58,11 @@ export function validateStartInput(body) {
     if (!INVITE_PATTERN.test(inviteToken)) return { error: 'Der Einladungscode ist ungültig.', field: 'inviteToken' };
     value.inviteToken = inviteToken;
   }
+  if (body.referralToken !== undefined && body.referralToken !== null && body.referralToken !== '') {
+    const referralToken = text(body.referralToken, 200);
+    if (!INVITE_PATTERN.test(referralToken)) return { error: 'Der Empfehlungslink ist ungültig.', field: null };
+    value.referralToken = referralToken;
+  }
   return { value };
 }
 

@@ -280,6 +280,8 @@ test('Abbildung: unbekannte Zustände werden vorsichtig gedeutet', () => {
   assert.equal(normalizeClientIp('::ffff:198.51.100.4'), '198.51.100.4');
   assert.equal(normalizeClientIp('kein-ip'), null);
   assert.equal(validateToken('a b c d e f g h i j k l m n o p'), null);
+  assert.equal(validateStartInput({ ...VALID_START, referralToken: 'a'.repeat(43) }).value.referralToken, 'a'.repeat(43));
+  assert.ok(validateStartInput({ ...VALID_START, referralToken: 'zu kurz' }).error);
   assert.equal(validateStartInput({ ...VALID_START, name: '  Eva   Muster\u0000 ' }).value.name, 'Eva Muster');
 });
 
