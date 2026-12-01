@@ -61,7 +61,7 @@ Nur der im öffentlichen Repository und auf der Website belegte Stand. SoloOffic
 - Belegverwaltung mit lokaler OCR (Tesseract im Backend-Container) für PDF, JPG, PNG und WEBP. Es gibt keine Schnittstelle zu einem externen Erkennungsdienst. Erkannte Werte sind Vorschläge und werden erst nach Prüfung übernommen.
 - Verknüpfung geprüfter Belege mit EÜR-Buchungen
 
-Die lokale Prüfung ersetzt keine vollständige Konformität. In der CI läuft der offizielle KoSIT-Validator gegen ausgewählte XRechnungsbeispiele. Der FeRD-/Factur-X-Validator für ZUGFeRD wird noch nicht automatisch ausgeführt; SoloOffice behauptet deshalb keine vollständige Konformität. Einzelheiten stehen in [E-Rechnungsvalidierung](docs/e-rechnung-validation.md).
+Die lokale Prüfung ersetzt keine vollständige Konformität. In der CI läuft der offizielle KoSIT-Validator gegen ausgewählte XRechnungsbeispiele. Der FeRD-/Factur-X-Validator für ZUGFeRD wird noch nicht automatisch ausgeführt; SoloOffice behauptet deshalb keine vollständige Konformität. Einzelheiten stehen in [E-Rechnungsvalidierung](docs/e-rechnung-validation.md). Die XRechnung-Prüfung mit KoSIT läuft auch lokal mit `npm run test:xrechnung` (Java 11+).
 
 ### EÜR, Steuern und Auswertungen
 
