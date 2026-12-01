@@ -8,6 +8,8 @@ import { runWithRequestContext } from '../utils/requestContext.js';
 import { customerEmailCopy, customerEmailDeliveryResult } from '../utils/customerEmailCopy.js';
 import { smtpTransportOptions } from '../utils/smtpSettings.js';
 import { describeInterest, normalizeReminderClaim } from '../shared/reminderClaim.js';
+import { controlPlaneClientConfiguration } from './controlPlaneClient.js';
+import { assertSmtpTarget } from '../utils/smtpTarget.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -85,27 +87,67 @@ const formatCompanyDate = (value, companySettings = {}) => {
   }
 };
 
-// SMTP Configuration
-const createTransporter = async () => {
-  // Try to get SMTP settings from database first
+// SMTP-Konfiguration
+//
+// Zwei getrennte Wege:
+// - Workspace-SMTP (Tabelle smtp_settings, per RLS an den Workspace gebunden):
+//   Kundenmails und Workspace-Mitteilungen dieses Workspaces.
+// - Instanz-SMTP (Umgebung SMTP_HOST usw., vom Betreiber gesetzt):
+//   Kontomails (Passwort-Reset, E-Mail-Bestätigung). Diese dürfen nie über
+//   einen Workspace-SMTP laufen, sonst liest dessen Admin die Links mit.
+
+export const instanceSmtpConfigured = (env = process.env) => Boolean(String(env.SMTP_HOST || '').trim());
+
+/**
+ * Darf ein Workspace ohne eigenen SMTP Kundenmails über den Instanz-SMTP
+ * senden? Im gehosteten Betrieb (Control Plane angebunden) standardmäßig
+ * nicht, damit der Betreiber-Server kein Relay für fremde Inhalte wird.
+ * Self-Hosting behält das bisherige Verhalten. `CUSTOMER_MAIL_INSTANCE_FALLBACK`
+ * überschreibt beides ausdrücklich.
+ */
+export const customerMailInstanceFallbackAllowed = (env = process.env) => {
+  const flag = String(env.CUSTOMER_MAIL_INSTANCE_FALLBACK || '').trim().toLowerCase();
+  if (flag === 'true') return true;
+  if (flag === 'false') return false;
+  return !controlPlaneClientConfiguration(env).enabled;
+};
+
+const createInstanceTransporter = (env = process.env) => nodemailer.createTransport(smtpTransportOptions({
+  smtp_host: String(env.SMTP_HOST || '').trim(),
+  smtp_port: parseInt(env.SMTP_PORT || '587', 10),
+  smtp_secure: env.SMTP_SECURE === 'true',
+  smtp_user: env.SMTP_USER,
+}, env.SMTP_PASS));
+
+const instanceSenderInfo = (env = process.env) => ({
+  email: env.EMAIL_FROM || env.SMTP_USER,
+  name: env.EMAIL_FROM_NAME || 'SoloOffice',
+});
+
+const loadWorkspaceSmtp = async () => {
   try {
     const result = await query('SELECT * FROM smtp_settings WHERE id = 1 AND is_enabled = true');
-    
-    if (result.rows.length > 0) {
-      const settings = result.rows[0];
-      return nodemailer.createTransport(smtpTransportOptions(settings, decryptSecret(settings.smtp_pass_encrypted)));
-    }
+    return result.rows[0] || null;
   } catch (error) {
-    logger.warn('Could not load SMTP settings from database, falling back to environment variables:', error.message);
+    logger.warn('SMTP-Einstellungen des Workspaces konnten nicht geladen werden', { error: error.message });
+    return null;
   }
+};
 
-  // Fallback to environment variables
-  return nodemailer.createTransport(smtpTransportOptions({
-    smtp_host: process.env.SMTP_HOST || 'smtp.gmail.com',
-    smtp_port: parseInt(process.env.SMTP_PORT || '587', 10),
-    smtp_secure: process.env.SMTP_SECURE === 'true',
-    smtp_user: process.env.SMTP_USER,
-  }, process.env.SMTP_PASS));
+const createTransporter = async ({ allowInstanceFallback = customerMailInstanceFallbackAllowed() } = {}) => {
+  const settings = await loadWorkspaceSmtp();
+  if (settings) {
+    // Auch bereits gespeicherte Ziele prüfen (Einträge von vor dieser Regel).
+    await assertSmtpTarget(settings.smtp_host, settings.smtp_port);
+    return nodemailer.createTransport(smtpTransportOptions(settings, decryptSecret(settings.smtp_pass_encrypted)));
+  }
+  if (!allowInstanceFallback) {
+    throw new Error('Für diesen Workspace ist kein eigener Mailserver eingerichtet. Bitte unter Einstellungen → E-Mail einen SMTP-Server hinterlegen.');
+  }
+  if (!instanceSmtpConfigured()) {
+    throw new Error('Es ist kein Mailserver eingerichtet.');
+  }
+  return createInstanceTransporter();
 };
 
 // Function to save email to history
@@ -264,26 +306,18 @@ const saveEmailToHistory = async (emailData, status = 'sent', errorMessage = nul
   }
 };
 
-// Function to get sender info from database settings or fallback to env
+// Absender passend zum gewählten Transport (Workspace-SMTP oder Instanz).
 const getSenderInfo = async () => {
-  try {
-    const result = await query('SELECT email_from, email_from_name, smtp_user FROM smtp_settings WHERE id = 1 AND is_enabled = true');
-    
-    if (result.rows.length > 0) {
-      const settings = result.rows[0];
-      return {
-        email: settings.email_from || settings.smtp_user,
-        name: settings.email_from_name || 'Rechnungsversand'
-      };
-    }
-  } catch (error) {
-    logger.warn('Could not load sender info from database:', error.message);
+  const settings = await loadWorkspaceSmtp();
+  if (settings) {
+    return {
+      email: settings.email_from || settings.smtp_user,
+      name: settings.email_from_name || 'Rechnungsversand',
+    };
   }
-
-  // Fallback to environment variables
   return {
     email: process.env.EMAIL_FROM || process.env.SMTP_USER,
-    name: process.env.EMAIL_FROM_NAME || 'Rechnungsversand'
+    name: process.env.EMAIL_FROM_NAME || 'Rechnungsversand',
   };
 };
 
@@ -800,9 +834,11 @@ export const testEmailConnection = async () => {
   }
 };
 
+// Workspace-Mitteilungen (Einladung, Wiedervorlage): Inhalt gehört zum
+// Workspace, Versand über dessen SMTP bzw. die Instanz.
 export const sendSystemEmail = async ({ workspaceId, to, subject, text, html }) => {
   const send = async () => {
-    const transporter = await createTransporter();
+    const transporter = await createTransporter({ allowInstanceFallback: true });
     const senderInfo = await getSenderInfo();
     if (!senderInfo.email) throw new Error('Kein Absender für System-E-Mails konfiguriert.');
     return transporter.sendMail({
@@ -814,6 +850,44 @@ export const sendSystemEmail = async ({ workspaceId, to, subject, text, html }) 
     });
   };
   return workspaceId ? runWithRequestContext({ workspaceId }, send) : send();
+};
+
+/**
+ * Wie viele Workspaces hat die Instanz? Nur für die Ausnahme bei
+ * Einzel-Installationen ohne Instanz-SMTP.
+ */
+const countWorkspaces = async () => {
+  try {
+    const result = await query('SELECT COUNT(*)::int AS count FROM workspaces');
+    return Number(result.rows[0]?.count) || 0;
+  } catch (error) {
+    logger.warn('Anzahl der Workspaces konnte nicht ermittelt werden', { error: error.message });
+    return 0;
+  }
+};
+
+/**
+ * Kontomails (Passwort-Reset, E-Mail-Bestätigung). Sie laufen über den
+ * Instanz-SMTP. Nur eine Installation mit genau einem Workspace darf ohne
+ * Instanz-SMTP dessen SMTP verwenden; dort ist der Workspace-Admin zugleich
+ * Betreiber.
+ */
+export const sendAccountEmail = async ({ fallbackWorkspaceId = null, to, subject, text, html }, { env = process.env, workspaceCount = countWorkspaces } = {}) => {
+  if (instanceSmtpConfigured(env)) {
+    const sender = instanceSenderInfo(env);
+    if (!sender.email) throw new Error('Kein Absender für Kontomails konfiguriert (EMAIL_FROM).');
+    return createInstanceTransporter(env).sendMail({
+      from: { name: sender.name, address: sender.email },
+      to,
+      subject,
+      text,
+      html: html || undefined,
+    });
+  }
+  if (fallbackWorkspaceId && !controlPlaneClientConfiguration(env).enabled && (await workspaceCount()) === 1) {
+    return sendSystemEmail({ workspaceId: fallbackWorkspaceId, to, subject, text, html });
+  }
+  throw new Error('Kontomails brauchen einen Mailserver der Instanz (SMTP_HOST). Workspace-Mailserver werden dafür nicht verwendet.');
 };
 
 // Send Quote Email - uses frontend PDF generation for consistency

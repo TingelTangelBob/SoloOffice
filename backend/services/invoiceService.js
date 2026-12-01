@@ -2,6 +2,7 @@ import { pool } from '../database.js';
 import { findInvoiceById } from '../queries/invoiceQueries.js';
 import { calculateDocumentMoney } from '../utils/documentMoney.js';
 import { captureInvoiceSnapshot } from './invoiceSnapshot.js';
+import { resolveStoredContentType } from '../utils/fileTypes.js';
 import { invoiceError, normalizeInvoiceNumber, validateInvoiceHeader, validateInvoiceUpdate, validateCreditNoteStatus, INVOICE_CONTENT_FIELDS } from '../utils/invoicePolicy.js';
 import { counterMatcher, formatNumberPattern, invoiceDateParts, legacyCounter, numberPatternError } from '../utils/invoiceNumberPattern.js';
 
@@ -326,7 +327,7 @@ export async function createInvoice(data, transactionHook) {
       await client.query(`
         INSERT INTO invoice_attachments (invoice_id, name, content, content_type, size)
         VALUES ($1, $2, $3, $4, $5)
-      `, [invoiceId, attachment.name, attachment.content, attachment.contentType, attachment.size]);
+      `, [invoiceId, attachment.name, attachment.content, resolveStoredContentType(attachment.content, attachment.contentType, 'attachment'), attachment.size]);
     }
 
     if (sourceJobs.length > 0) {
@@ -474,7 +475,7 @@ export async function updateInvoice(id, data) {
       await client.query('DELETE FROM invoice_attachments WHERE invoice_id = $1', [id]);
       for (const attachment of data.attachments) {
         await client.query(`INSERT INTO invoice_attachments (invoice_id, name, content, content_type, size)
-          VALUES ($1,$2,$3,$4,$5)`, [id, attachment.name, attachment.content, attachment.contentType, attachment.size]);
+          VALUES ($1,$2,$3,$4,$5)`, [id, attachment.name, attachment.content, resolveStoredContentType(attachment.content, attachment.contentType, 'attachment'), attachment.size]);
       }
     }
     await client.query(`UPDATE invoices SET customer_id=$1, customer_name=$2, issue_date=$3, due_date=$4,

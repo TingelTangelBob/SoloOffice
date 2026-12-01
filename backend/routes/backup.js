@@ -12,6 +12,7 @@ import {
   validateBackupData,
 } from '../utils/backupArchive.js';
 import { lockWorkspaceMigrationState } from '../utils/workspaceMigrationLock.js';
+import { normalizeRestoredFileRecord } from '../utils/fileTypes.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -388,13 +389,15 @@ async function restoreBackupTables(client, backupData, workspaceId, restoreCompa
         if (!record || typeof record !== 'object' || Array.isArray(record)) {
           throw new Error(`Ungültiger Datensatz in Restore-Tabelle ${table}.`);
         }
+        // Dateitypen aus der Sicherung werden wie beim Upload aus dem Inhalt bestimmt.
+        const restoredRecord = normalizeRestoredFileRecord(table, record);
         const values = columns.map(column => {
           if (column === 'workspace_id') return workspaceId;
           if (table === 'company' && column === 'id') return restoreCompanyId;
           if ((table === 'hourly_rates' || table === 'material_templates') && column === 'company_id') {
             return restoreCompanyId;
           }
-          return processValueForRestore(table, column, record[column]);
+          return processValueForRestore(table, column, restoredRecord[column]);
         });
         const conflictClause = table === 'euer_entry_history' || table === 'invoice_history'
           ? ' ON CONFLICT (id) DO NOTHING'
