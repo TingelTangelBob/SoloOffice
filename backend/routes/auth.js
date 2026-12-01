@@ -6,7 +6,6 @@ import { requireAuth, loadSession, clearAuthCookies } from '../middleware/auth.j
 import { sendAccountEmail } from '../services/emailService.js';
 import { systemMails } from '../services/emailTemplates.js';
 import { lockRegistrationBootstrap } from '../services/registrationBootstrap.js';
-import { persistentRateLimit } from '../middleware/rateLimit.js';
 import logger from '../utils/logger.js';
 import { controlPlaneClientConfiguration } from '../services/controlPlaneClient.js';
 import {
@@ -26,14 +25,11 @@ import {
   verifyPassword,
 } from '../utils/auth.js';
 
+import { createAuthRateLimits } from '../middleware/authRateLimits.js';
+
 const router = express.Router();
-router.use(persistentRateLimit({
-  name: 'auth-ip',
-  windowMs: 15 * 60 * 1000,
-  max: Number(process.env.AUTH_RATE_LIMIT_MAX || 30),
-  keyGenerator: req => req.ip,
-  failClosed: true,
-}));
+// Strenge Drosselung nur an den Endpunkten, an denen Zugangsdaten erraten werden können.
+router.use(createAuthRateLimits());
 
 function csrfCookieOptions() {
   return {

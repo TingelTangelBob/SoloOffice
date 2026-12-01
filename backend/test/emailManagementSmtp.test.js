@@ -78,15 +78,15 @@ test('SMTP GET meldet Passwortstatus, liefert keine Geheimnisse und bewahrt den 
   assert.equal(empty.payload.settings.is_enabled, false);
 });
 
-test('SMTP speichern bewahrt das verschlüsselte Passwort bei leeren oder früher maskierten Feldern', async t => {
+test('SMTP speichern bewahrt das verschlüsselte Passwort bei leeren oder früher maskierten Feldern, solange Server und Benutzer gleich bleiben', async t => {
   const state = fixture(t);
   const original = state.stored.smtp_pass_encrypted;
   for (const smtp_pass of ['', '****']) {
-    const response = await invoke('/smtp-settings', 'post', { ...inputSettings, smtp_pass, smtp_host: 'smtp.changed.example.invalid' });
+    const response = await invoke('/smtp-settings', 'post', { ...inputSettings, smtp_pass, email_from_name: 'Neuer Name' });
     assert.equal(response.statusCode, 200);
     assert.equal(response.payload.success, true);
     const update = state.calls.filter(call => call.sql.startsWith('UPDATE smtp_settings')).at(-1);
-    assert.equal(update.params[0], 'smtp.changed.example.invalid');
+    assert.equal(update.params[0], 'smtp.saved.example.invalid');
     assert.equal(update.params[4], original);
   }
   const changed = await invoke('/smtp-settings', 'post', { ...inputSettings, smtp_pass: 'new-fixture-password' });
@@ -94,6 +94,18 @@ test('SMTP speichern bewahrt das verschlüsselte Passwort bei leeren oder frühe
   const update = state.calls.filter(call => call.sql.startsWith('UPDATE smtp_settings')).at(-1);
   assert.notEqual(update.params[4], original);
   assert.equal(decryptSecret(update.params[4]), 'new-fixture-password');
+  assert.equal(state.messages.length, 0);
+});
+
+test('SMTP speichern verlangt bei geändertem Server oder Benutzer ein neues Passwort und gibt das gespeicherte nie an ein neues Ziel', async t => {
+  const state = fixture(t);
+  for (const patch of [{ smtp_host: 'smtp.changed.example.invalid' }, { smtp_user: 'other@example.invalid' }]) {
+    const before = state.calls.filter(call => call.sql.startsWith('UPDATE smtp_settings')).length;
+    const response = await invoke('/smtp-settings', 'post', { ...inputSettings, smtp_pass: '', ...patch });
+    assert.equal(response.statusCode, 400);
+    assert.match(response.payload.message, /SMTP-Passwort|Passwort neu eingeben/);
+    assert.equal(state.calls.filter(call => call.sql.startsWith('UPDATE smtp_settings')).length, before);
+  }
   assert.equal(state.messages.length, 0);
 });
 
@@ -112,23 +124,34 @@ test('Neue aktive SMTP-Einrichtung verlangt ein Passwort und speichert es aussch
   assert.doesNotMatch(JSON.stringify(created.payload), /fixture-only-smtp-password|v1:/);
 });
 
-test('Entwurfs-Verbindungsprüfung verwendet geänderte Serverwerte und gespeichertes Passwort ohne Mailversand', async t => {
+test('Entwurfs-Verbindungsprüfung verwendet das gespeicherte Passwort nur für denselben Server und Benutzer', async t => {
   const state = fixture(t);
   const response = await invoke('/test-smtp', 'post', {
     use_database_settings: false,
-    settings: { ...inputSettings, smtp_host: 'smtp.draft.example.invalid', smtp_port: 2525, smtp_user: 'changed@example.invalid' },
+    settings: { ...inputSettings, smtp_port: 2525 },
   });
   assert.equal(response.statusCode, 200);
   assert.equal(response.payload.success, true);
-  assert.equal(state.options[0].host, 'smtp.draft.example.invalid');
+  assert.equal(state.options[0].host, 'smtp.saved.example.invalid');
   assert.equal(state.options[0].port, 2525);
-  assert.equal(state.options[0].auth.user, 'changed@example.invalid');
+  assert.equal(state.options[0].auth.user, 'account@example.invalid');
   assert.equal(state.options[0].auth.pass, plaintextPassword);
   assert.equal(state.options[0].requireTLS, true);
   assert.equal(state.verifyCalls, 1);
   assert.equal(state.messages.length, 0);
   assert.equal(state.closeCalls, 1);
   assert.ok(!state.calls.some(call => call.sql.startsWith('UPDATE smtp_settings')));
+});
+
+test('Entwurfs-Verbindungsprüfung schickt das gespeicherte Passwort nicht an einen geänderten Server oder Benutzer', async t => {
+  const state = fixture(t);
+  for (const patch of [{ smtp_host: 'smtp.draft.example.invalid' }, { smtp_user: 'changed@example.invalid' }]) {
+    const response = await invoke('/test-smtp', 'post', { use_database_settings: false, settings: { ...inputSettings, ...patch } });
+    assert.equal(response.statusCode, 400);
+    assert.match(response.payload.message, /Passwort neu eingeben/);
+  }
+  assert.equal(state.options.length, 0);
+  assert.equal(state.verifyCalls, 0);
 });
 
 test('Ein neues Entwurfs-Passwort funktioniert auch bei nicht mehr entschlüsselbarem Altpasswort', async t => {
