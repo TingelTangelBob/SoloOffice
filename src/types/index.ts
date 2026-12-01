@@ -1038,6 +1038,36 @@ export interface EuerEntry extends Timestamps, EuerVatFields {
   correctionReason?: string;
   /** EÜR-Jahr nach § 11 EStG, falls abweichend vom Zahlungsjahr (nur USt-Zahlungen). */
   euerYear?: number | null;
+  /** Art und Rechenweg eines Pauschalpostens (Kategorie „allowance“); ältere Posten haben keine Angaben. */
+  allowanceKind?: EuerAllowanceKind | null;
+  allowanceMethod?: EuerAllowanceMethod | null;
+  /** Monatsanteil einer zeitanteiligen Pauschale. */
+  allowanceSeriesId?: UUID | null;
+  allowanceDetails?: EuerAllowanceDetails | null;
+}
+
+export type EuerAllowanceKind = 'home_office_day' | 'work_room_flat' | 'commute' | 'business_trip_km' | 'meals' | 'custom';
+export type EuerAllowanceMethod = 'time_proportional' | 'per_unit' | 'one_time';
+/** Gespeicherte Berechnungsgrundlage; alle Werte vom Nutzer eingetragen. */
+export interface EuerAllowanceDetails {
+  version: 1;
+  /** Zuordnung: ganzes Jahr (31.12.), ein Monat (Monatsende) oder ein Datum. */
+  period?: 'year' | 'month' | 'date';
+  year?: number;
+  month?: number;
+  from?: string;
+  to?: string;
+  lines?: { key: string; label: string; quantity: number; multiplier?: number | null; rate: number }[];
+  units?: number;
+  countedUnits?: number;
+  capUnits?: number | null;
+  capAmount?: number | null;
+  rawAmount?: number;
+  annualAmount?: number;
+  fromMonth?: number;
+  toMonth?: number;
+  monthAmount?: number;
+  source?: string;
 }
 
 export type EuerEntrySourceType = 'manual' | 'invoice_payment' | 'receipt' | 'correction' | 'recurring_expense' | 'vat_payment';
@@ -1081,6 +1111,9 @@ export interface EuerEntryPayload extends EuerVatFields {
   externalReference?: string;
   correctionReason?: string;
   customerId?: UUID | null;
+  allowanceKind?: EuerAllowanceKind | null;
+  allowanceMethod?: EuerAllowanceMethod | null;
+  allowanceDetails?: EuerAllowanceDetails | null;
 }
 
 export interface InvoicePaymentPayload {

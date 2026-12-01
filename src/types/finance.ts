@@ -76,3 +76,18 @@ export interface ForecastResult {
 }
 export interface ExtensionDefinition { id: string; label: string; description: string; requiredPlan: 'free' | 'pro'; legacyCompanyField?: string }
 export interface WorkspaceExtension extends ExtensionDefinition { enabled: boolean; available: boolean; acceptedAt: string | null }
+
+/** Zeitanteilige Jahrespauschale; Monatsanteile entstehen als EÜR-Buchungen. */
+export interface EuerAllowanceSeries {
+  id: string; year: number; allowanceKind: 'home_office_day' | 'work_room_flat' | 'commute' | 'business_trip_km' | 'meals' | 'custom';
+  description: string; annualAmount: number; fromMonth: number; toMonth: number;
+  details: { version?: number; source?: string }; cancelledAt: string | null; createdAt?: string; updatedAt?: string;
+}
+export interface EuerAllowanceSeriesPayload {
+  year: number; allowanceKind: EuerAllowanceSeries['allowanceKind']; description: string; annualAmount: number;
+  fromMonth: number; toMonth: number; source: string;
+}
+export type IncomeTaxItemKind = 'provision' | 'donations' | 'church_tax' | 'childcare' | 'household_services' | 'other_income_tax';
+/** Privater Posten nur für die Einkommensteuererklärung, nie Teil der EÜR. */
+export interface IncomeTaxItem { id: string; year: number; kind: IncomeTaxItemKind; description: string; amount: number; paidOn: string | null; notes: string }
+export type IncomeTaxItemPayload = Omit<IncomeTaxItem, 'id'>;

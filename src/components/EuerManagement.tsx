@@ -61,10 +61,12 @@ import { getTerminology } from '../utils/terminology';
 import { DueRecurringExpensesNotice } from './DueRecurringExpensesNotice';
 import { RecurringExpenseDialog } from './RecurringExpenseDialog';
 import { EuerAllowanceDialog } from './EuerAllowanceDialog';
-import { isHomeOfficeAllowanceEntry } from '../utils/euerAllowanceDays';
 import { financeApi } from '../services/financeApi';
 import type { EuerForecastPlan } from '../services/financeApi';
-import type { RecurringExpensePayload } from '../types/finance';
+import type { EuerAllowanceSeries, EuerAllowanceSeriesPayload, IncomeTaxItem, IncomeTaxItemPayload, RecurringExpense, RecurringExpensePayload, RecurringExpenseRun } from '../types/finance';
+import { projectEuerYear } from '../../backend/shared/forecast/euerProjection.js';
+import { detectAllowanceIssues, formatMonthSet, getAllowanceDefinition } from '../../backend/shared/allowances.js';
+import { localDateKey } from '../utils/workLocationDays';
 import { useAuth } from '../context/AuthContext';
 import { DocumentPreview } from './DocumentPreview';
 import { createInvoiceAttachmentPreviewDocuments } from '../utils/previewDocuments';
@@ -73,7 +75,7 @@ import { loadImportedInvoiceOriginal } from '../utils/pdfLazy';
 import { blobToBase64 } from '../utils/blobUtils';
 import { FloatingInfoTooltip } from './InfoTooltip';
 import { getEuerHistoryChanges, isActiveEuerEntry } from '../utils/euerHistory';
-import { summarizeEuer, type EuerSummaryEntry } from '../utils/euerSummary';
+import { splitEuerEntryVat, summarizeEuer, type EuerSummaryEntry } from '../utils/euerSummary';
 /** Feste Spaltenbreiten inklusive Innenabstand; die Beschreibung nimmt den Rest ein. */
 const EUER_COLUMN_WIDTHS = { date: 120, category: 240, source: 112, amount: 128 } as const;
 const EUER_TABLE_LAYOUT = listTableLayout({
@@ -81,6 +83,15 @@ const EUER_TABLE_LAYOUT = listTableLayout({
   flexibleColumnMinWidth: 200,
   maxActions: 5,
 });
+const INCOME_PROJECTION_HELP = 'Optional: Für künftige Monate wird der Durchschnitt der Ist-Einnahmen der letzten abgeschlossenen Monate angesetzt. Im laufenden Monat zählt nur der Rest bis zu diesem Durchschnitt. Standard ist aus.';
+const incomeProjectionKey = (workspaceId: string | null) => `solooffice:euer-income-projection:${workspaceId ?? 'none'}`;
+function readIncomeProjection(workspaceId: string | null): { enabled: boolean; months: number } {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(incomeProjectionKey(workspaceId)) || 'null') as { enabled?: unknown; months?: unknown } | null;
+    const months = Number(parsed?.months);
+    return { enabled: parsed?.enabled === true, months: [3, 6, 12].includes(months) ? months : 3 };
+  } catch { return { enabled: false, months: 3 }; }
+}
 const MONTHLY_AVERAGE_HELP = 'Der feste Jahresdurchschnitt teilt die Jahressumme durch 12. Der zweite Wert teilt im laufenden Jahr durch die bisher erreichten Monate und in anderen Jahren durch Monate mit Buchungen.';
 
 type EntryDraft = {
@@ -219,6 +230,13 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const [editingForecastId, setEditingForecastId] = useState<string | null>(null);
   const [forecastFormOpen, setForecastFormOpen] = useState(false);
   const [forecastDialogOpen, setForecastDialogOpen] = useState(false);
+  const [allowanceSeries, setAllowanceSeries] = useState<EuerAllowanceSeries[]>([]);
+  const [recurringExpenses, setRecurringExpenses] = useState<RecurringExpense[]>([]);
+  const [recurringRuns, setRecurringRuns] = useState<RecurringExpenseRun[]>([]);
+  const [incomeTaxItems, setIncomeTaxItems] = useState<IncomeTaxItem[]>([]);
+  const [incomeProjection, setIncomeProjection] = useState(() => readIncomeProjection(workspaceId));
+  const [monthsWithForecast, setMonthsWithForecast] = useState(false);
+  const [bookingSeriesId, setBookingSeriesId] = useState<string | null>(null);
   const entries = useMemo(() => allEntries.filter(entry => Number(entry.euerYear ?? dateKey(entry.entryDate).slice(0, 4)) === year), [allEntries, year]);
   const activeEntries = useMemo(() => entries.filter(isActiveEuerEntry), [entries]);
   const paymentEntries = useMemo(() => allEntries.filter(entry => isActiveEuerEntry(entry)
@@ -255,6 +273,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const [historyError, setHistoryError] = useState('');
   const [expenseTemplateEntry, setExpenseTemplateEntry] = useState<EuerEntry | null>(null);
   const [allowanceDialogOpen, setAllowanceDialogOpen] = useState(false);
+  const [allowanceDialogKind, setAllowanceDialogKind] = useState<'home_office_day' | 'other_income_tax'>('home_office_day');
   const [documentPreview, setDocumentPreview] = useState<{ isOpen: boolean; documents: PreviewDocument[] }>({ isOpen: false, documents: [] });
   const [previewLoadingInvoiceId, setPreviewLoadingInvoiceId] = useState<string | null>(null);
   const templateWorkspace = useRef(workspace?.id ?? null);
@@ -298,26 +317,37 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     setEntriesLoadedScope(null);
     setError('');
     try {
-      const [entryData, creditNoteData, forecasts] = await Promise.all([
+      // Fixkosten und private Steuerposten sind für die Prognose bzw. den getrennten
+      // ESt-Bereich ergänzend; fehlende Rechte dürfen die EÜR nicht blockieren.
+      const [entryData, creditNoteData, forecasts, seriesData, expenseData, runData, taxItemData] = await Promise.all([
         apiService.getEuerEntries(undefined, true),
         apiService.getCreditNotes(),
         financeApi.getEuerForecasts(year),
+        financeApi.getAllowanceSeries(year),
+        financeApi.getExpenses().catch(() => [] as RecurringExpense[]),
+        financeApi.getRuns(year).catch(() => [] as RecurringExpenseRun[]),
+        can('workspace.settings') ? financeApi.getIncomeTaxItems(year).catch(() => [] as IncomeTaxItem[]) : Promise.resolve([] as IncomeTaxItem[]),
       ]);
       if (entryRequestVersion.current !== request || templateWorkspace.current !== targetWorkspace) return;
       setEntries(entryData);
       setCreditNotes(creditNoteData);
       setForecastPlans(forecasts);
+      setAllowanceSeries(seriesData);
+      setRecurringExpenses(expenseData);
+      setRecurringRuns(runData);
+      setIncomeTaxItems(taxItemData);
       setEntriesLoadedScope(`${targetWorkspace ?? ''}:${year}`);
     } catch (loadError) {
       if (entryRequestVersion.current === request && templateWorkspace.current === targetWorkspace) setError(loadError instanceof Error ? loadError.message : 'EÜR-Buchungen konnten nicht geladen werden.');
     } finally {
       if (entryRequestVersion.current === request && templateWorkspace.current === targetWorkspace) setLoading(false);
     }
-  }, [year, workspaceId]);
+  }, [year, workspaceId, can]);
 
+  useEffect(() => { setIncomeProjection(readIncomeProjection(workspaceId)); }, [workspaceId]);
   useEffect(() => {
     historyRequestVersion.current += 1;
-    entryRequestVersion.current += 1; setSelectedMonth(null); setEntries([]); setCreditNotes([]); setForecastPlans([]); setForecastFormOpen(false); setEditingForecastId(null); setError(''); setNotice(''); setHistoryEntry(null); setHistory([]); setExpenseTemplateEntry(null); setAllowanceDialogOpen(false); setBusy(false); setDialogEntry(undefined); setQuickExpenseMonth(null); setDraft(emptyDraft()); setIsImportOpen(false); setLoading(true);
+    entryRequestVersion.current += 1; setSelectedMonth(null); setEntries([]); setCreditNotes([]); setForecastPlans([]); setAllowanceSeries([]); setRecurringExpenses([]); setRecurringRuns([]); setIncomeTaxItems([]); setForecastFormOpen(false); setEditingForecastId(null); setError(''); setNotice(''); setHistoryEntry(null); setHistory([]); setExpenseTemplateEntry(null); setAllowanceDialogOpen(false); setBusy(false); setDialogEntry(undefined); setQuickExpenseMonth(null); setDraft(emptyDraft()); setIsImportOpen(false); setLoading(true);
     void loadEntries(); return () => { entryRequestVersion.current += 1; };
   }, [loadEntries]);
   useEffect(() => {
@@ -391,10 +421,37 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     };
   }), { smallBusiness: isSmallBusiness }), [entriesById, isSmallBusiness]);
   const summary = useMemo(() => summarizeRows(rows), [rows, summarizeRows]);
-  const forecastTotals = useMemo(() => forecastPlans.reduce((total, item) => {
-    total[item.entryType] += Number(item.amount || 0);
-    return total;
-  }, { income: 0, expense: 0 }), [forecastPlans]);
+  // Die Prognose rechnet auf derselben Basis wie die Aufstellung (Regelbesteuerung: netto, ohne USt-Zahlungen).
+  const projectionEntries = useMemo(() => allEntries
+    .filter(entry => isSmallBusiness || (entry.category !== 'vat_payment' && entry.category !== 'vat_refund'))
+    .map(entry => {
+      if (isSmallBusiness) return { ...entry, entryDate: dateKey(entry.entryDate) };
+      const { net, vat } = splitEuerEntryVat(entry as unknown as EuerSummaryEntry);
+      const amount = entry.entryType === 'expense' && entry.inputTaxDeductible === false ? net + vat : net;
+      return { ...entry, amount, entryDate: dateKey(entry.entryDate) };
+    }), [allEntries, isSmallBusiness]);
+  const todayKey = localDateKey(new Date(), company?.timeZone);
+  // Ist, automatische und manuelle Prognose bleiben getrennt; Exporte, USt und Steuerschätzung nutzen nur das Ist.
+  const projection = useMemo(() => projectEuerYear({
+    year, today: todayKey, entries: projectionEntries,
+    recurringExpenses: recurringExpenses as unknown as Record<string, unknown>[], runs: recurringRuns, plans: forecastPlans,
+    allowanceSeries, smallBusiness: Boolean(company?.isSmallBusiness), incomeProjection,
+  }), [projectionEntries, allowanceSeries, company?.isSmallBusiness, forecastPlans, incomeProjection, recurringExpenses, recurringRuns, todayKey, year]);
+  const allowanceIssues = useMemo(() => detectAllowanceIssues({
+    year, entries: entries.map(entry => ({ ...entry, entryDate: dateKey(entry.entryDate) })), series: allowanceSeries,
+    recurringExpenses, runs: recurringRuns, plans: forecastPlans, formatAmount,
+  }), [allowanceSeries, entries, forecastPlans, formatAmount, recurringExpenses, recurringRuns, year]);
+  const dueAllowanceGroups = useMemo(() => {
+    const groups = new Map<string, { seriesId: string; description: string; months: number[]; amount: number }>();
+    projection.autoItems.filter(item => item.source === 'allowance' && item.due && item.sourceId).forEach(item => {
+      const group = groups.get(item.sourceId!) || { seriesId: item.sourceId!, description: item.description, months: [], amount: 0 };
+      group.months.push(item.month + 1);
+      group.amount = Math.round((group.amount + item.amount) * 100) / 100;
+      groups.set(item.sourceId!, group);
+    });
+    return [...groups.values()];
+  }, [projection.autoItems]);
+  const autoSourceLabel = (source: string) => source === 'recurring_expense' ? 'Fixkosten' : source === 'allowance' ? 'Pauschale' : 'Hochrechnung';
   const saveForecastPlan = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!can('data.write')) return;
@@ -426,6 +483,47 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     const vatBalance = monthSummary.vatCollected + monthSummary.vatRefunded - monthSummary.inputTax - monthSummary.vatPaid;
     return { month, income: monthSummary.income, expenses: monthSummary.expenses, vatBalance: Math.round(vatBalance * 100) / 100, profit: monthSummary.profit, bookingCount: monthRows.length };
   }), [rows, summarizeRows]);
+  // Monatsansicht und Jahressumme: Ist wie in der Aufstellung, Prognoseanteil (automatisch + geplant) kommt aus der Projektion.
+  const monthlyView = useMemo(() => monthly.map(item => {
+    if (!monthsWithForecast) return { ...item, forecastIncome: 0, forecastExpenses: 0 };
+    const projected = projection.months[item.month];
+    const forecastIncome = Math.round((projected.auto.income + projected.manual.income) * 100) / 100;
+    const forecastExpenses = Math.round((projected.auto.expense + projected.manual.expense) * 100) / 100;
+    return { ...item, income: Math.round((item.income + forecastIncome) * 100) / 100, expenses: Math.round((item.expenses + forecastExpenses) * 100) / 100, profit: Math.round((item.profit + forecastIncome - forecastExpenses) * 100) / 100, forecastIncome, forecastExpenses };
+  }), [monthly, monthsWithForecast, projection.months]);
+  const forecastTotalsView = useMemo(() => {
+    const round = (value: number) => Math.round(value * 100) / 100;
+    const part = (key: 'auto' | 'manual') => projection.totals[key];
+    const actual = { income: summary.income, expense: summary.expenses, profit: summary.profit };
+    return {
+      actual, auto: part('auto'), manual: part('manual'),
+      total: {
+        income: round(actual.income + part('auto').income + part('manual').income),
+        expense: round(actual.expense + part('auto').expense + part('manual').expense),
+        profit: round(actual.profit + part('auto').profit + part('manual').profit),
+      },
+    };
+  }, [projection.totals, summary.expenses, summary.income, summary.profit]);
+  const yearTotalView = monthsWithForecast
+    ? { income: forecastTotalsView.total.income, expenses: forecastTotalsView.total.expense, profit: forecastTotalsView.total.profit }
+    : { income: summary.income, expenses: summary.expenses, profit: summary.profit };
+  const forecastExtras = (<>
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-gray-700">
+        <label className="inline-flex items-center gap-2"><input type="checkbox" checked={incomeProjection.enabled} onChange={event => updateIncomeProjection({ ...incomeProjection, enabled: event.target.checked })} className="h-4 w-4 accent-primary-custom" />Einnahmen hochrechnen</label>
+        <select aria-label="Grundlage der Hochrechnung" value={incomeProjection.months} disabled={!incomeProjection.enabled} onChange={event => updateIncomeProjection({ ...incomeProjection, months: Number(event.target.value) })} className="form-input form-input-compact w-auto disabled:opacity-50"><option value={3}>Ø letzte 3 Monate</option><option value={6}>Ø letzte 6 Monate</option><option value={12}>Ø letzte 12 Monate</option></select>
+        <FloatingInfoTooltip label="Wie wird hochgerechnet?" text={INCOME_PROJECTION_HELP} />
+        {incomeProjection.enabled && projection.incomeBasis && <span className="text-xs text-gray-500">Ø {formatAmount(projection.incomeBasis.average)} je Monat aus {formatMonthSet(projection.incomeBasis.months.map(month => month + 1))}{projection.incomeBasis.months.length < projection.incomeBasis.requestedMonths ? ` (nur ${projection.incomeBasis.months.length} abgeschlossene Monate)` : ''}</span>}
+        {incomeProjection.enabled && projection.notes.map(note => <span key={note} className="text-xs text-gray-500">{note}</span>)}
+      </div>
+      {projection.overlaps.length > 0 && <ul className="mt-3 space-y-1 text-sm text-amber-800">{projection.overlaps.map(item => <li key={item.planId}>{item.message}</li>)}</ul>}
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer py-1 font-medium text-gray-700">Automatisch berücksichtigt ({projection.autoItems.length})</summary>
+        {projection.autoItems.length === 0 ? <p className="py-2 text-gray-500">Keine künftigen Fixkosten, offenen Pauschalen oder Hochrechnungen für {year}.</p> : <ul className="mt-1 divide-y divide-gray-200/80">{projection.autoItems.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-gray-500">
+          <span className="min-w-0"><span className="font-medium text-gray-600">{item.description}</span><span className="block text-xs">{formatDate(new Date(`${item.date}T00:00:00`), locale, company?.dateFormat)} · {autoSourceLabel(item.source)}{item.due ? ' · abgelaufen, noch nicht gebucht' : ''}</span></span>
+          <span className="font-medium">{item.entryType === 'expense' ? '−' : '+'}{formatAmount(item.amount)}</span>
+        </li>)}</ul>}
+      </details>
+  </>);
   const activeAverageMonthCount = year === currentYear
     ? new Date().getMonth() + 1
     : monthly.filter(item => item.bookingCount > 0).length;
@@ -486,6 +584,8 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     });
     return hints;
   }, [activeEntries, invoiceOptions, paymentTotals, formatAmount, getRemainingAmount]);
+  // Pauschalenhinweise stehen zuerst; sie beziehen auch Fixkosten und Planwerte ein.
+  const displayHints = useMemo(() => [...allowanceIssues.map(issue => issue.message), ...checkHints], [allowanceIssues, checkHints]);
 
   const openNew = () => { setQuickExpenseMonth(null); setDraft(emptyDraft()); setDialogEntry(null); setError(''); };
   const openExpenseForMonth = (month: number) => {
@@ -503,22 +603,58 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       <Plus className="h-4 w-4 shrink-0" aria-hidden="true" /><span className={mobile ? 'sr-only' : 'hidden 2xl:inline'}>Ausgaben</span>
     </button>
   );
-  const homeOfficeEntries = entries.filter(entry => isHomeOfficeAllowanceEntry(entry, year));
   const saveAllowance = async (payload: EuerEntryPayload, existingEntryId?: string) => {
     if (existingEntryId) {
       const updated = await apiService.updateEuerEntry(existingEntryId, payload);
       setEntries(current => current.map(entry => entry.id === updated.id ? updated : entry));
-      setNotice('Homeoffice-Pauschalposten wurde aktualisiert.');
+      setNotice('Pauschalposten wurde aktualisiert.');
       return;
     }
     const created = await apiService.createEuerEntry(payload);
     setEntries(current => [created, ...current]);
     setNotice('Pauschale wurde für das ausgewählte EÜR-Jahr erfasst.');
   };
-  const removeHomeOfficeEntry = async (entryId: string) => {
-    await apiService.deleteEuerEntry(entryId, 'Homeoffice-Pauschale ohne gespeicherte Tagesnachweise storniert');
-    setEntries(current => current.map(entry => entry.id === entryId ? { ...entry, status: 'voided' } : entry));
-    setNotice('Homeoffice-Pauschalposten wurde storniert und bleibt im Änderungsverlauf erhalten.');
+  const createAllowanceSeries = async (payload: EuerAllowanceSeriesPayload) => {
+    const result = await financeApi.createAllowanceSeries(payload);
+    await loadEntries();
+    setNotice(result.bookedIds.length
+      ? `Pauschale wurde erfasst; ${result.bookedIds.length} ${result.bookedIds.length === 1 ? 'Monatsanteil wurde' : 'Monatsanteile wurden'} gebucht.`
+      : 'Pauschale wurde erfasst; die Monatsanteile erscheinen bis zum Monatsende als Prognose.');
+  };
+  const cancelAllowanceSeries = async (target: EuerAllowanceSeries) => {
+    await financeApi.cancelAllowanceSeries(target.id);
+    await loadEntries();
+    setNotice('Pauschale wurde storniert. Gebuchte Monatsanteile bleiben im Änderungsverlauf erhalten.');
+  };
+  const removeAllowanceEntry = async (target: EuerEntry) => {
+    await apiService.deleteEuerEntry(target.id, 'Pauschale storniert');
+    setEntries(current => current.map(entry => entry.id === target.id ? { ...entry, status: 'voided' } : entry));
+    setNotice('Pauschalposten wurde storniert und bleibt im Änderungsverlauf erhalten.');
+  };
+  const saveIncomeTaxItem = async (payload: IncomeTaxItemPayload) => {
+    await financeApi.saveIncomeTaxItem(payload);
+    setIncomeTaxItems(await financeApi.getIncomeTaxItems(year));
+    setNotice('Posten wurde unter „Nur für die Einkommensteuererklärung“ gespeichert.');
+  };
+  const removeIncomeTaxItem = async (item: IncomeTaxItem) => {
+    if (!await confirm({ title: 'Posten löschen', message: `„${item.description}“ löschen?`, confirmText: 'Löschen', isDestructive: true })) return;
+    setBusy(true);
+    try { await financeApi.deleteIncomeTaxItem(item.id); setIncomeTaxItems(current => current.filter(value => value.id !== item.id)); }
+    catch (deleteError) { setError(deleteError instanceof Error ? deleteError.message : 'Posten konnte nicht gelöscht werden.'); }
+    finally { setBusy(false); }
+  };
+  const bookAllowanceSeries = async (seriesId: string) => {
+    setBookingSeriesId(seriesId); setError('');
+    try {
+      const result = await financeApi.bookAllowanceSeries(seriesId);
+      await loadEntries();
+      setNotice(`${result.bookedIds.length} ${result.bookedIds.length === 1 ? 'Monatsanteil wurde' : 'Monatsanteile wurden'} gebucht.`);
+    } catch (bookError) { setError(bookError instanceof Error ? bookError.message : 'Monatsanteile konnten nicht gebucht werden.'); }
+    finally { setBookingSeriesId(null); }
+  };
+  const updateIncomeProjection = (next: { enabled: boolean; months: number }) => {
+    setIncomeProjection(next);
+    try { localStorage.setItem(incomeProjectionKey(workspaceId), JSON.stringify(next)); } catch { /* Speicher nicht verfügbar: nur für diese Sitzung */ }
   };
   const openCorrection = (entry: EuerEntry) => {
     setQuickExpenseMonth(null);
@@ -804,7 +940,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         menuClassName="min-w-60"
       >
         <ActionMenuItem icon={<Plus className="h-4 w-4" />} tone="orange" onClick={openNew}>Manuelle Buchung</ActionMenuItem>
-        {can('data.write') && <ActionMenuItem icon={<Calculator className="h-4 w-4" />} tone="indigo" disabled={!entriesReady} onClick={() => setAllowanceDialogOpen(true)}>Pauschale erfassen</ActionMenuItem>}
+        {can('data.write') && <ActionMenuItem icon={<Calculator className="h-4 w-4" />} tone="indigo" disabled={!entriesReady} onClick={() => { setAllowanceDialogKind('home_office_day'); setAllowanceDialogOpen(true); }}>Pauschale erfassen</ActionMenuItem>}
         <ActionMenuItem icon={<FileScan className="h-4 w-4" />} tone="blue" onClick={() => onNavigate?.('receipts')}>Beleg hinzufügen</ActionMenuItem>
         <ActionMenuItem icon={<ReceiptText className="h-4 w-4" />} tone="green" disabled={!entriesReady} onClick={() => openPayment()}>Rechnungszahlung</ActionMenuItem>
         <ActionMenuItem icon={<Upload className="h-4 w-4" />} tone="indigo" onClick={() => setIsImportOpen(true)}>Aus Datei importieren</ActionMenuItem>
@@ -827,10 +963,19 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       numberFormat={company?.numberFormat}
       canWrite={can('data.write')}
       entriesReady={entriesReady}
-      existingHomeOfficeEntries={homeOfficeEntries}
+      canManagePrivate={can('workspace.settings')}
+      entries={entries}
+      series={allowanceSeries}
+      recurringExpenses={recurringExpenses}
+      runs={recurringRuns}
+      plans={forecastPlans}
+      initialKind={allowanceDialogKind}
       onClose={() => setAllowanceDialogOpen(false)}
       onSave={saveAllowance}
-      onRemoveExistingHomeOfficeEntry={removeHomeOfficeEntry}
+      onCreateSeries={createAllowanceSeries}
+      onCancelSeries={cancelAllowanceSeries}
+      onRemoveEntry={removeAllowanceEntry}
+      onSaveIncomeTaxItem={saveIncomeTaxItem}
     />}
 
     {!initialReady && <div role="status" aria-live="polite" className="space-y-6">
@@ -865,6 +1010,13 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     {error && <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"><span>{error}</span><button type="button" onClick={() => setError('')} aria-label="Fehler schließen"><X className="h-4 w-4" /></button></div>}
 
     <DueRecurringExpensesNotice onBooked={() => { void loadEntries(); }} onSettled={() => setDueNoticeSettled(true)} />
+    {entriesReady && dueAllowanceGroups.length > 0 && <Notice variant="info" title={`Monatsanteile von Pauschalen buchen (${dueAllowanceGroups.length})`}>
+      <p>Für diese zeitanteiligen Pauschalen sind Monate abgelaufen, aber noch nicht gebucht. Bis dahin zählen sie nur zur Prognose.</p>
+      <ul className="mt-3 divide-y divide-blue-100">{dueAllowanceGroups.map(group => <li key={group.seriesId} className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+        <span className="min-w-0 text-sm"><span className="font-medium">{group.description}</span> · {formatMonthSet(group.months)} · {formatAmount(group.amount)}</span>
+        {can('data.write') && <button type="button" onClick={() => void bookAllowanceSeries(group.seriesId)} disabled={bookingSeriesId !== null} className="action-button">{bookingSeriesId === group.seriesId ? 'Wird gebucht …' : 'Jetzt buchen'}</button>}
+      </li>)}</ul>
+    </Notice>}
 
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <article className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-sm text-gray-500"><TrendingUp className="h-4 w-4 text-emerald-600" />{isSmallBusiness ? 'Einnahmen' : 'Einnahmen (netto)'}</div><p className="mt-3 text-2xl font-semibold tabular-nums text-emerald-700">{formatAmount(summary.income)}</p>{!isSmallBusiness && <p className="mt-1 text-xs text-gray-500">ohne vereinnahmte Umsatzsteuer</p>}</article>
@@ -904,8 +1056,8 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       canWrite={can('data.write')}
       busy={busy}
       ready={entriesReady}
-      actual={{ income: summary.income, expenses: summary.expenses, profit: summary.profit }}
-      planned={forecastTotals}
+      totals={forecastTotalsView}
+      projectionExtras={forecastExtras}
       categoryLabels={categoryLabels}
       formatAmount={formatAmount}
       formatPlanDate={date => formatDate(new Date(`${date}T00:00:00`), locale, company?.dateFormat)}
@@ -917,13 +1069,14 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       onClose={() => { setForecastDialogOpen(false); setForecastFormOpen(false); setEditingForecastId(null); }}
     />}
 
-    {checkHints.length > 0 && <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm"><div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" /><div><h2 className="font-semibold text-amber-950">Prüfhinweise ({checkHints.length})</h2><ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900">{checkHints.slice(0, 6).map(hint => <li key={hint}>{hint}</li>)}</ul>{checkHints.length > 6 && <p className="mt-2 text-xs text-amber-800">Weitere Hinweise sind im Steuerberater-Export enthalten.</p>}</div></div></section>}
+    {displayHints.length > 0 && <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm"><div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" /><div><h2 className="font-semibold text-amber-950">Prüfhinweise ({displayHints.length})</h2><p className="mt-1 text-sm text-amber-900">Diese Hinweise helfen bei der Vorbereitung und ersetzen keine steuerliche Prüfung.</p><ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900">{displayHints.slice(0, 6 + allowanceIssues.length).map(hint => <li key={hint}>{hint}</li>)}</ul>{checkHints.length > 6 && <p className="mt-2 text-xs text-amber-800">Weitere Hinweise sind im Steuerberater-Export enthalten.</p>}</div></div></section>}
 
     <section className="rounded-xl border border-gray-100 bg-white shadow-sm">
       <div className="p-5">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold text-gray-900">Monatsübersicht</h2>{hasEuerYearShift && <p className="mt-1 text-xs text-gray-500">Monatswerte folgen dem Buchungsdatum. Einzelne Zahlungen können nach § 11 EStG einem anderen EÜR-Jahr zugeordnet sein.</p>}</div>
+          <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold text-gray-900">Monatsübersicht</h2>{monthsWithForecast && <p className="mt-1 text-xs text-gray-500">Werte inkl. Prognose; der Prognoseanteil steht grau darunter. Exporte enthalten nur das Ist.</p>}{hasEuerYearShift && <p className="mt-1 text-xs text-gray-500">Monatswerte folgen dem Buchungsdatum. Einzelne Zahlungen können nach § 11 EStG einem anderen EÜR-Jahr zugeordnet sein.</p>}</div>
           <button type="button" onClick={() => setForecastDialogOpen(true)} className="inline-flex h-8 shrink-0 items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700">Prognose</button>
+          <button type="button" aria-pressed={monthsWithForecast} onClick={() => setMonthsWithForecast(value => !value)} className={`min-h-10 shrink-0 rounded-lg border px-3 text-sm ${monthsWithForecast ? 'border-primary-custom bg-primary-light-custom text-gray-900' : 'border-gray-300 text-gray-700'}`}>Inkl. Prognose</button>
           <ActionMenu ariaLabel="Steuerberater-Export öffnen" title="Steuerberater-Export" icon={<Download className="h-4 w-4" />} containerClassName="shrink-0" menuClassName="min-w-56">
             <ActionMenuItem icon={<Download className="h-4 w-4" />} tone="blue" onClick={exportCsv}>CSV Steuerberater</ActionMenuItem>
             <ActionMenuItem icon={<FileJson className="h-4 w-4" />} tone="indigo" onClick={exportJson}>JSON Steuerberater</ActionMenuItem>
@@ -934,12 +1087,12 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
           <table className="w-full min-w-[480px]">
             <thead className="bg-gray-50"><tr><th className="px-4 py-3 text-left table-head text-gray-500">Monat</th><th className="px-4 py-3 text-right table-head text-gray-500">{isSmallBusiness ? 'Einnahmen' : 'Einnahmen (netto)'}</th><th className="px-4 py-3 text-right table-head text-gray-500">{isSmallBusiness ? 'Ausgaben (brutto)' : 'Ausgaben (netto)'}</th>{!isSmallBusiness && <th className="px-4 py-3 text-right table-head text-gray-500">USt-Saldo</th>}<th className="px-4 py-3 text-right table-head text-gray-500">Überschuss</th></tr></thead>
             <tbody className="divide-y divide-gray-200 bg-white">
-              {monthly.map(item => <tr key={item.month} className={selectedMonth === item.month ? 'bg-primary-light-custom' : 'hover:bg-gray-50'}>
+              {monthlyView.map(item => <tr key={item.month} className={selectedMonth === item.month ? 'bg-primary-light-custom' : 'hover:bg-gray-50'}>
                 <td className="px-4 py-3 font-medium text-gray-900"><button type="button" aria-pressed={selectedMonth === item.month} onClick={() => setSelectedMonth(current => current === item.month ? null : item.month)} className="rounded text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom">{monthLabel(locale, year, item.month)}</button></td>
-                <td className="px-4 py-3 text-right text-emerald-700">{formatAmount(item.income)}</td>
+                <td className="px-4 py-3 text-right text-emerald-700">{formatAmount(item.income)}{item.forecastIncome !== 0 && <span className="block text-xs font-normal text-gray-500">davon Prognose {formatAmount(item.forecastIncome)}</span>}</td>
                 <td className="px-4 py-3 text-right text-rose-700">
                   <div className="group relative flex min-h-8 items-center justify-end">
-                    <span className={can('data.write') ? 'transition-opacity group-hover:opacity-0 group-focus-within:opacity-0' : ''}>{formatAmount(item.expenses)}</span>
+                    <span className={can('data.write') ? 'transition-opacity group-hover:opacity-0 group-focus-within:opacity-0' : ''}>{formatAmount(item.expenses)}{item.forecastExpenses !== 0 && <span className="block text-xs font-normal text-gray-500">davon Prognose {formatAmount(item.forecastExpenses)}</span>}</span>
                     {addExpenseAction(item.month)}
                   </div>
                 </td>
@@ -949,7 +1102,13 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
             </tbody>
             <tfoot className="border-t-2 border-gray-200 bg-gray-50">
               <tr>
-                <td className="px-4 py-3 font-semibold text-gray-900"><span className="inline-flex items-center gap-1">Ø pro Monat<FloatingInfoTooltip label="Berechnung des Monatsdurchschnitts" text={MONTHLY_AVERAGE_HELP} /></span></td>
+                <td className="px-4 py-3 font-semibold text-gray-900">{monthsWithForecast ? 'Summe inkl. Prognose' : 'Summe'}</td>
+                <td className="px-4 py-3 text-right font-semibold text-emerald-700">{formatAmount(yearTotalView.income)}</td>
+                <td className="px-4 py-3 text-right font-semibold text-rose-700">{formatAmount(yearTotalView.expenses)}</td>
+                <td className={`px-4 py-3 text-right font-semibold ${yearTotalView.profit >= 0 ? 'text-gray-900' : 'text-rose-700'}`}>{formatAmount(yearTotalView.profit)}</td>
+              </tr>
+              <tr>
+                <td className="px-4 py-3 font-semibold text-gray-900"><span className="inline-flex items-center gap-1">{monthsWithForecast ? 'Ø pro Monat (Ist)' : 'Ø pro Monat'}<FloatingInfoTooltip label="Berechnung des Monatsdurchschnitts" text={MONTHLY_AVERAGE_HELP} /></span></td>
                 <td className="px-4 py-3 text-right font-semibold text-emerald-700">{formatAmount(yearlyMonthlyAverage.income)}</td>
                 <td className="px-4 py-3 text-right font-semibold text-rose-700">{formatAmount(yearlyMonthlyAverage.expenses)}</td>
                 <td className={`px-4 py-3 text-right font-semibold ${yearlyMonthlyAverage.profit >= 0 ? 'text-gray-900' : 'text-rose-700'}`}>{formatAmount(yearlyMonthlyAverage.profit)}</td>
@@ -963,7 +1122,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
             </tfoot>
           </table>
         </div>
-        <div className="divide-y divide-gray-100 lg:hidden">{monthly.map(item => (
+        <div className="divide-y divide-gray-100 lg:hidden">{monthlyView.map(item => (
           <article key={item.month} className="py-2 first:pt-0 last:pb-0">
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => setSelectedMonth(current => current === item.month ? null : item.month)} aria-pressed={selectedMonth === item.month} className={`flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left ${selectedMonth === item.month ? 'bg-primary-light-custom' : ''}`}>
@@ -972,12 +1131,13 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
               </button>
               {addExpenseAction(item.month, true)}
             </div>
-            <p className="mt-0.5 px-2 text-xs text-gray-500">Einnahmen <span className="font-medium text-emerald-700">{formatAmount(item.income)}</span> · Ausgaben <span className="font-medium text-rose-700">{formatAmount(item.expenses)}</span></p>
+            <p className="mt-0.5 px-2 text-xs text-gray-500">Einnahmen <span className="font-medium text-emerald-700">{formatAmount(item.income)}</span> · Ausgaben <span className="font-medium text-rose-700">{formatAmount(item.expenses)}</span>{(item.forecastIncome !== 0 || item.forecastExpenses !== 0) && <> · davon Prognose {formatAmount(item.forecastIncome - item.forecastExpenses)}</>}</p>
           </article>
         ))}</div>
         <div className="mt-4 border-t-2 border-gray-200 pt-4 lg:hidden">
+          <div className="mb-3 flex items-start justify-between gap-3"><span className="font-semibold text-gray-900">{monthsWithForecast ? 'Summe inkl. Prognose' : 'Summe'}<span className="mt-1 block text-xs font-normal text-gray-500">Einnahmen {formatAmount(yearTotalView.income)} · Ausgaben {formatAmount(yearTotalView.expenses)}</span></span><span className={`font-semibold ${yearTotalView.profit >= 0 ? 'text-gray-900' : 'text-rose-700'}`}>{formatAmount(yearTotalView.profit)}</span></div>
           <div className="flex items-start justify-between gap-3">
-            <span><span className="inline-flex items-center gap-1 font-semibold text-gray-900">Ø pro Monat<FloatingInfoTooltip label="Berechnung des Monatsdurchschnitts" text={MONTHLY_AVERAGE_HELP} /></span><span className="mt-1 block text-xs font-normal text-gray-500">{activeAverageLabel}</span></span>
+            <span><span className="inline-flex items-center gap-1 font-semibold text-gray-900">{monthsWithForecast ? 'Ø pro Monat (Ist)' : 'Ø pro Monat'}<FloatingInfoTooltip label="Berechnung des Monatsdurchschnitts" text={MONTHLY_AVERAGE_HELP} /></span><span className="mt-1 block text-xs font-normal text-gray-500">{activeAverageLabel}</span></span>
             <span className="text-right">
               <span className={`block font-semibold ${yearlyMonthlyAverage.profit >= 0 ? 'text-gray-900' : 'text-rose-700'}`}>{formatAmount(yearlyMonthlyAverage.profit)}</span>
               <span className="mt-1 block text-xs font-normal text-gray-500">{activeMonthlyAverage ? formatAmount(activeMonthlyAverage.profit) : '–'}</span>
@@ -1016,6 +1176,18 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         <div className="divide-y divide-gray-100 xl:hidden">{visibleRows.length === 0 && <p className="py-8 text-center text-sm text-gray-500">{emptyBookingsMessage}</p>}{visibleRows.map(row => { const entry = entriesById.get(row.id); return <article key={row.id} className={`px-3 py-2 ${row.status === 'voided' ? 'bg-gray-50' : ''}`}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex min-w-0 items-center gap-1"><p className="min-w-0 break-words text-sm font-medium text-gray-900" title={row.description}>{row.description}</p>{row.invoiceId && <button type="button" onClick={() => void openInvoicePreview(row.invoiceId!)} disabled={previewLoadingInvoiceId === row.invoiceId} aria-label="PDF-Vorschau öffnen" title="PDF-Vorschau" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-primary-custom hover:bg-primary-light-custom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom disabled:opacity-60">{previewLoadingInvoiceId === row.invoiceId ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button>}</div>{row.status === 'voided' && <span className="mt-1 inline-block text-xs font-medium text-gray-500">Storniert · nicht in den Summen</span>}<p className="mt-0.5 break-words text-xs text-gray-500">{formatDate(row.entryDate, locale, company?.dateFormat)} · {categoryLabels[row.category]} · {row.sourceLabel || 'Manuell'}{row.automatic ? ' · Automatisch' : ''}</p></div><div className="flex shrink-0 items-start gap-2"><p className={`whitespace-nowrap text-sm font-semibold ${row.status === 'voided' ? 'text-gray-500 line-through' : row.entryType === 'income' ? 'text-emerald-700' : 'text-rose-700'}`}>{row.entryType === 'expense' ? '-' : row.amount < 0 ? '-' : '+'}{formatAmount(Math.abs(row.amount))}</p>{entry && !isActiveEuerEntry(entry) ? <button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" aria-label="Änderungsverlauf der stornierten Buchung öffnen" title="Änderungsverlauf" disabled={busy}><History className="h-4 w-4" /></button> : entry && entry.sourceType === 'vat_payment' ? <button type="button" onClick={() => onNavigate?.('vat')} className="action-icon-button action-icon-blue" title="USt-Zahlung verwalten" aria-label="USt-Zahlung in der Umsatzsteuer-Übersicht verwalten"><Landmark className="h-4 w-4" /></button> : entry && <ActionMenu containerClassName="self-center" triggerClassName="action-icon-button action-icon-blue"><ActionMenuItem icon={<Pencil className="h-4 w-4" />} tone="indigo" onClick={() => openEdit(entry)} disabled={busy}>Bearbeiten</ActionMenuItem><ActionMenuItem icon={<RotateCcw className="h-4 w-4" />} tone="blue" onClick={() => openCorrection(entry)} disabled={busy}>Korrektur</ActionMenuItem><ActionMenuItem icon={<History className="h-4 w-4" />} tone="blue" onClick={() => void openHistory(entry)} disabled={busy}>Historie</ActionMenuItem>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <ActionMenuItem icon={<CalendarClock className="h-4 w-4" />} tone="blue" onClick={() => setExpenseTemplateEntry(entry)} disabled={busy}>Als Fixkosten speichern</ActionMenuItem>}<ActionMenuItem icon={<Trash2 className="h-4 w-4" />} tone="red" onClick={() => void remove(row)} disabled={busy}>Stornieren</ActionMenuItem></ActionMenu>}</div></div>{row.notes && <p className="mt-2 line-clamp-2 text-xs text-gray-500">{row.notes}</p>}{entry && isActiveEuerEntry(entry) && needsVatData(entry, Boolean(company?.isSmallBusiness)) && <p className="mt-2 text-xs text-amber-700">USt-Angaben unvollständig</p>}</article>; })}</div>
       </>}
     </section>
+
+    {can('workspace.settings') && incomeTaxItems.length > 0 && <section className="rounded-xl border border-dashed border-gray-300 bg-white p-4 sm:p-5" aria-labelledby="income-tax-items-heading">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0"><h2 id="income-tax-items-heading" className="font-semibold text-gray-800">Nur für die Einkommensteuererklärung · {year}</h2><p className="mt-1 text-sm text-gray-500">Private Posten. Sie gehören nicht zur EÜR und fließen in keine EÜR-Summe, keinen Export und keine Umsatzsteuer.</p></div>
+        {can('data.write') && <button type="button" disabled={!entriesReady || busy} onClick={() => { setAllowanceDialogKind('other_income_tax'); setAllowanceDialogOpen(true); }} className="min-h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 disabled:opacity-50"><Plus className="mr-1 inline h-4 w-4" />Posten hinzufügen</button>}
+      </div>
+      <ul className="mt-3 divide-y divide-gray-100">{incomeTaxItems.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+        <span className="min-w-0 text-sm"><span className="font-medium text-gray-800">{item.description}</span><span className="block text-xs text-gray-500">{getAllowanceDefinition(item.kind)?.label}{item.paidOn ? ` · ${formatDate(new Date(`${item.paidOn}T00:00:00`), locale, company?.dateFormat)}` : ''}{item.notes ? ` · ${item.notes}` : ''}</span></span>
+        <span className="flex items-center gap-3 text-sm"><span className="font-medium text-gray-700">{formatAmount(item.amount)}</span>{can('data.write') && <button type="button" onClick={() => void removeIncomeTaxItem(item)} disabled={busy} className="action-icon-button action-icon-red" title="Löschen" aria-label={`${item.description} löschen`}><Trash2 className="h-4 w-4" /></button>}</span>
+      </li>)}</ul>
+      <p className="mt-2 border-t border-gray-100 pt-2 text-right text-sm text-gray-600">Summe {formatAmount(incomeTaxItems.reduce((sum, item) => Math.round((sum + item.amount) * 100) / 100, 0))}</p>
+    </section>}
 
     {dialogEntry !== undefined && (
       <DialogShell unsavedChangesGuard

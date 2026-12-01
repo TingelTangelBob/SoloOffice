@@ -1,5 +1,5 @@
 import { apiService } from './api';
-import type { ForecastResult, LevyPayment, LevyPaymentPayload, RecurringExpense, RecurringExpensePayload, RecurringExpenseRun, TaxProfile, TaxProfilePayload } from '../types/finance';
+import type { EuerAllowanceSeries, EuerAllowanceSeriesPayload, ForecastResult, IncomeTaxItem, IncomeTaxItemPayload, LevyPayment, LevyPaymentPayload, RecurringExpense, RecurringExpensePayload, RecurringExpenseRun, TaxProfile, TaxProfilePayload } from '../types/finance';
 import type { VatOverview, VatPayment, VatPaymentPayload } from '../types/vat';
 
 const json = (method: string, data: unknown) => ({ method, body: JSON.stringify(data) });
@@ -22,6 +22,13 @@ export const financeApi = {
   getEuerForecasts: (year: number) => apiService.financeRequest<EuerForecastPlan[]>(`/euer-forecasts?year=${year}`),
   saveEuerForecast: (payload: Omit<EuerForecastPlan, 'id'>, id?: string) => mutate<EuerForecastPlan>(id ? `/euer-forecasts/${id}` : '/euer-forecasts', json(id ? 'PUT' : 'POST', payload)),
   deleteEuerForecast: (id: string) => mutate<{ deleted: boolean }>(`/euer-forecasts/${id}`, { method: 'DELETE' }),
+  getAllowanceSeries: (year: number) => apiService.financeRequest<EuerAllowanceSeries[]>(`/euer-allowances/series?year=${year}`),
+  createAllowanceSeries: (payload: EuerAllowanceSeriesPayload) => mutate<{ series: EuerAllowanceSeries; bookedIds: string[] }>('/euer-allowances/series', json('POST', payload)),
+  bookAllowanceSeries: (id: string) => mutate<{ series: EuerAllowanceSeries; bookedIds: string[] }>(`/euer-allowances/series/${id}/book`, json('POST', {})),
+  cancelAllowanceSeries: (id: string, reason?: string) => mutate<{ series: EuerAllowanceSeries; voidedIds: string[] }>(`/euer-allowances/series/${id}/cancel`, json('POST', { reason })),
+  getIncomeTaxItems: (year: number) => apiService.financeRequest<IncomeTaxItem[]>(`/income-tax-items?year=${year}`),
+  saveIncomeTaxItem: (payload: IncomeTaxItemPayload, id?: string) => mutate<IncomeTaxItem>(id ? `/income-tax-items/${id}` : '/income-tax-items', json(id ? 'PUT' : 'POST', payload)),
+  deleteIncomeTaxItem: (id: string) => mutate<{ deleted: boolean }>(`/income-tax-items/${id}`, { method: 'DELETE' }),
   getProfile: (year: number) => apiService.financeRequest<TaxProfile>(`/tax-profile/${year}`),
   saveProfile: (year: number, payload: TaxProfilePayload) => mutate<TaxProfile>(`/tax-profile/${year}`, json('PUT', payload)),
   copyProfile: (year: number, targetYear: number) => mutate<TaxProfile>(`/tax-profile/${year}/copy`, json('POST', { targetYear })),

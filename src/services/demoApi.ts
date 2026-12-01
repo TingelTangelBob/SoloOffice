@@ -22,6 +22,8 @@ import { buildForecast } from '../../backend/shared/forecast/index.js';
 import { euerAttributionYear, paymentDueDate, vatPeriodKeyFor } from '../../backend/shared/vat/periods.js';
 import { computeVat } from '../../backend/shared/vat/index.js';
 import { normalizeEuerVatFields } from '../../backend/utils/euerVatValidation.js';
+import { EUER_ALLOWANCE_KINDS, INCOME_TAX_ITEM_KINDS, dueSeriesMonths, getAllowanceDefinition } from '../../backend/shared/allowances.js';
+import { allowanceSeriesMonthEntry, validateAllowanceSeries } from '../../backend/shared/allowanceSeries.js';
 import { resolveTaxParams } from '../../backend/shared/taxParams/index.js';
 import { validateCompanyFormats, validateCompanyRequiredFields } from '../../backend/shared/companyValidation.js';
 
@@ -56,6 +58,8 @@ interface DemoState {
   workLocationDays: DemoRecord[];
   euerEntries: DemoRecord[];
   euerForecasts?: DemoRecord[];
+  euerAllowanceSeries?: DemoRecord[];
+  incomeTaxItems?: DemoRecord[];
   euerEntryHistory: DemoRecord[];
   invoiceHistory: DemoRecord[];
   fixedAssets: DemoRecord[];
@@ -406,6 +410,16 @@ function seedDemoFinance(state: DemoState): void {
   ];
   state.vatPayments.forEach(payment => syncDemoVatPaymentEntry(state, payment, profile));
   state.financeSeedVersion = DEMO_FINANCE_SEED_VERSION;
+}
+
+/** Spiegel von normalizeAllowanceFields (Backend): Rechenweg nur an Pauschalposten. */
+function validateDemoAllowanceFields(data: DemoRecord) {
+  const kind = data.allowanceKind ?? null, method = data.allowanceMethod ?? null, details = data.allowanceDetails ?? null;
+  if (data.allowanceSeriesId) throw new Error('Monatsanteile zeitanteiliger Pauschalen werden über die Pauschale selbst verwaltet.');
+  if (kind === null && method === null && details === null) return;
+  if (data.category !== 'allowance' || data.entryType !== 'expense') throw new Error('Rechenweg-Angaben sind nur bei Pauschalen als Ausgabe möglich.');
+  if (!(EUER_ALLOWANCE_KINDS as readonly string[]).includes(String(kind))) throw new Error('Ungültige Art der Pauschale.');
+  if (!getAllowanceDefinition(String(kind))!.methods.includes(method as 'per_unit') || method === 'time_proportional') throw new Error('Der Rechenweg passt nicht zur Art der Pauschale.');
 }
 
 function todayLocal(timeZone?: string): string {
@@ -765,6 +779,8 @@ function createInitialState(profile: TerminologyProfile = 'customers'): DemoStat
     workLocationDays: [],
     euerEntries: [],
     euerForecasts: [],
+    euerAllowanceSeries: [],
+    incomeTaxItems: [],
     euerEntryHistory: [],
     invoiceHistory: [],
     fixedAssets: [],
@@ -905,6 +921,8 @@ function readState(): DemoState {
       recurringInvoices: parsed.recurringInvoices || [],
       euerEntries: parsed.euerEntries || [],
       euerForecasts: parsed.euerForecasts || [],
+      euerAllowanceSeries: parsed.euerAllowanceSeries || [],
+      incomeTaxItems: parsed.incomeTaxItems || [],
       euerEntryHistory: parsed.euerEntryHistory || [],
       extensions: parsed.extensions || [],
       taxProfiles: parsed.taxProfiles || [],
@@ -2510,6 +2528,88 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     if (id && method === 'DELETE') { const next = forecasts.filter(item => item.id !== id); if (next.length === forecasts.length) throw new Error('Prognose nicht gefunden.'); state.euerForecasts = next; saveState(state); return { deleted: true } as T; }
   }
 
+  if (resource === 'euer-allowances' && parts[1] === 'series') {
+    state.euerAllowanceSeries ||= [];
+    const seriesList = state.euerAllowanceSeries;
+    const seriesId = parts[2];
+    const bookDue = (series: DemoRecord) => {
+      const shape = { id: String(series.id), year: Number(series.year), allowanceKind: String(series.allowanceKind), description: String(series.description),
+        annualAmount: Number(series.annualAmount), fromMonth: Number(series.fromMonth), toMonth: Number(series.toMonth), cancelledAt: (series.cancelledAt as string | null) ?? null,
+        details: (series.details || {}) as { source?: string } };
+      const bookedIds: string[] = [];
+      for (const item of dueSeriesMonths(shape, state.euerEntries.map(entry => ({ allowanceSeriesId: entry.allowanceSeriesId as string | null, entryDate: String(entry.entryDate) })), todayLocal())) {
+        const record: DemoRecord = { ...allowanceSeriesMonthEntry(shape, item.month, item.amount), id: generateUUID(), status: 'active', createdAt: isoDate(), updatedAt: isoDate() };
+        state.euerEntries.push(record);
+        state.euerEntryHistory.push({ id: generateUUID(), euerEntryId: record.id, action: 'created', reason: '', oldData: null, newData: { ...record }, changedAt: isoDate() });
+        bookedIds.push(String(record.id));
+      }
+      return bookedIds;
+    };
+    if (!seriesId && method === 'GET') {
+      const year = Number(queryParams.get('year'));
+      if (!Number.isInteger(year) || year < 2000 || year > 2200) throw new Error('Ungültiges Jahr.');
+      return seriesList.filter(item => Number(item.year) === year) as unknown as T;
+    }
+    if (!seriesId && method === 'POST') {
+      const value = validateAllowanceSeries(data);
+      if (typeof value === 'string') throw new Error(value);
+      const { source, ...rest } = value;
+      const series: DemoRecord = { ...rest, id: generateUUID(), details: { version: 1, source }, cancelledAt: null, createdAt: isoDate(), updatedAt: isoDate() };
+      seriesList.push(series);
+      const bookedIds = bookDue(series);
+      saveState(state);
+      return { series, bookedIds } as unknown as T;
+    }
+    const series = seriesList.find(item => item.id === seriesId);
+    if (!series) throw new DemoApiError('Pauschale nicht gefunden.', 404, 'NOT_FOUND');
+    if (method === 'POST' && parts[3] === 'book') {
+      if (series.cancelledAt) throw new DemoApiError('Die Pauschale wurde storniert.', 409, 'CONFLICT');
+      const bookedIds = bookDue(series);
+      saveState(state);
+      return { series, bookedIds } as unknown as T;
+    }
+    if (method === 'POST' && parts[3] === 'cancel') {
+      if (series.cancelledAt) throw new DemoApiError('Die Pauschale wurde bereits storniert.', 409, 'CONFLICT');
+      const reason = String(data.reason || 'Zeitanteilige Pauschale storniert');
+      const voidedIds: string[] = [];
+      state.euerEntries = state.euerEntries.map(entry => {
+        if (entry.allowanceSeriesId !== seriesId || entry.status === 'voided') return entry;
+        const voided = { ...entry, status: 'voided', correctionReason: reason, updatedAt: isoDate() };
+        state.euerEntryHistory.push({ id: generateUUID(), euerEntryId: entry.id, action: 'voided', reason, oldData: { ...entry }, newData: null, changedAt: isoDate() });
+        voidedIds.push(String(entry.id));
+        return voided;
+      });
+      series.cancelledAt = isoDate();
+      series.updatedAt = isoDate();
+      saveState(state);
+      return { series, voidedIds } as unknown as T;
+    }
+  }
+
+  if (resource === 'income-tax-items') {
+    state.incomeTaxItems ||= [];
+    const items = state.incomeTaxItems;
+    const normalize = (input: DemoRecord, current?: DemoRecord): DemoRecord => {
+      const year = Number(input.year), kind = String(input.kind || ''), description = String(input.description || '').trim(), amount = Number(input.amount);
+      const paidOn = input.paidOn ? assertDemoDate(input.paidOn, 'Zahlungsdatum') : null;
+      if (!Number.isInteger(year) || year < 2000 || year > 2200) throw new Error('Ungültiges Steuerjahr.');
+      if (!(INCOME_TAX_ITEM_KINDS as readonly string[]).includes(kind)) throw new Error('Ungültige Art.');
+      if (!description || description.length > 255) throw new Error('Eine Bezeichnung ist erforderlich und darf höchstens 255 Zeichen enthalten.');
+      if (!Number.isFinite(amount) || amount < 0) throw new Error('Der Betrag muss eine Zahl ab 0 sein.');
+      if (paidOn && Number(paidOn.slice(0, 4)) !== year) throw new Error('Das Zahlungsdatum muss im Steuerjahr liegen.');
+      return { id: current?.id || generateUUID(), year, kind, description, amount: Math.round(amount * 100) / 100, paidOn, notes: String(input.notes || '').trim(),
+        createdAt: current?.createdAt || isoDate(), updatedAt: isoDate() };
+    };
+    if (!id && method === 'GET') {
+      const year = Number(queryParams.get('year'));
+      if (!Number.isInteger(year) || year < 2000 || year > 2200) throw new Error('Ungültiges Jahr.');
+      return items.filter(item => Number(item.year) === year) as unknown as T;
+    }
+    if (!id && method === 'POST') { const created = normalize(data); items.push(created); saveState(state); return created as unknown as T; }
+    if (id && method === 'PUT') { const index = items.findIndex(item => item.id === id); if (index < 0) throw new Error('Posten nicht gefunden.'); items[index] = normalize(data, items[index]); saveState(state); return items[index] as unknown as T; }
+    if (id && method === 'DELETE') { const next = items.filter(item => item.id !== id); if (next.length === items.length) throw new Error('Posten nicht gefunden.'); state.incomeTaxItems = next; saveState(state); return { deleted: true } as T; }
+  }
+
   if (resource === 'levy-payments') {
     assertTaxesActive();
     financeState();
@@ -3480,6 +3580,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       if (['ust', 'vat_payment', 'vat_refund'].includes(String(data.category)) || data.sourceType === 'vat_payment') throw new DemoApiError('USt-Zahlungen werden über die Umsatzsteuer verwaltet.', 409, 'VAT_PAYMENT_MANAGED');
       const vatFields = normalizeEuerVatFields(data, String(data.entryType), amount, taxRate);
       if (vatFields.error) throw new Error(vatFields.error);
+      validateDemoAllowanceFields(data);
       validateDemoEuerSource(state, data);
       const record: DemoRecord = {
         ...normaliseIncomeCategory(data),
@@ -3512,7 +3613,12 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         if (entries[index].sourceType === 'vat_payment' || data.sourceType === 'vat_payment') throw new DemoApiError('Diese Buchung wird über die Umsatzsteuer verwaltet.', 409, 'VAT_PAYMENT_MANAGED');
         if (entries[index].status === 'voided') throw new Error('Eine stornierte Buchung kann nicht bearbeitet werden.');
         const oldEntry = entries[index];
-        const updated: DemoRecord = normaliseIncomeCategory({ ...oldEntry, ...data, id, updatedAt: isoDate() });
+        const updated: DemoRecord = normaliseIncomeCategory({ ...oldEntry, ...data, id, allowanceSeriesId: oldEntry.allowanceSeriesId ?? null, updatedAt: isoDate() });
+        if (!updated.allowanceSeriesId && (updated.category !== 'allowance' || updated.entryType !== 'expense')) Object.assign(updated, { allowanceKind: null, allowanceMethod: null, allowanceDetails: null });
+        if (oldEntry.allowanceSeriesId && (updated.allowanceKind !== oldEntry.allowanceKind || updated.allowanceMethod !== oldEntry.allowanceMethod || updated.category !== 'allowance' || updated.entryType !== 'expense')) {
+          throw new Error('Art und Rechenweg eines Monatsanteils bleiben erhalten.');
+        }
+        if (!updated.allowanceSeriesId) validateDemoAllowanceFields(updated);
         if (['ust', 'vat_payment', 'vat_refund'].includes(String(updated.category))) throw new DemoApiError('USt-Zahlungen werden über die Umsatzsteuer verwaltet.', 409, 'VAT_PAYMENT_MANAGED');
         const vatFields = normalizeEuerVatFields(updated, String(updated.entryType), Number(updated.amount), Number(updated.taxRate || 0));
         if (vatFields.error) throw new Error(vatFields.error);
@@ -3956,7 +4062,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     }
   }
 
-  type DemoCollectionKey = Exclude<keyof DemoState, 'company' | 'workspaceSetup' | 'seedProfile' | 'seedVersion' | 'seededAt' | 'touched' | 'financeSeedVersion' | 'importRuns' | 'invoiceOriginals' | 'extensions' | 'taxProfiles' | 'recurringExpenses' | 'recurringExpenseRuns' | 'levyPayments' | 'vatPayments' | 'euerForecasts'>;
+  type DemoCollectionKey = Exclude<keyof DemoState, 'company' | 'workspaceSetup' | 'seedProfile' | 'seedVersion' | 'seededAt' | 'touched' | 'financeSeedVersion' | 'importRuns' | 'invoiceOriginals' | 'extensions' | 'taxProfiles' | 'recurringExpenses' | 'recurringExpenseRuns' | 'levyPayments' | 'vatPayments' | 'euerForecasts' | 'euerAllowanceSeries' | 'incomeTaxItems'>;
   const resourceMap: Record<string, DemoCollectionKey> = {
     customers: 'customers', invoices: 'invoices', quotes: 'quotes', jobs: 'jobs',
     'material-templates': 'materialTemplates', 'hourly-rates': 'hourlyRates',
@@ -4274,6 +4380,8 @@ export function resetDemoWorkspaceData(options: WorkspaceResetOptions = { compan
   state.workLocationDays = [];
   state.euerEntries = [];
   state.euerForecasts = [];
+  state.euerAllowanceSeries = [];
+  state.incomeTaxItems = [];
   state.euerEntryHistory = [];
   state.extensions = options.companyProfile
     ? (state.extensions || []).map(extension => extension.id === 'taxes' ? { ...extension, enabled: false, acceptedAt: null } : extension)

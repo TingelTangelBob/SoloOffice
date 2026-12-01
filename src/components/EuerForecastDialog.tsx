@@ -1,4 +1,4 @@
-import type { Dispatch, FormEvent, SetStateAction } from 'react';
+import type { Dispatch, FormEvent, ReactNode, SetStateAction } from 'react';
 import { Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
 import type { EuerForecastPlan } from '../services/financeApi';
 import { DialogShell } from './DialogShell';
@@ -15,10 +15,10 @@ interface EuerForecastDialogProps {
   canWrite: boolean;
   busy: boolean;
   ready: boolean;
-  /** Ist-Werte des Jahres ohne Planwerte. */
-  actual: { income: number; expenses: number; profit: number };
-  /** Summen der Planwerte. */
-  planned: { income: number; expense: number };
+  /** Ist, automatisch berücksichtigte Posten (Fixkosten, Pauschalen, Hochrechnung), manuelle Planwerte und Gesamt. */
+  totals: Record<'actual' | 'auto' | 'manual' | 'total', { income: number; expense: number; profit: number }>;
+  /** Steuerelemente und Listen zur automatischen Prognose (Einnahmen-Hochrechnung, automatisch berücksichtigte Posten). */
+  projectionExtras?: ReactNode;
   categoryLabels: Record<string, string>;
   formatAmount: (amount: number) => string;
   formatPlanDate: (isoDate: string) => string;
@@ -36,16 +36,15 @@ const ENTRY_TYPES = [
 ] as const;
 
 export function EuerForecastDialog({
-  year, plans, draft, setDraft, formOpen, editingId, canWrite, busy, ready, actual, planned,
+  year, plans, draft, setDraft, formOpen, editingId, canWrite, busy, ready, totals, projectionExtras,
   categoryLabels, formatAmount, formatPlanDate, onAdd, onEdit, onRemove, onCancelForm, onSubmit, onClose,
 }: EuerForecastDialogProps) {
   const sortedPlans = [...plans].sort((a, b) => a.date.localeCompare(b.date));
-  const plannedProfit = planned.income - planned.expense;
   const rows = [
-    { label: 'Einnahmen', actual: actual.income, planned: planned.income, total: actual.income + planned.income },
-    { label: 'Ausgaben', actual: actual.expenses, planned: planned.expense, total: actual.expenses + planned.expense },
-    { label: 'Überschuss', actual: actual.profit, planned: plannedProfit, total: actual.profit + plannedProfit, emphasis: true },
-  ];
+    { label: 'Einnahmen', key: 'income' },
+    { label: 'Ausgaben', key: 'expense' },
+    { label: 'Überschuss', key: 'profit', emphasis: true },
+  ] as const;
   const categoryOptions = Object.entries(categoryLabels).filter(([key]) =>
     key !== 'vat_payment' && key !== 'vat_refund' && (draft.entryType === 'expense' || key === 'other_income' || key === 'operating_income'));
 
@@ -61,12 +60,13 @@ export function EuerForecastDialog({
     >
       <div className="space-y-6 pb-4 pt-2">
         <table className="w-full text-sm">
-          <caption className="sr-only">Ist-Werte, Planwerte und Gesamt für {year}</caption>
+          <caption className="sr-only">Ist-Werte, automatische Prognose, Planwerte und Gesamt für {year}</caption>
           <thead>
             <tr className="border-b border-gray-200 table-head text-gray-500">
               <th scope="col" className="py-2 pr-3 text-left font-medium"><span className="sr-only">Kennzahl</span></th>
               <th scope="col" className="px-3 py-2 text-right font-medium">Ist</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Prognose</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Automatisch</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Geplant</th>
               <th scope="col" className="py-2 pl-3 text-right font-medium">Gesamt</th>
             </tr>
           </thead>
@@ -74,13 +74,16 @@ export function EuerForecastDialog({
             {rows.map(row => (
               <tr key={row.label} className={row.emphasis ? 'font-semibold text-gray-900' : 'text-gray-700'}>
                 <th scope="row" className="py-2.5 pr-3 text-left font-medium">{row.label}</th>
-                <td className="px-3 py-2.5 text-right tabular-nums">{formatAmount(row.actual)}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums text-gray-500">{formatAmount(row.planned)}</td>
-                <td className="py-2.5 pl-3 text-right tabular-nums">{formatAmount(row.total)}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{formatAmount(totals.actual[row.key])}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-gray-500">{formatAmount(totals.auto[row.key])}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-gray-500">{formatAmount(totals.manual[row.key])}</td>
+                <td className="py-2.5 pl-3 text-right tabular-nums">{formatAmount(totals.total[row.key])}</td>
               </tr>
             ))}
           </tbody>
         </table>
+
+        {projectionExtras && <div className="text-sm text-gray-700">{projectionExtras}</div>}
 
         <section aria-labelledby="euer-forecast-plans-title">
           <div className="flex items-center justify-between gap-3">
