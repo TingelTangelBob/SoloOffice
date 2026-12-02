@@ -9,8 +9,16 @@ import { getAllowanceDefinition, monthEndDate, openSeriesMonths } from '../allow
  *   Pauschalen und optional eine Einnahmen-Hochrechnung,
  * - manuell: frei erfasste Planwerte.
  * Automatische Posten entstehen nur für noch nicht Gebuchtes; dadurch gibt es
- * keine Doppelzählung zwischen Ist und Prognose. Alle Beträge brutto wie in der
- * EÜR; USt/Vorsteuer werden aus der Prognose nicht abgeleitet.
+ * keine Doppelzählung zwischen Ist und Prognose.
+ *
+ * Besteuerungsart (`smallBusiness`, Firmeneinstellung „Kleinunternehmer“):
+ * - Regelbesteuerung: automatische Fixkosten zählen netto (Vorsteuer wird über die
+ *   Umsatzsteuer erstattet und gehört nicht in die EÜR); `grossAmount` hält den
+ *   Bruttobetrag. Fixkosten ohne Steuersatz bleiben unverändert.
+ * - Kleinunternehmer (§ 19 UStG): brutto, da keine Vorsteuer abziehbar ist.
+ * - Pauschalen haben keine Umsatzsteuer und zählen immer mit ihrem Betrag.
+ * Die Ist-Buchungen (`entries`) rechnet der Aufrufer auf dieselbe Basis um
+ * (Aufstellung: netto bei Regelbesteuerung); Planwerte gelten, wie erfasst.
  */
 
 const datePart = value => value instanceof Date ? assertDateOnly(value) : String(value || '').slice(0, 10);
@@ -66,13 +74,16 @@ export function projectEuerYear({
       const run = runs.find(item => item.expenseId === expense.id && datePart(item.dueDate) === dueDate);
       if (run && run.status !== 'planned') continue;
       const price = expensePrice(expense, dueDate);
-      const amountCents = cents(price.amount);
-      if (amountCents <= 0) continue;
+      const grossCents = cents(price.amount);
+      if (grossCents <= 0) continue;
       const month = Number(dueDate.slice(5, 7)) - 1;
+      // Regelbesteuerung: Vorsteuer gehört nicht in die EÜR, es zählt der Nettobetrag.
+      // Kleinunternehmer und Fixkosten ohne Steuersatz: Bruttobetrag unverändert.
+      const split = vatSplit(euros(grossCents), price.taxRate, smallBusiness);
+      const amountCents = cents(split.netAmount);
       months[month].auto.expense += amountCents;
       autoItems.push({ id: `recurring:${expense.id}:${dueDate}`, source: 'recurring_expense', sourceId: expense.id, entryType: 'expense', date: dueDate, month,
-        description: expense.name, category: expense.category || null, amount: euros(amountCents), due: false,
-        ...vatSplit(euros(amountCents), price.taxRate, smallBusiness) });
+        description: expense.name, category: expense.category || null, amount: euros(amountCents), grossAmount: euros(grossCents), due: false, ...split });
     }
   }
 

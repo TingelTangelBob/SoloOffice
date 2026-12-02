@@ -3,7 +3,7 @@ export interface EuerProjectionPart { income: number; expense: number; profit: n
 export interface EuerProjectionMonth { month: number; actual: EuerProjectionPart; auto: EuerProjectionPart; manual: EuerProjectionPart; total: EuerProjectionPart }
 export interface EuerProjectionAutoItem {
   id: string; source: 'recurring_expense' | 'allowance' | 'income_average'; sourceId: string | null; entryType: 'income' | 'expense';
-  date: string; month: number; description: string; category: string | null; amount: number; due: boolean;
+  date: string; month: number; description: string; category: string | null; amount: number; /** Bruttobetrag; nur bei Fixkosten. `amount` ist bei Regelbesteuerung der Nettobetrag. */ grossAmount?: number; due: boolean;
   netAmount: number | null; vatAmount: number | null;
 }
 export interface EuerProjectionPlan { id: string; entryType: 'income' | 'expense'; date: string; description: string; category: string | null; amount: number }

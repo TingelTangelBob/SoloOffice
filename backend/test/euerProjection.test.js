@@ -24,9 +24,10 @@ test('Szenario (a): Solo-Dienstleister, Hochrechnung standardmäßig aus', () =>
   const scenario = scenarioA();
   const projection = projectEuerYear(scenario);
   assert.deepEqual(projection.totals.actual, { income: 38500, expense: 1027.1, profit: 37472.9 });
-  assert.deepEqual(projection.totals.auto, { income: 0, expense: 59.5, profit: -59.5 });
-  assert.deepEqual(projection.autoItems.map(item => [item.date, item.description, item.amount]), [
-    ['2026-11-15', 'Software-Abo', 29.75], ['2026-12-15', 'Software-Abo', 29.75],
+  assert.deepEqual(projection.totals.auto, { income: 0, expense: 50, profit: -50 });
+  // Regelbesteuerung: 29,75 € brutto = 25,00 € netto (19 % USt).
+  assert.deepEqual(projection.autoItems.map(item => [item.date, item.description, item.amount, item.grossAmount]), [
+    ['2026-11-15', 'Software-Abo', 25, 29.75], ['2026-12-15', 'Software-Abo', 25, 29.75],
   ]);
   assert.equal(projection.incomeBasis, null);
   assertMonthsMatchTotals(projection);
@@ -37,7 +38,7 @@ test('Szenario (a): eingeschaltete Hochrechnung nutzt den Ø der letzten drei ab
   assert.deepEqual(projection.incomeBasis, { months: [6, 7, 8], average: 4000, requestedMonths: 3 });
   const income = projection.autoItems.filter(item => item.source === 'income_average').map(item => [item.month, item.amount]);
   assert.deepEqual(income, [[9, 1500], [10, 4000], [11, 4000]], 'Oktober nur Rest bis Ø (2.500 € schon Ist)');
-  assert.deepEqual(projection.totals.total, { income: 48000, expense: 1086.6, profit: 46913.4 });
+  assert.deepEqual(projection.totals.total, { income: 48000, expense: 1077.1, profit: 46922.9 });
   assertMonthsMatchTotals(projection);
   const january = projectEuerYear({ ...scenarioA(), today: '2026-01-10', incomeProjection: { enabled: true, months: 3 } });
   assert.equal(january.incomeBasis, null);
@@ -71,9 +72,23 @@ test('Szenario (c): Kleinunternehmer § 19 – Brutto = Netto, keine USt in der 
   assert.deepEqual(projection.totals.total, { income: 19200, expense: 4977.8, profit: 14222.2 });
   assert.ok(projection.autoItems.every(item => item.vatAmount === 0 && item.netAmount === item.amount));
   assertMonthsMatchTotals(projection);
+  assert.ok(projection.autoItems.every(item => item.amount === item.grossAmount), 'Kleinunternehmer: brutto');
   const regular = projectEuerYear(scenarioC({ smallBusiness: false }));
-  assert.equal(regular.totals.total.expense, projection.totals.total.expense, 'Summen bleiben brutto wie in der EÜR');
-  assert.equal(regular.autoItems.find(item => item.description === 'Büromiete').vatAmount, 47.9);
+  const rent = regular.autoItems.find(item => item.description === 'Büromiete');
+  assert.deepEqual([rent.amount, rent.grossAmount, rent.netAmount, rent.vatAmount], [252.1, 300, 252.1, 47.9]);
+  const phone = regular.autoItems.find(item => item.description === 'Telefon und Internet');
+  assert.equal(phone.amount, 33.53);
+  assert.equal(regular.totals.auto.expense, Math.round(regular.autoItems.reduce((sum, item) => sum + item.amount * 100, 0)) / 100);
+  assert.ok(regular.totals.auto.expense < projection.totals.auto.expense, 'Regelbesteuerung: netto ist kleiner als brutto');
+  assertMonthsMatchTotals(regular);
+});
+
+test('Fixkosten ohne Steuersatz bleiben bei Regelbesteuerung unverändert; Pauschalen ohne USt', () => {
+  const noRate = projectEuerYear({ ...scenarioE(), smallBusiness: false });
+  assert.deepEqual(noRate.autoItems.map(item => item.amount), [250, 50, 9.9]);
+  const allowances = projectEuerYear({ ...scenarioB(), smallBusiness: false });
+  const baseline = projectEuerYear(scenarioB());
+  assert.deepEqual(allowances.totals.auto, baseline.totals.auto);
 });
 
 test('Szenario (e): Vertragsende, Pause, Archiv, übersprungene und vorab bezahlte Läufe', () => {
