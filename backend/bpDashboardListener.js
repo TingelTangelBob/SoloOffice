@@ -102,6 +102,14 @@ export function pruefeBetaEinladungErneut(body) {
   return { vorgangId: body.vorgangId, akteur: body.akteur.trim() };
 }
 
+export function pruefeWorkspaceAnlage(body) {
+  if (!nurSchluessel(body, ['accountId', 'reason', 'akteur', 'vorgangId'])) return null;
+  const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+  if (!isUuid(body.accountId) || reason.length < 3 || reason.length > 200 || !akteurGueltig(body.akteur)) return null;
+  if (body.vorgangId !== undefined && !isUuid(body.vorgangId)) return null;
+  return { accountId: body.accountId.toLowerCase(), reason, akteur: body.akteur.trim(), vorgangId: body.vorgangId ? body.vorgangId.toLowerCase() : null };
+}
+
 /**
  * @param {{ leseHash: Buffer, adminHash?: Buffer | null, dienst?: typeof standardDienst, limit?: number }} optionen
  */
@@ -150,6 +158,15 @@ export function createBpDashboardApp({ leseHash, adminHash = null, dienst = stan
     }
   });
 
+  // Kennzahlen (Vertrag Abschnitt 3), Format `dashboard-kennzahlen/v1`.
+  router.get('/kennzahlen', lesen, async (_req, res, next) => {
+    try {
+      return res.json(await dienst.leseKennzahlen());
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   // Beta-Anfragen (Vertrag Abschnitt 2): Lesen mit dem Leseschlüssel.
   router.get('/beta-anfragen', lesen, async (req, res, next) => {
     const status = req.query.status ?? 'alle';
@@ -164,6 +181,17 @@ export function createBpDashboardApp({ leseHash, adminHash = null, dienst = stan
 
   if (adminHash) {
     const administration = bpDashboardTokenAuth(adminHash);
+
+    // Workspace anlegen (Vertrag Abschnitt 4).
+    router.post('/workspaces/anlegen', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      const eingabe = pruefeWorkspaceAnlage(req.body);
+      if (!eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.legeWorkspaceAn(eingabe));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
 
     router.post('/beta-anfragen/:id/entscheidung', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
       const eingabe = pruefeBetaEntscheidung(req.body);
