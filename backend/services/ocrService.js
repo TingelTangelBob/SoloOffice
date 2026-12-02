@@ -261,7 +261,7 @@ function extractDocumentDate(lines) {
 
 const MAX_PLAUSIBLE_AMOUNT = 10_000_000;
 const KNOWN_TAX_RATES = [0, 5, 7, 10, 13, 16, 19, 20, 21, 22, 23, 25];
-const moneyTokenPattern = /(?<![\p{L}\d.,/-])(-?)(\d{1,3}(?:[.,  ']\d{3})+[.,]\d{2}|\d+[.,]\d{2}|\d+(?=\s?(?:€|eur\b)))(?![\p{L}\d]|[.,]\d)/giu;
+const moneyTokenPattern = /(?<![\p{L}\d.,/-])(-?)(\d{1,3}(?:[.,\u00a0\u202f']\d{3})+[.,]\d{2}|\d+[.,]\d{2}|\d+(?=\s?(?:€|eur\b)))(?![\p{L}\d]|[.,]\d)/giu;
 const percentPattern = /(?<![\d.,])(\d{1,2}(?:[,.]\d{1,2})?)\s*%/g;
 const identifierLinePattern = /ust[-.\s]*id|ust[-.\s]*nr|steuer[-\s]*nr|steuernummer|\biban\b|\bbic\b|\bswift\b|\bhr[ab]\b|amtsgericht|registergericht|kunden[-\s]*n(?:r|ummer)|vertragsn|mandatsref|gläubiger|telefon|\btel\b|\bfax\b|vat\s*(?:id|no|number|reg)|tax\s*id/i;
 const totalLabelPattern = /gesamtbetrag|gesamtsumme|rechnungsbetrag|rechnungssumme|endbetrag|zahlbetrag|zu\s+zahlen|zahlbar|bruttobetrag|summe\s+brutto|brutto\s*summe|\bsumme\b|\bgesamt\b|\btotal\b|amount\s+due|\bbrutto\b/i;

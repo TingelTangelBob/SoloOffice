@@ -3361,6 +3361,22 @@
 }
 
 /*
+ * Prüfzustand einzelner Felder (z. B. unplausible Belegbeträge).
+ * Das dunkle Theme setzt Rahmen und Fläche aller Eingabefelder über
+ * `#app-shell[data-theme="dark"] input:not(…)` mit !important; der Prüfzustand
+ * muss in beiden Themes sichtbar bleiben und ist deshalb spezifischer.
+ */
+#app-shell :is(input, select, textarea)[data-check="error"]:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  border-color: rgb(244 63 94) !important;
+  background-color: rgb(244 63 94 / 0.08) !important;
+  box-shadow: 0 0 0 1px rgb(244 63 94 / 0.35);
+}
+#app-shell :is(input, select, textarea)[data-check="warning"]:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  border-color: rgb(245 158 11) !important;
+  background-color: rgb(245 158 11 / 0.08) !important;
+}
+
+/*
  * Bewegung.
  *
  * SoloOffice soll ruhig wirken: Animationen erklären nur, was gerade passiert

@@ -94,13 +94,14 @@ export function checkReceiptData(data: ReceiptExtractedData, today = new Date().
     } else if (!KNOWN_TAX_RATES.includes(rate)) {
       issues.push({ fields: ['taxRate'], severity: 'warning', message: `Ungewöhnlicher Steuersatz ${formatRate(rate)}.` });
     }
-    if (net !== undefined && tax !== undefined && net !== 0) {
+    const amountsBroken = issues.some(issue => issue.severity === 'error' && (issue.fields.includes('netAmount') || issue.fields.includes('taxAmount')));
+    if (!amountsBroken && net !== undefined && tax !== undefined && net !== 0) {
       const expected = net * rate / 100;
       if (Math.abs(expected - tax) > Math.max(0.05, Math.abs(net) * 0.01)) {
         issues.push({
           fields: ['taxRate', 'taxAmount'],
           severity: 'warning',
-          message: `Die Steuer entspricht ${formatRate(Math.round((tax / net) * 1000) / 10)} vom Netto, angegeben sind ${formatRate(rate)}.`,
+          message: `Die Steuer entspricht ${formatRate(Math.round((tax / net) * 1000) / 10 + 0)} vom Netto, angegeben sind ${formatRate(rate)}.`,
         });
       }
     }
@@ -136,9 +137,17 @@ export function receiptReviewState(receipt: Pick<Receipt, 'ocrStatus' | 'linkedE
 }
 
 export const receiptReviewStateLabels: Record<ReceiptReviewState, string> = {
-  failed: 'Erkennung fehlgeschlagen',
-  processing: 'Erkennung läuft',
+  failed: 'Fehlgeschlagen',
+  processing: 'In Erkennung',
   check: 'Prüfen',
   ready: 'Plausibel',
   linked: 'In EÜR',
+};
+
+export const receiptReviewStateTones: Record<ReceiptReviewState, 'rose' | 'gray' | 'amber' | 'emerald' | 'blue'> = {
+  failed: 'rose',
+  processing: 'gray',
+  check: 'amber',
+  ready: 'emerald',
+  linked: 'blue',
 };

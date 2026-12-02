@@ -1,35 +1,37 @@
 import { type ForwardedRef, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, FileCheck2, Inbox, Link2, Loader2, Upload, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileCheck2, Inbox, Loader2, Upload, X } from 'lucide-react';
 import { useCustomers } from '../context/CustomerContext';
 import { apiService } from '../services/api';
 import type { IncomingEInvoice } from '../types';
-import { fileToBase64, formatFileSize } from '../utils/fileUtils';
+import { fileToBase64 } from '../utils/fileUtils';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { DialogShell } from './DialogShell';
 import { PageHeader } from './PageHeader';
 import { TableSkeleton } from './TableSkeleton';
 import { EmptyState } from './EmptyState';
+import { StatusBadge } from './StatusBadge';
+import { SortableTableHeader } from './SortableTableHeader';
+import { sortByTableState, type SortState } from '../utils/tableSort';
 
 const MAX_XML_SIZE = 10 * 1024 * 1024;
 
 interface IncomingEInvoicesManagementProps {
   searchQuery?: string;
   embedded?: boolean;
+  /** E-Rechnung, die nach dem Laden direkt geöffnet wird (aus der Übersicht „Alle“). */
+  focusInvoiceId?: string | null;
 }
 
 export interface IncomingEInvoicesManagementHandle {
   openUpload: () => void;
 }
 
-// Dateigrößen mit deutschem Dezimalkomma, z. B. 23,93 KB.
-const formatSizeDe = (bytes: number) => formatFileSize(bytes).replace('.', ',');
-
 function statusLabel(invoice: IncomingEInvoice) {
-  return invoice.validationStatus === 'validated' ? 'E-Rechnung geprüft' : 'Prüfung fehlgeschlagen';
+  return invoice.validationStatus === 'validated' ? 'Geprüft' : 'Prüfung fehlgeschlagen';
 }
 
 export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoicesManagement(
-  { searchQuery = '', embedded = false }: IncomingEInvoicesManagementProps,
+  { searchQuery = '', embedded = false, focusInvoiceId = null }: IncomingEInvoicesManagementProps,
   ref: ForwardedRef<IncomingEInvoicesManagementHandle>,
 ) {
   const { customers } = useCustomers();
@@ -40,6 +42,7 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [sortState, setSortState] = useState<SortState>({ key: 'date', direction: 'desc' });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const openUpload = useCallback(() => fileInputRef.current?.click(), []);
   useImperativeHandle(ref, () => ({ openUpload }), [openUpload]);
@@ -56,11 +59,21 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
       invoice.validationStatus,
       customerNames.get(invoice.linkedCustomerId || ''),
     ].some(value => value?.toLocaleLowerCase('de-DE').includes(query)));
-    return filtered.slice().sort((left, right) => (
-      String(right.receivedAt || '').localeCompare(String(left.receivedAt || ''))
-      || left.filename.localeCompare(right.filename, 'de-DE', { numeric: true, sensitivity: 'base' })
-    ));
-  }, [customerNames, invoices, searchQuery]);
+    return sortByTableState(filtered, sortState, (invoice, key) => {
+      switch (key) {
+        case 'supplier': return invoice.supplierName || invoice.filename;
+        case 'number': return invoice.invoiceNumber;
+        case 'gross': return invoice.grossAmount;
+        case 'customer': return customerNames.get(invoice.linkedCustomerId || '');
+        case 'status': return invoice.validationStatus;
+        default: return invoice.issueDate || invoice.receivedAt;
+      }
+    }, 'de-DE', (left, right) => String(right.receivedAt || '').localeCompare(String(left.receivedAt || '')));
+  }, [customerNames, invoices, searchQuery, sortState]);
+  const handleSort = (key: string) => setSortState(current => ({
+    key,
+    direction: current.key === key ? (current.direction === 'asc' ? 'desc' : 'asc') : (['supplier', 'number', 'customer'].includes(key) ? 'asc' : 'desc'),
+  }));
 
   useEffect(() => {
     let active = true;
@@ -70,6 +83,14 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  const handledFocusId = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading || !focusInvoiceId || handledFocusId.current === focusInvoiceId) return;
+    handledFocusId.current = focusInvoiceId;
+    const target = invoices.find(invoice => invoice.id === focusInvoiceId);
+    if (target) setSelected(target);
+  }, [focusInvoiceId, invoices, loading]);
 
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -143,56 +164,77 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
         </div>
       )}
 
-      <section className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-950 shadow-sm sm:p-5">
-        <div className="flex items-start gap-3">
-          <FileCheck2 className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
-          <div>
-            <h2 className="font-semibold">Lokaler Eingang mit Prüfspur</h2>
-            <p className="mt-1 text-sm leading-6 text-blue-900">XRechnung- und CII-XML werden im eigenen SoloOffice-Workspace gespeichert, per SHA-256 identifizierbar archiviert und auf zentrale Pflichtfelder geprüft. Die Prüfung ersetzt keine KOSIT-/FeRD-Referenzvalidierung.</p>
-            <p className="mt-2 text-xs text-blue-800">Unterstützt: XML-Dateien bis 10 MB · externe XML-Entitäten werden abgewiesen · ein Löschen über die Oberfläche ist nicht vorgesehen</p>
-          </div>
-        </div>
-      </section>
-
-      <div className="grid grid-cols-3 gap-2 sm:gap-4">
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4"><p className="table-head text-gray-500">Eingegangen</p><p className="mt-1 text-xl font-semibold tabular-nums text-gray-900 sm:text-2xl">{invoices.length}</p></div>
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4"><p className="table-head text-gray-500">Geprüft</p><p className="mt-1 text-xl font-semibold tabular-nums text-emerald-700 sm:text-2xl">{validatedCount}</p></div>
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4"><p className="table-head text-gray-500"><span className="sm:hidden">Kunde verknüpft</span><span className="hidden sm:inline">Mit Kunde verknüpft</span></p><p className="mt-1 text-xl font-semibold tabular-nums text-blue-700 sm:text-2xl">{linkedCount}</p></div>
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4"><p className="table-head leading-4 text-gray-500">Eingegangen</p><p className="mt-1 text-xl font-semibold tabular-nums text-gray-900 sm:text-2xl">{invoices.length}</p></div>
+        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4"><p className="table-head leading-4 text-gray-500">Geprüft</p><p className="mt-1 text-xl font-semibold tabular-nums text-emerald-700 sm:text-2xl">{validatedCount}</p></div>
+        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4"><p className="table-head leading-4 text-gray-500"><span className="sm:hidden">Zugeordnet</span><span className="hidden sm:inline">Kunde zugeordnet</span></p><p className="mt-1 text-xl font-semibold tabular-nums text-blue-700 sm:text-2xl">{linkedCount}</p></div>
       </div>
 
       {/* Eingebettet umschließt die Tab-Fläche der Belegseite den Bereich bereits. */}
       <section className={embedded ? '' : 'rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5'}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-lg font-semibold text-gray-900">Eingegangene E-Rechnungen</h2><p className="mt-1 text-sm text-gray-500">Die Quelldatei bleibt zusammen mit Hash und Prüfstatus erhalten.</p></div>
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900">Eingegangene E-Rechnungen</h2>
+            <p className="mt-1 text-sm text-gray-500">XRechnung und CII werden mit Hash archiviert und auf Pflichtfelder geprüft.</p>
+          </div>
+          <p className="flex items-center gap-1.5 text-xs text-gray-500" title="Die Prüfung ersetzt keine KOSIT-/FeRD-Referenzvalidierung. Externe XML-Entitäten werden abgewiesen, ein Löschen ist nicht vorgesehen."><FileCheck2 className="h-3.5 w-3.5 shrink-0" />XML bis 10 MB · keine KOSIT-Referenzprüfung</p>
         </div>
 
         {loading ? <TableSkeleton rows={5} columns={5} label="Eingänge werden geladen …" className="mt-5 overflow-hidden rounded-xl border border-gray-200" /> : invoices.length === 0 ? (
           <div className="mt-5 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState variant="receipts" title="Noch keine E-Rechnung eingegangen" description="Wählen Sie eine XRechnung- oder CII-XML-Datei aus." action={{ label: 'XML übernehmen', onClick: openUpload, disabled: uploading }} /></div>
         ) : filteredInvoices.length === 0 ? (
-          <div className="mt-5 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState compact variant="metric" title="Keine passenden E-Rechnungen gefunden." description="Passen Sie den Suchbegriff oder Filter an." /></div>
+          <div className="mt-5 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState compact variant="metric" title="Keine passenden E-Rechnungen gefunden." description="Passen Sie den Suchbegriff an." /></div>
         ) : (
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {filteredInvoices.map(invoice => (
-              <article key={invoice.id} className="document-card flex h-full min-w-0 flex-col rounded-xl border border-gray-200 p-4 transition hover:border-gray-300 hover:shadow-sm">
-                <div className="flex min-w-0 items-start justify-between gap-3">
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><FileCheck2 className="h-5 w-5" /></span>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="truncate font-medium leading-5 text-gray-900" title={invoice.filename}>{invoice.filename}</h3>
-                      <p className="mt-1 truncate text-xs leading-4 text-gray-500" title={`${invoice.format} · ${formatSizeDe(invoice.size)}`}>{invoice.format} · {formatSizeDe(invoice.size)}</p>
-                    </div>
-                  </div>
-                  <span className={`document-card-status inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-xs font-medium ${invoice.validationStatus === 'validated' ? 'border-emerald-100 bg-emerald-50 text-emerald-700' : 'border-rose-100 bg-rose-50 text-rose-700'}`} title={statusLabel(invoice)} aria-label={`Status: ${statusLabel(invoice)}`}>
-                    <span className={`document-card-status-dot h-2 w-2 shrink-0 rounded-full ${invoice.validationStatus === 'validated' ? 'bg-emerald-500' : 'bg-rose-500'}`} aria-hidden="true" />
-                    <span className="document-card-status-label whitespace-nowrap">{statusLabel(invoice)}</span>
-                  </span>
-                </div>
-                <dl className="mt-4 space-y-2 text-sm"><div className="flex justify-between gap-3"><dt className="text-gray-500">Nummer</dt><dd className="truncate font-medium text-gray-800">{invoice.invoiceNumber || 'Nicht erkannt'}</dd></div><div className="flex justify-between gap-3"><dt className="text-gray-500">Aussteller</dt><dd className="truncate text-gray-800">{invoice.supplierName || 'Nicht erkannt'}</dd></div><div className="flex justify-between gap-3"><dt className="text-gray-500">Betrag</dt><dd className="font-medium text-gray-800">{invoice.grossAmount === undefined ? 'Nicht erkannt' : formatCurrency(invoice.grossAmount, 'de-DE', 'european', invoice.currency || 'EUR')}</dd></div></dl>
-                <p className="mt-3 flex min-w-0 items-center gap-1.5 text-xs text-gray-500"><Link2 className={`h-3.5 w-3.5 shrink-0 ${invoice.linkedCustomerId ? 'text-blue-700' : 'text-gray-400'}`} aria-hidden="true" /><span className="truncate">{invoice.linkedCustomerId ? (customerNames.get(invoice.linkedCustomerId) || 'Mit Kunde verknüpft') : 'Noch keinem Kunden zugeordnet'}</span></p>
-                <button type="button" onClick={() => { setSelected(invoice); setError(''); }} className="action-button mt-auto flex min-h-10 w-full items-center justify-center gap-2"><FileCheck2 className="h-4 w-4" />Eingang prüfen</button>
-              </article>
-            ))}
-          </div>
+          <>
+            <div className="mt-5 hidden overflow-x-auto rounded-xl border border-gray-200 tablet:block">
+              <table className="w-full min-w-[560px] table-fixed text-sm">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <SortableTableHeader label="Aussteller" sortKey="supplier" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="px-3 py-3" />
+                    <SortableTableHeader label="Datum" sortKey="date" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-24 px-3 py-3" />
+                    <SortableTableHeader label="Nummer" sortKey="number" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="hidden w-32 px-3 py-3 xl:table-cell" />
+                    <SortableTableHeader label="Brutto" sortKey="gross" align="right" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-28 px-3 py-3" />
+                    <SortableTableHeader label="Kunde" sortKey="customer" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="hidden w-40 px-3 py-3 xl:table-cell" />
+                    <SortableTableHeader label="Status" sortKey="status" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-40 px-3 py-3" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200 bg-white">
+                  {filteredInvoices.map(invoice => {
+                    const supplier = invoice.supplierName || 'Aussteller fehlt';
+                    return (
+                      <tr key={invoice.id} onClick={event => { if (!(event.target as HTMLElement).closest('button, a')) { setSelected(invoice); setError(''); } }} className={`cursor-pointer hover:bg-gray-50 ${selected?.id === invoice.id ? 'bg-primary-light-custom' : ''}`}>
+                        <td className="px-3 py-3">
+                          <button type="button" onClick={() => { setSelected(invoice); setError(''); }} className={`block max-w-full truncate rounded text-left font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom ${invoice.supplierName ? 'text-gray-900' : 'text-gray-400'}`} title={`${supplier} prüfen`}>{supplier}</button>
+                          <p className="truncate text-xs text-gray-500" title={invoice.filename}>{invoice.invoiceNumber ? <span className="xl:hidden">Nr. {invoice.invoiceNumber} · </span> : null}{invoice.format} · {invoice.filename}</p>
+                        </td>
+                        <td className="px-3 py-3 tabular-nums text-gray-700">{invoice.issueDate ? formatDate(invoice.issueDate, 'de-DE', 'DD.MM.YYYY') : '—'}</td>
+                        <td className="hidden truncate px-3 py-3 text-gray-700 xl:table-cell" title={invoice.invoiceNumber}>{invoice.invoiceNumber || '—'}</td>
+                        <td className="px-3 py-3 text-right font-medium tabular-nums text-gray-900">{invoice.grossAmount === undefined ? '—' : formatCurrency(invoice.grossAmount, 'de-DE', 'european', invoice.currency || 'EUR')}</td>
+                        <td className="hidden truncate px-3 py-3 text-gray-700 xl:table-cell">{invoice.linkedCustomerId ? (customerNames.get(invoice.linkedCustomerId) || 'Zugeordnet') : <span className="text-gray-400">—</span>}</td>
+                        <td className="px-3 py-3"><StatusBadge label={statusLabel(invoice)} tone={invoice.validationStatus === 'validated' ? 'emerald' : 'rose'} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <ul className="mt-4 divide-y divide-gray-200 overflow-hidden rounded-xl border border-gray-200 bg-white tablet:hidden">
+              {filteredInvoices.map(invoice => (
+                <li key={invoice.id}>
+                  <button type="button" onClick={() => { setSelected(invoice); setError(''); }} className="block w-full px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-custom">
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="truncate font-medium text-gray-900">{invoice.supplierName || invoice.filename}</span>
+                      <span className="shrink-0 font-medium tabular-nums text-gray-900">{invoice.grossAmount === undefined ? '—' : formatCurrency(invoice.grossAmount, 'de-DE', 'european', invoice.currency || 'EUR')}</span>
+                    </span>
+                    <span className="mt-1 flex items-center justify-between gap-3 text-xs text-gray-500">
+                      <span className="truncate">{[invoice.issueDate ? formatDate(invoice.issueDate, 'de-DE', 'DD.MM.YYYY') : '', invoice.invoiceNumber || ''].filter(Boolean).join(' · ') || invoice.format}</span>
+                      <StatusBadge label={statusLabel(invoice)} tone={invoice.validationStatus === 'validated' ? 'emerald' : 'rose'} />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
 

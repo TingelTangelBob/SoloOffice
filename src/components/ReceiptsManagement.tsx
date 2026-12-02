@@ -1,11 +1,11 @@
 import { type ForwardedRef, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, CheckCircle2, FilePlus2, FileScan, FileUp, Link2, Loader2, Pencil, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowRight, Calculator, CheckCircle2, FilePlus2, FileScan, FileUp, Link2, Loader2, Pencil, RefreshCw, Repeat, Trash2, Upload, X } from 'lucide-react';
 import { useCompany } from '../context/CompanyContext';
 import { useAuth } from '../context/AuthContext';
 import { useCustomers } from '../context/CustomerContext';
 import { useInvoices } from '../context/InvoiceContext';
 import { apiService } from '../services/api';
-import type { EuerEntryPayload, EuerVatFields, Receipt, ReceiptExtractedData, ReceiptOcrStatus } from '../types';
+import type { EuerEntryPayload, EuerVatFields, Receipt, ReceiptExtractedData } from '../types';
 import { formatFileSize } from '../utils/fileUtils';
 import { formatCurrency, formatDate, getNumberLocale, parseLocalizedNumber } from '../utils/formatters';
 import { RECEIPT_UPLOAD_ACCEPT, uploadReceiptFiles } from '../utils/receiptUpload';
@@ -25,6 +25,18 @@ import { RecurringExpenseDialog } from './RecurringExpenseDialog';
 import { financeApi } from '../services/financeApi';
 import { EmptyState } from './EmptyState';
 import type { RecurringExpense, RecurringExpensePayload } from '../types/finance';
+import { SortableTableHeader } from './SortableTableHeader';
+import { sortByTableState, type SortState } from '../utils/tableSort';
+import {
+  checkReceiptData,
+  issueSeverityByField,
+  receiptReviewState,
+  receiptReviewStateLabels,
+  type ReceiptCheckField,
+  receiptReviewStateTones,
+  type ReceiptReviewState,
+} from '../utils/receiptPlausibility';
+import { StatusBadge } from './StatusBadge';
 
 // Auf den Belegseiten werden ausschließlich Ausgaben importiert.
 const EXPENSE_IMPORT_CONSTANTS = { entryType: 'expense' };
@@ -33,6 +45,8 @@ interface ReceiptsManagementProps {
   onNavigate?: (page: string, filter?: string, searchTerm?: string, invoiceId?: string) => void;
   searchQuery?: string;
   embedded?: boolean;
+  /** Beleg, der nach dem Laden direkt zur Prüfung geöffnet wird (aus der Übersicht „Alle“). */
+  focusReceiptId?: string | null;
 }
 
 export interface ReceiptsManagementHandle {
@@ -45,12 +59,24 @@ type EditableReceiptField = 'vendorName' | 'documentDate' | 'documentNumber' | '
 const formatSizeDe = (bytes: number) => formatFileSize(bytes).replace('.', ',');
 const reviewCurrencyOptions = ['EUR', 'USD', 'CHF', 'GBP', 'CAD', 'JPY', 'PLN', 'DKK', 'NOK', 'SEK', 'CZK'];
 
-const statusLabels: Record<ReceiptOcrStatus, string> = {
-  pending: 'Wartet auf Erkennung',
-  processing: 'Erkennung läuft',
-  completed: 'Beleg erkannt',
-  failed: 'Erkennung fehlgeschlagen',
-};
+type ReceiptStatusFilter = 'all' | 'check' | 'ready' | 'linked';
+
+const reviewStateOrder: Record<ReceiptReviewState, number> = { failed: 0, check: 1, processing: 2, ready: 3, linked: 4 };
+
+function matchesStatusFilter(state: ReceiptReviewState, filter: ReceiptStatusFilter) {
+  if (filter === 'all') return true;
+  if (filter === 'check') return state === 'check' || state === 'failed';
+  return state === filter;
+}
+
+function localToday() {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
+function ReviewStateBadge({ state }: { state: ReceiptReviewState }) {
+  return <StatusBadge label={receiptReviewStateLabels[state]} tone={receiptReviewStateTones[state]} />;
+}
 
 function inputValue(value: string | number | undefined) {
   return value === undefined ? '' : String(value);
@@ -85,7 +111,7 @@ function amountInputValue(value: string | number | undefined, locale: string, nu
 }
 
 export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
-  { onNavigate, searchQuery = '', embedded = false }: ReceiptsManagementProps,
+  { onNavigate, searchQuery = '', embedded = false, focusReceiptId = null }: ReceiptsManagementProps,
   ref: ForwardedRef<ReceiptsManagementHandle>,
 ) {
   const { confirm } = useFeedback();
@@ -112,6 +138,9 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
   const [billingReceipt, setBillingReceipt] = useState<Receipt | null>(null);
   const [euerDraft, setEuerDraft] = useState<{ receipt: Receipt; entryDate: string; amount: string; taxRate: string; vatFields: EuerVatFields } | null>(null);
   const [recurringReceipt, setRecurringReceipt] = useState<Receipt | null>(null);
+  const [statusFilter, setStatusFilter] = useState<ReceiptStatusFilter>('all');
+  const [sortState, setSortState] = useState<SortState>({ key: 'date', direction: 'desc' });
+  const today = useMemo(localToday, []);
   const activeWorkspace = useRef(workspaceId);
   const receiptRequestVersion = useRef(0);
   activeWorkspace.current = workspaceId;
@@ -142,9 +171,15 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
     return () => { receiptRequestVersion.current += 1; };
   }, [workspaceId, loadReceipts]);
 
+  const reviewStates = useMemo(
+    () => new Map(receipts.map(receipt => [receipt.id, receiptReviewState(receipt, today)])),
+    [receipts, today],
+  );
+  const stateOf = useCallback((receipt: Receipt) => reviewStates.get(receipt.id) ?? receiptReviewState(receipt, today), [reviewStates, today]);
+
   const filteredReceipts = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase(locale);
-    const filtered = !query ? receipts : receipts.filter(receipt => {
+    const searched = !query ? receipts : receipts.filter(receipt => {
       const data = receipt.extractedData || {};
       return [
         receipt.name,
@@ -152,15 +187,29 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
         data.documentNumber,
         data.documentDate,
         data.suggestedCategory,
-        receipt.ocrStatus,
+        receiptReviewStateLabels[stateOf(receipt)],
       ].some(value => value?.toLocaleLowerCase(locale).includes(query));
     });
-    return filtered.slice().sort((left, right) => (
-      String(right.extractedData?.documentDate || right.createdAt || '').localeCompare(String(left.extractedData?.documentDate || left.createdAt || ''))
-      || String(right.createdAt || '').localeCompare(String(left.createdAt || ''))
-      || left.name.localeCompare(right.name, locale, { numeric: true, sensitivity: 'base' })
-    ));
-  }, [locale, receipts, searchQuery]);
+    const filtered = searched.filter(receipt => matchesStatusFilter(stateOf(receipt), statusFilter));
+    return sortByTableState(filtered, sortState, (receipt, key) => {
+      const data = receipt.extractedData || {};
+      switch (key) {
+        case 'vendor': return data.vendorName || receipt.name;
+        case 'number': return data.documentNumber;
+        case 'net': return data.netAmount;
+        case 'tax': return data.taxAmount;
+        case 'gross': return data.grossAmount;
+        case 'rate': return data.taxRate;
+        case 'status': return reviewStateOrder[stateOf(receipt)];
+        default: return data.documentDate || receipt.createdAt;
+      }
+    }, locale, (left, right) => String(right.createdAt || '').localeCompare(String(left.createdAt || '')));
+  }, [locale, receipts, searchQuery, sortState, stateOf, statusFilter]);
+
+  const handleSort = (key: string) => setSortState(current => ({
+    key,
+    direction: current.key === key ? (current.direction === 'asc' ? 'desc' : 'asc') : (['vendor', 'number'].includes(key) ? 'asc' : 'desc'),
+  }));
 
   const updateReceiptInState = (updated: Receipt) => {
     setReceipts(current => current.map(receipt => receipt.id === updated.id ? updated : receipt));
@@ -211,7 +260,37 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
     const normalizedOcrReviewData = normalizeReviewData(ocrReviewData);
     return comparableValue(normalizedReviewData[field]) !== comparableValue(normalizedOcrReviewData[field]);
   };
-  const fieldClassName = (field: EditableReceiptField) => `mt-1.5 min-h-11 w-full rounded-lg border bg-white px-3 py-2.5 text-sm font-normal text-gray-900 shadow-sm outline-none transition placeholder:text-gray-400 focus:border-primary-custom focus:ring-2 focus:ring-primary-custom/20 ${isReviewFieldChanged(field) ? 'border-amber-300 bg-amber-50/30' : 'border-gray-300'}`;
+  const normalizedReview = selectedReceipt ? normalizeReviewData(reviewData) : {};
+  const reviewIssues = selectedReceipt ? checkReceiptData(normalizedReview, today) : [];
+  const reviewFieldSeverity = issueSeverityByField(reviewIssues);
+  const severityOf = (field: EditableReceiptField) => reviewFieldSeverity[field as ReceiptCheckField];
+  const fieldClassName = (field: EditableReceiptField) => {
+    const severity = severityOf(field);
+    // Farben für Fehler/Warnung kommen über `data-check` aus index.css (themefest).
+    const tone = severity
+      ? (severity === 'error' ? 'focus:ring-rose-300/40' : 'focus:ring-amber-300/40')
+      : 'border-gray-300 bg-white focus:border-primary-custom focus:ring-primary-custom/20';
+    return `mt-1.5 min-h-11 w-full rounded-lg border px-3 py-2.5 text-sm font-normal text-gray-900 shadow-sm outline-none transition placeholder:text-gray-400 focus:ring-2 ${tone}`;
+  };
+  const fieldAria = (field: EditableReceiptField) => (severityOf(field) === 'error'
+    ? { 'aria-invalid': true as const, 'aria-describedby': 'receipt-check-summary', 'data-check': 'error' }
+    : severityOf(field) ? { 'aria-describedby': 'receipt-check-summary', 'data-check': 'warning' } : {});
+  const changedTag = (field: EditableReceiptField) => (isReviewFieldChanged(field)
+    ? <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700">geändert</span>
+    : null);
+  // Netto und Steuer aus Brutto und Satz rechnen, wenn sie fehlen oder nicht stimmen.
+  const canCalculateSplit = normalizedReview.grossAmount !== undefined
+    && normalizedReview.taxRate !== undefined && normalizedReview.taxRate >= 0
+    && (normalizedReview.netAmount === undefined || normalizedReview.taxAmount === undefined
+      || reviewFieldSeverity.netAmount === 'error' || reviewFieldSeverity.taxAmount === 'error'
+      || reviewFieldSeverity.taxRate !== undefined);
+  const calculateSplit = () => {
+    if (normalizedReview.grossAmount === undefined || normalizedReview.taxRate === undefined) return;
+    const split = splitGrossAmount(normalizedReview.grossAmount, normalizedReview.taxRate);
+    if (split) setReviewData(current => ({ ...current, netAmount: split.netAmount, taxAmount: split.vatAmount }));
+  };
+  const ocrAmountsUnchanged = (['netAmount', 'taxAmount', 'grossAmount', 'taxRate'] as const).every(field => !isReviewFieldChanged(field));
+  const ocrWarnings = ocrAmountsUnchanged ? (ocrReviewData.warnings || []) : [];
 
   const isReviewDirty = Boolean(selectedReceipt)
     && JSON.stringify(normalizeReviewData(reviewData)) !== JSON.stringify(normalizeReviewData(originalReviewData));
@@ -262,6 +341,16 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
       setError(loadError instanceof Error ? loadError.message : 'Der Beleg konnte nicht geöffnet werden.');
     }
   };
+
+  const handledFocusId = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading || !focusReceiptId || handledFocusId.current === focusReceiptId) return;
+    handledFocusId.current = focusReceiptId;
+    const target = receipts.find(receipt => receipt.id === focusReceiptId);
+    if (target) void openReview(target);
+    // openReview ist bewusst nicht Abhängigkeit: Der Beleg wird je Fokus-ID nur einmal geöffnet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusReceiptId, loading, receipts]);
 
   const persistReview = async () => {
     if (!selectedReceipt) return null;
@@ -388,7 +477,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
     }
   };
 
-  const openBillingDialog = async () => {
+  const persistAndContinue = async (next: (updated: Receipt) => void) => {
     if (!selectedReceipt) return;
     setSavingReview(true);
     setError('');
@@ -396,7 +485,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
       const updated = await persistReview();
       if (updated) {
         setSelectedReceipt(null);
-        setBillingReceipt(updated);
+        next(updated);
       }
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Die Belegprüfung konnte nicht gespeichert werden.');
@@ -427,18 +516,38 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
     }
   };
 
-  const statistics = useMemo(() => ({
-    total: receipts.length,
-    completed: receipts.filter(receipt => receipt.ocrStatus === 'completed').length,
-    linked: receipts.filter(receipt => receipt.linkedEuerEntryId).length,
-  }), [receipts]);
+  const statistics = useMemo(() => {
+    const states = receipts.map(receipt => stateOf(receipt));
+    return {
+      all: receipts.length,
+      check: states.filter(state => matchesStatusFilter(state, 'check')).length,
+      ready: states.filter(state => state === 'ready').length,
+      linked: states.filter(state => state === 'linked').length,
+    };
+  }, [receipts, stateOf]);
+  const filterTiles: Array<{ key: ReceiptStatusFilter; label: string; tone: string }> = [
+    { key: 'all', label: 'Alle', tone: 'text-gray-900' },
+    { key: 'check', label: 'Zu prüfen', tone: 'text-amber-700' },
+    { key: 'ready', label: 'Plausibel', tone: 'text-emerald-700' },
+    { key: 'linked', label: 'In EÜR', tone: 'text-blue-700' },
+  ];
 
-  const formatAmount = (amount: number | undefined) => amount === undefined
+  const formatReceiptAmount = (amount: number | undefined, currency?: string) => amount === undefined
     ? '—'
-    : formatCurrency(amount, locale, company.numberFormat, company.currency);
+    : formatCurrency(amount, locale, company.numberFormat, normalizeReceiptCurrency(currency));
+  const formatRate = (rate: number | undefined) => rate === undefined
+    ? '—'
+    : `${rate.toLocaleString(getNumberLocale(locale, company.numberFormat), { maximumFractionDigits: 2 })} %`;
+  const amountCellClass = (severity: 'error' | 'warning' | undefined) => (severity === 'error'
+    ? 'text-rose-700 font-medium'
+    : severity === 'warning' ? 'text-amber-700' : 'text-gray-700');
+  const canSaveAsRecurring = (receipt: Receipt) => canWrite && receipt.ocrStatus === 'completed'
+    && Number(receipt.extractedData?.grossAmount) > 0 && !receipt.linkedEuerEntryId;
   const selectedContentUrl = selectedReceipt?.content
     ? `data:${selectedReceipt.contentType};base64,${selectedReceipt.content}`
     : undefined;
+  const reviewErrors = reviewIssues.filter(issue => issue.severity === 'error');
+  const reviewCurrency = normalizeReceiptCurrency(reviewData.currency);
 
   return (
     <>
@@ -481,77 +590,133 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
         </div>
       )}
 
-      <section className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-950 shadow-sm sm:p-5">
-        <div className="flex items-start gap-3">
-          <FileScan className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
-          <div>
-            <h2 className="font-semibold">Lokale Belegerkennung mit Bestätigung</h2>
-            <p className="mt-1 text-sm leading-5 text-blue-900 sm:leading-6">
-              Aussteller, Datum und Beträge sind Vorschläge und werden erst nach Ihrer Prüfung in die EÜR übernommen.
-            </p>
-            <p className="mt-2 text-xs text-blue-800">Unterstützt: PDF, JPG, PNG und WEBP · maximal 25 MB · keine externe Schnittstelle</p>
-          </div>
-        </div>
-      </section>
-
-      <div className="grid grid-cols-3 gap-2 sm:gap-4">
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4"><p className="table-head leading-4 text-gray-500">Gesamt</p><p className="mt-1 text-xl font-semibold tabular-nums text-gray-900 sm:text-2xl">{statistics.total}</p></div>
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4"><p className="table-head leading-4 text-gray-500"><span className="sm:hidden">Erkannt</span><span className="hidden sm:inline">Erkennung fertig</span></p><p className="mt-1 text-xl font-semibold tabular-nums text-emerald-700 sm:text-2xl">{statistics.completed}</p></div>
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4"><p className="table-head leading-4 text-gray-500"><span className="sm:hidden">EÜR verknüpft</span><span className="hidden sm:inline">Mit EÜR verknüpft</span></p><p className="mt-1 text-xl font-semibold tabular-nums text-blue-700 sm:text-2xl">{statistics.linked}</p></div>
+      {/* Statuskacheln sind zugleich Filter der Tabelle. */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3" role="group" aria-label={`${receiptLabel} nach Status filtern`}>
+        {filterTiles.map(tile => {
+          const active = statusFilter === tile.key;
+          return (
+            <button
+              key={tile.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setStatusFilter(current => (current === tile.key && tile.key !== 'all' ? 'all' : tile.key))}
+              className={`rounded-xl border bg-white p-3 text-left shadow-sm transition hover:border-gray-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom sm:p-4 ${active ? 'border-primary-custom ring-1 ring-primary-custom' : 'border-gray-200'}`}
+            >
+              <span className="table-head block leading-4 text-gray-500">{tile.label}</span>
+              <span className={`mt-1 block text-xl font-semibold tabular-nums sm:text-2xl ${tile.tone}`}>{statistics[tile.key]}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Eingebettet umschließt die Tab-Fläche der Belegseite den Bereich bereits. */}
       <section className={embedded ? '' : 'rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5'}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-lg font-semibold text-gray-900">Meine {receiptLabel}</h2><p className="mt-1 text-sm text-gray-500">Öffnen Sie einen Beleg, prüfen Sie die erkannten Felder und übernehmen Sie ihn optional als EÜR-Ausgabe.</p></div>
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900">Meine {receiptLabel}</h2>
+            <p className="mt-1 text-sm text-gray-500">Beleg anklicken, erkannte Werte prüfen und als EÜR-Ausgabe übernehmen.</p>
+          </div>
+          <p className="flex items-center gap-1.5 text-xs text-gray-500"><FileScan className="h-3.5 w-3.5 shrink-0" />Lokale Erkennung · PDF, JPG, PNG, WEBP bis 25 MB · ohne externe Schnittstelle</p>
         </div>
 
-        {loading ? <TableSkeleton rows={5} columns={5} label={`${receiptLabel} werden geladen …`} className="mt-5 overflow-hidden rounded-xl border border-gray-200" /> : receipts.length === 0 ? (
+        {loading ? <TableSkeleton rows={5} columns={7} label={`${receiptLabel} werden geladen …`} className="mt-5 overflow-hidden rounded-xl border border-gray-200" /> : receipts.length === 0 ? (
           <div className="mt-5 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState variant="receipts" title={`Noch keine ${receiptLabel}`} description="Laden Sie eine Datei hoch oder nehmen Sie sie direkt mit der Kamera auf." action={{ label: 'Beleg hochladen', onClick: openUpload, disabled: uploading }} /></div>
         ) : filteredReceipts.length === 0 ? (
-          <div className="mt-5 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState compact variant="metric" title={`Keine passenden ${receiptLabel} gefunden.`} description="Passen Sie den Suchbegriff oder Filter an." /></div>
-        ) : (
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {filteredReceipts.map(receipt => {
-              const data = receipt.extractedData || {};
-              const busy = busyId === receipt.id;
-              const displayName = receipt.name || data.documentNumber || 'Beleg';
-              const fileMeta = [
-                receipt.size > 0 ? formatSizeDe(receipt.size) : '',
-                receipt.createdAt ? formatDate(receipt.createdAt, locale, company.dateFormat) : '',
-              ].filter(Boolean).join(' · ') || 'Datei';
-              const statusClassName = receipt.ocrStatus === 'completed'
-                ? 'border-emerald-100 bg-emerald-50 text-emerald-700'
-                : receipt.ocrStatus === 'failed'
-                  ? 'border-rose-100 bg-rose-50 text-rose-700'
-                  : 'border-amber-100 bg-amber-50 text-amber-700';
-              const statusDotClassName = receipt.ocrStatus === 'completed'
-                ? 'bg-emerald-500'
-                : receipt.ocrStatus === 'failed'
-                  ? 'bg-rose-500'
-                  : 'bg-amber-500';
-              return (
-                <article key={receipt.id} className={`document-card flex h-full min-w-0 flex-col rounded-xl border p-4 transition ${selectedReceipt?.id === receipt.id ? 'border-primary-custom shadow-md' : 'border-gray-200 hover:border-gray-300'}`}>
-                  <div className="flex min-w-0 items-start justify-between gap-3">
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><FileScan className="h-5 w-5" /></span>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="truncate font-medium leading-5 text-gray-900" title={displayName}>{displayName}</h3>
-                        <p className="mt-1 truncate text-xs leading-4 text-gray-500" title={fileMeta}>{fileMeta}</p>
-                      </div>
-                    </div>
-                    <span className={`document-card-status inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs font-medium ${statusClassName}`} title={statusLabels[receipt.ocrStatus]} aria-label={`Status: ${statusLabels[receipt.ocrStatus]}`}>
-                      <span className={`document-card-status-dot h-2 w-2 shrink-0 rounded-full ${statusDotClassName}`} aria-hidden="true" />
-                      <span className="document-card-status-label whitespace-nowrap">{statusLabels[receipt.ocrStatus]}</span>
-                    </span>
-                  </div>
-                  <dl className="mt-4 space-y-2 text-sm"><div className="flex justify-between gap-3"><dt className="text-gray-500">Aussteller</dt><dd className="truncate font-medium text-gray-800">{data.vendorName || 'Nicht erkannt'}</dd></div><div className="flex justify-between gap-3"><dt className="text-gray-500">Datum</dt><dd className="text-gray-800">{data.documentDate ? formatDate(data.documentDate, locale, company.dateFormat) : 'Nicht erkannt'}</dd></div><div className="flex justify-between gap-3"><dt className="text-gray-500">Brutto</dt><dd className="font-medium text-gray-800">{formatAmount(data.grossAmount)}</dd></div></dl>
-                  <div className="mt-3 space-y-1.5">{receipt.linkedEuerEntryId && <p className="flex items-center gap-1.5 text-xs font-medium text-blue-700"><Link2 className="h-3.5 w-3.5" />Mit EÜR verknüpft</p>}{receipt.billedInvoiceId && <button type="button" onClick={() => onNavigate?.('invoices', 'all', undefined, receipt.billedInvoiceId || undefined)} className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:underline"><FilePlus2 className="h-3.5 w-3.5" />Weiterberechnete Rechnung öffnen</button>}</div>
-                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-4"><button type="button" onClick={() => void openReview(receipt)} className="btn-primary inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-white"><Pencil className="h-4 w-4" />Prüfen</button>{canWrite && receipt.ocrStatus === 'completed' && Number(data.grossAmount) > 0 && !receipt.linkedEuerEntryId && <button type="button" onClick={() => setRecurringReceipt(receipt)} className="action-button min-h-10 min-w-0 flex-1 justify-center px-3 text-sm">Als Fixkosten speichern</button>}<button type="button" onClick={() => void deleteReceipt(receipt)} className="action-button min-w-10 shrink-0 justify-center border-rose-200 px-3 text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || Boolean(receipt.billedInvoiceId)} aria-label={`${displayName} löschen`} title={receipt.billedInvoiceId ? 'Weiterberechnete Belege bleiben als Nachweis erhalten' : 'Löschen'}><Trash2 className="h-4 w-4" /></button>{receipt.ocrStatus === 'failed' && <button type="button" onClick={() => void retryOcr(receipt)} className="action-button min-w-10 shrink-0 justify-center px-3" disabled={busy} aria-label="Erkennung erneut ausführen" title="Erkennung erneut ausführen">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</button>}</div>
-                </article>
-              );
-            })}
+          <div className="mt-5 rounded-xl border border-dashed border-gray-300 bg-gray-50">
+            <EmptyState
+              compact
+              variant="metric"
+              title={statusFilter === 'all' ? `Keine passenden ${receiptLabel} gefunden.` : `Keine ${receiptLabel} mit diesem Status.`}
+              description={statusFilter === 'all' ? 'Passen Sie den Suchbegriff an.' : 'Wählen Sie einen anderen Status oder zeigen Sie alle an.'}
+              action={statusFilter === 'all' ? undefined : { label: 'Alle anzeigen', onClick: () => setStatusFilter('all') }}
+            />
           </div>
+        ) : (
+          <>
+            {/* Tablet und Desktop: Tabelle */}
+            <div className="mt-5 hidden overflow-x-auto rounded-xl border border-gray-200 tablet:block">
+              <table className="w-full min-w-[560px] table-fixed text-sm">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <SortableTableHeader label="Aussteller" sortKey="vendor" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="px-3 py-3" />
+                    <SortableTableHeader label="Datum" sortKey="date" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-24 px-3 py-3" />
+                    <SortableTableHeader label="Nummer" sortKey="number" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="hidden w-28 px-3 py-3 2xl:table-cell" />
+                    <SortableTableHeader label="Netto" sortKey="net" align="right" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="hidden w-24 px-3 py-3 xl:table-cell" />
+                    <SortableTableHeader label="Steuer" sortKey="tax" align="right" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="hidden w-24 px-3 py-3 xl:table-cell" />
+                    <SortableTableHeader label="Brutto" sortKey="gross" align="right" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-28 px-3 py-3" />
+                    <SortableTableHeader label="Satz" sortKey="rate" align="right" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="hidden w-16 px-3 py-3 xl:table-cell" />
+                    <SortableTableHeader label="Status" sortKey="status" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-32 px-3 py-3" />
+                    <th scope="col" className="w-24 px-3 py-3"><span className="sr-only">Aktionen</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200 bg-white">
+                  {filteredReceipts.map(receipt => {
+                    const data = receipt.extractedData || {};
+                    const state = stateOf(receipt);
+                    const severity = issueSeverityByField(checkReceiptData(data, today));
+                    const busy = busyId === receipt.id;
+                    const vendor = data.vendorName || 'Aussteller fehlt';
+                    return (
+                      <tr
+                        key={receipt.id}
+                        onClick={event => {
+                          if ((event.target as HTMLElement).closest('button, a')) return;
+                          void openReview(receipt);
+                        }}
+                        className={`group cursor-pointer hover:bg-gray-50 ${selectedReceipt?.id === receipt.id ? 'bg-primary-light-custom' : ''}`}
+                      >
+                        <td className="px-3 py-3">
+                          <button type="button" onClick={() => void openReview(receipt)} className={`block max-w-full truncate rounded text-left font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom ${data.vendorName ? 'text-gray-900' : 'text-gray-400'}`} title={`${vendor} prüfen`}>{vendor}</button>
+                          <p className="truncate text-xs text-gray-500" title={receipt.name}>{data.documentNumber ? <span className="2xl:hidden">Nr. {data.documentNumber} · </span> : null}{receipt.name}{receipt.size > 0 ? ` · ${formatSizeDe(receipt.size)}` : ''}</p>
+                        </td>
+                        <td className={`px-3 py-3 tabular-nums ${severity.documentDate ? 'text-amber-700' : 'text-gray-700'}`}>{data.documentDate ? formatDate(data.documentDate, locale, company.dateFormat) : '—'}</td>
+                        <td className="hidden truncate px-3 py-3 text-gray-700 2xl:table-cell" title={data.documentNumber}>{data.documentNumber || '—'}</td>
+                        <td className={`hidden px-3 py-3 text-right tabular-nums xl:table-cell ${amountCellClass(severity.netAmount)}`}>{formatReceiptAmount(data.netAmount, data.currency)}</td>
+                        <td className={`hidden px-3 py-3 text-right tabular-nums xl:table-cell ${amountCellClass(severity.taxAmount)}`}>{formatReceiptAmount(data.taxAmount, data.currency)}</td>
+                        <td className={`px-3 py-3 text-right font-medium tabular-nums ${severity.grossAmount === 'error' ? 'text-rose-700' : 'text-gray-900'}`}>{formatReceiptAmount(data.grossAmount, data.currency)}</td>
+                        <td className={`hidden px-3 py-3 text-right tabular-nums xl:table-cell ${amountCellClass(severity.taxRate)}`}>{formatRate(data.taxRate)}</td>
+                        <td className="px-3 py-3"><ReviewStateBadge state={state} /></td>
+                        <td className="px-3 py-2">
+                          <div className="flex items-center justify-end gap-1">
+                            {receipt.ocrStatus === 'failed' && <button type="button" onClick={() => void retryOcr(receipt)} className="action-icon-button" disabled={busy} aria-label="Erkennung erneut ausführen" title="Erkennung erneut ausführen">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</button>}
+                            {canSaveAsRecurring(receipt) && <button type="button" onClick={() => setRecurringReceipt(receipt)} className="action-icon-button" aria-label="Als Fixkosten speichern" title="Als Fixkosten speichern"><Repeat className="h-4 w-4" /></button>}
+                            {receipt.billedInvoiceId && <button type="button" onClick={() => onNavigate?.('invoices', 'all', undefined, receipt.billedInvoiceId || undefined)} className="action-icon-button" aria-label="Weiterberechnete Rechnung öffnen" title="Weiterberechnete Rechnung öffnen"><FilePlus2 className="h-4 w-4" /></button>}
+                            <button type="button" onClick={() => void deleteReceipt(receipt)} className="action-icon-button text-rose-700 disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || Boolean(receipt.billedInvoiceId)} aria-label={`${receipt.name} löschen`} title={receipt.billedInvoiceId ? 'Weiterberechnete Belege bleiben als Nachweis erhalten' : 'Löschen'}><Trash2 className="h-4 w-4" /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Handy: kompakte Liste, Details im Prüfdialog */}
+            <ul className="mt-4 divide-y divide-gray-200 overflow-hidden rounded-xl border border-gray-200 bg-white tablet:hidden">
+              {filteredReceipts.map(receipt => {
+                const data = receipt.extractedData || {};
+                const state = stateOf(receipt);
+                const severity = issueSeverityByField(checkReceiptData(data, today));
+                const vendor = data.vendorName || receipt.name;
+                const meta = [data.documentDate ? formatDate(data.documentDate, locale, company.dateFormat) : '', data.documentNumber || ''].filter(Boolean).join(' · ') || 'Ohne Datum';
+                return (
+                  <li key={receipt.id} className="flex items-center gap-2 pr-2">
+                    <button type="button" onClick={() => void openReview(receipt)} className="min-w-0 flex-1 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-custom">
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="truncate font-medium text-gray-900">{vendor}</span>
+                        <span className={`shrink-0 font-medium tabular-nums ${severity.grossAmount === 'error' ? 'text-rose-700' : 'text-gray-900'}`}>{formatReceiptAmount(data.grossAmount, data.currency)}</span>
+                      </span>
+                      <span className="mt-1 flex items-center justify-between gap-3 text-xs text-gray-500">
+                        <span className="truncate">{meta}</span>
+                        <ReviewStateBadge state={state} />
+                      </span>
+                    </button>
+                    <button type="button" onClick={() => void deleteReceipt(receipt)} className="action-icon-button shrink-0 text-rose-700 disabled:cursor-not-allowed disabled:opacity-40" disabled={busyId === receipt.id || Boolean(receipt.billedInvoiceId)} aria-label={`${receipt.name} löschen`} title="Löschen"><Trash2 className="h-4 w-4" /></button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
       </section>
 
@@ -560,7 +725,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
           titleId="receipt-review-title"
           icon={Pencil}
           title="Beleg prüfen"
-          description="Erkannte Angaben prüfen und korrigieren."
+          description="Erkannte Angaben mit dem Original abgleichen und korrigieren."
           onClose={() => void requestReviewClose()}
           size="wide"
           zIndexClassName="z-[1100]"
@@ -586,7 +751,8 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
                 type="button"
                 onClick={() => void saveAndCreateEuerEntry()}
                 className="btn-primary inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={Boolean(selectedReceipt.linkedEuerEntryId) || savingReview || busyId === selectedReceipt.id}
+                disabled={Boolean(selectedReceipt.linkedEuerEntryId) || savingReview || busyId === selectedReceipt.id || reviewErrors.length > 0}
+                title={reviewErrors.length > 0 ? 'Bitte zuerst die rot markierten Werte korrigieren.' : undefined}
               >
                 <Link2 className="h-4 w-4" />
                 {selectedReceipt.linkedEuerEntryId ? 'Bereits in EÜR' : 'Als EÜR-Ausgabe vorbereiten'}
@@ -597,46 +763,87 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
           <div className="space-y-3 pb-2">
             {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
 
-            <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
-              <h3 className="text-xl font-semibold text-gray-900">Belegdaten</h3>
-              <p className="mt-1 text-base text-gray-500">Grunddaten des eingelesenen Belegs.</p>
-              <div className="mt-5 space-y-4">
+            {/* Ergebnis der Plausibilitätsprüfung */}
+            <div id="receipt-check-summary" role="status" className={`rounded-xl border p-4 text-sm ${reviewErrors.length ? 'border-rose-200 bg-rose-50 text-rose-900' : reviewIssues.length ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
+              {reviewIssues.length === 0 ? (
+                <p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 shrink-0" />Beträge sind stimmig: Netto + Steuer = Brutto, Steuersatz plausibel.</p>
+              ) : (
+                <>
+                  <p className="flex items-center gap-2 font-medium">
+                    {reviewErrors.length ? <AlertCircle className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}
+                    {reviewErrors.length ? 'Unplausible Werte – bitte mit dem Original abgleichen' : 'Bitte prüfen'}
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-6">
+                    {reviewIssues.map(issue => <li key={issue.message}>{issue.message}</li>)}
+                  </ul>
+                </>
+              )}
+              {ocrWarnings.length > 0 && (
+                <p className="mt-2 border-t border-current/10 pt-2 text-xs opacity-90">Hinweis der Erkennung: {ocrWarnings.join(' ')}</p>
+              )}
+            </div>
+
+            <section className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
+              <h3 className="text-base font-semibold text-gray-900">Belegdaten</h3>
+              <div className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
                 <label htmlFor="receipt-vendor" className="block text-sm font-medium text-gray-700">
-                  Aussteller
+                  Aussteller{changedTag('vendorName')}
                   <input id="receipt-vendor" value={inputValue(reviewData.vendorName)} onChange={event => updateReviewField('vendorName', event.target.value)} className={fieldClassName('vendorName')} />
                 </label>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label htmlFor="receipt-date" className="block text-sm font-medium text-gray-700">
-                    Belegdatum
-                    <input id="receipt-date" type="date" value={inputValue(reviewData.documentDate)} onChange={event => updateReviewField('documentDate', event.target.value)} className={fieldClassName('documentDate')} />
-                  </label>
-                  <label htmlFor="receipt-number" className="block text-sm font-medium text-gray-700">
-                    Belegnummer
-                    <input id="receipt-number" value={inputValue(reviewData.documentNumber)} onChange={event => updateReviewField('documentNumber', event.target.value)} className={fieldClassName('documentNumber')} />
-                  </label>
-                </div>
+                <label htmlFor="receipt-number" className="block text-sm font-medium text-gray-700">
+                  Belegnummer{changedTag('documentNumber')}
+                  <input id="receipt-number" value={inputValue(reviewData.documentNumber)} onChange={event => updateReviewField('documentNumber', event.target.value)} className={fieldClassName('documentNumber')} />
+                </label>
+                <label htmlFor="receipt-date" className="block text-sm font-medium text-gray-700">
+                  Belegdatum{changedTag('documentDate')}
+                  <input id="receipt-date" type="date" value={inputValue(reviewData.documentDate)} onChange={event => updateReviewField('documentDate', event.target.value)} className={fieldClassName('documentDate')} {...fieldAria('documentDate')} />
+                </label>
+                <label htmlFor="receipt-category" className="block text-sm font-medium text-gray-700">
+                  Kategorie{changedTag('suggestedCategory')}
+                  <select id="receipt-category" value={reviewData.suggestedCategory || 'other_expense'} onChange={event => updateReviewField('suggestedCategory', event.target.value)} className={fieldClassName('suggestedCategory')}>
+                    <option value="materials">Material und Waren</option>
+                    <option value="office">Bürobedarf</option>
+                    <option value="software">Software und Lizenzen</option>
+                    <option value="telecommunications">Telefon und Internet</option>
+                    <option value="travel">Reisekosten</option>
+                    <option value="vehicle">Fahrzeugkosten</option>
+                    <option value="marketing">Werbung und Marketing</option>
+                    <option value="professional_services">Fremdleistungen</option>
+                    <option value="insurance">Versicherungen</option>
+                    <option value="bank_fees">Bankgebühren</option>
+                    <option value="rent">Miete und Raumkosten</option>
+                    <option value="memberships">Kammern und Verbände</option>
+                    <option value="other_expense">Sonstige Betriebsausgaben</option>
+                  </select>
+                </label>
               </div>
             </section>
 
-            <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
-              <h3 className="text-xl font-semibold text-gray-900">Betrag</h3>
-              <p className="mt-1 text-base text-gray-500">Beträge werden für die weitere Verarbeitung übernommen.</p>
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <section className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-semibold text-gray-900">Beträge <span className="font-normal text-gray-500">({reviewCurrency})</span></h3>
+                {canCalculateSplit && (
+                  <button type="button" onClick={calculateSplit} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                    <Calculator className="h-3.5 w-3.5" />Netto und Steuer aus Brutto berechnen
+                  </button>
+                )}
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-5">
                 <label htmlFor="receipt-net" className="block text-sm font-medium text-gray-700">
-                  Netto ({normalizeReceiptCurrency(reviewData.currency)})
-                  <input id="receipt-net" inputMode="decimal" value={amountInputValue(reviewData.netAmount, locale, company.numberFormat)} onChange={event => updateReviewField('netAmount', event.target.value)} className={fieldClassName('netAmount')} />
+                  Netto{changedTag('netAmount')}
+                  <input id="receipt-net" inputMode="decimal" value={amountInputValue(reviewData.netAmount, locale, company.numberFormat)} onChange={event => updateReviewField('netAmount', event.target.value)} className={`${fieldClassName('netAmount')} text-right tabular-nums`} {...fieldAria('netAmount')} />
                 </label>
                 <label htmlFor="receipt-tax" className="block text-sm font-medium text-gray-700">
-                  MwSt. Betrag ({normalizeReceiptCurrency(reviewData.currency)})
-                  <input id="receipt-tax" inputMode="decimal" value={amountInputValue(reviewData.taxAmount, locale, company.numberFormat)} onChange={event => updateReviewField('taxAmount', event.target.value)} className={fieldClassName('taxAmount')} />
+                  Steuer{changedTag('taxAmount')}
+                  <input id="receipt-tax" inputMode="decimal" value={amountInputValue(reviewData.taxAmount, locale, company.numberFormat)} onChange={event => updateReviewField('taxAmount', event.target.value)} className={`${fieldClassName('taxAmount')} text-right tabular-nums`} {...fieldAria('taxAmount')} />
                 </label>
                 <label htmlFor="receipt-gross" className="block text-sm font-medium text-gray-700">
-                  Brutto ({normalizeReceiptCurrency(reviewData.currency)})
-                  <input id="receipt-gross" inputMode="decimal" value={amountInputValue(reviewData.grossAmount, locale, company.numberFormat)} onChange={event => updateReviewField('grossAmount', event.target.value)} className={fieldClassName('grossAmount')} />
+                  Brutto{changedTag('grossAmount')}
+                  <input id="receipt-gross" inputMode="decimal" value={amountInputValue(reviewData.grossAmount, locale, company.numberFormat)} onChange={event => updateReviewField('grossAmount', event.target.value)} className={`${fieldClassName('grossAmount')} text-right font-medium tabular-nums`} {...fieldAria('grossAmount')} />
                 </label>
                 <label htmlFor="receipt-tax-rate" className="block text-sm font-medium text-gray-700">
-                  MwSt.-Satz in %
-                  <input id="receipt-tax-rate" inputMode="decimal" value={inputValue(reviewData.taxRate)} onChange={event => updateReviewField('taxRate', event.target.value)} className={fieldClassName('taxRate')} />
+                  Satz in %{changedTag('taxRate')}
+                  <input id="receipt-tax-rate" inputMode="decimal" value={inputValue(reviewData.taxRate)} onChange={event => updateReviewField('taxRate', event.target.value)} className={`${fieldClassName('taxRate')} text-right tabular-nums`} {...fieldAria('taxRate')} />
                 </label>
                 <label htmlFor="receipt-currency" className="block text-sm font-medium text-gray-700">
                   Währung
@@ -662,42 +869,32 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
               </div>
             </section>
 
-            <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
-              <h3 className="text-xl font-semibold text-gray-900">Zuordnung</h3>
-              <p className="mt-1 text-base text-gray-500">Der Vorschlag wird beim Übernehmen als EÜR-Ausgabe verwendet.</p>
-              <label htmlFor="receipt-category" className="mt-5 block text-sm font-medium text-gray-700">
-                Kategorie-Vorschlag
-                <select id="receipt-category" value={reviewData.suggestedCategory || 'other_expense'} onChange={event => updateReviewField('suggestedCategory', event.target.value)} className={fieldClassName('suggestedCategory')}>
-                  <option value="materials">Material und Waren</option>
-                  <option value="office">Bürobedarf</option>
-                  <option value="software">Software und Lizenzen</option>
-                  <option value="telecommunications">Telefon und Internet</option>
-                  <option value="travel">Reisekosten</option>
-                  <option value="vehicle">Fahrzeugkosten</option>
-                  <option value="marketing">Werbung und Marketing</option>
-                  <option value="professional_services">Fremdleistungen</option>
-                  <option value="insurance">Versicherungen</option>
-                  <option value="bank_fees">Bankgebühren</option>
-                  <option value="rent">Miete und Raumkosten</option>
-                  <option value="memberships">Kammern und Verbände</option>
-                  <option value="other_expense">Sonstige Betriebsausgaben</option>
-                </select>
-              </label>
-              <div className="mt-5 flex justify-start">
+            <section className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
+              <h3 className="mr-auto text-base font-semibold text-gray-900">Weiterverarbeiten</h3>
+              <button
+                type="button"
+                onClick={() => void persistAndContinue(updated => setBillingReceipt(updated))}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={Boolean(selectedReceipt.billedInvoiceId) || savingReview || busyId === selectedReceipt.id}
+              >
+                <FilePlus2 className="h-4 w-4" />
+                {selectedReceipt.billedInvoiceId ? 'Bereits weiterberechnet' : 'Weiterberechnen'}
+              </button>
+              {canWrite && selectedReceipt.ocrStatus === 'completed' && !selectedReceipt.linkedEuerEntryId && (
                 <button
                   type="button"
-                  onClick={() => void openBillingDialog()}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={Boolean(selectedReceipt.billedInvoiceId) || savingReview || busyId === selectedReceipt.id}
+                  onClick={() => void persistAndContinue(updated => setRecurringReceipt(updated))}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={savingReview || busyId === selectedReceipt.id || !(normalizedReview.grossAmount && normalizedReview.grossAmount > 0)}
                 >
-                  <FilePlus2 className="h-4 w-4" />
-                  {selectedReceipt.billedInvoiceId ? 'Bereits weiterberechnet' : 'Weiterberechnen'}
+                  <Repeat className="h-4 w-4" />
+                  Als Fixkosten speichern
                 </button>
-              </div>
+              )}
             </section>
 
             {selectedReceipt.ocrError && (
-              <section className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800 sm:p-6">
+              <section className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 sm:p-5">
                 <p className="font-medium">Lokale Belegerkennung konnte nicht ausgeführt werden</p>
                 <p className="mt-1">{selectedReceipt.ocrError}</p>
                 <button type="button" onClick={() => void retryOcr(selectedReceipt)} className="mt-3 inline-flex items-center gap-2 font-medium underline" disabled={savingReview || busyId === selectedReceipt.id}>
@@ -707,15 +904,9 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
               </section>
             )}
 
-            {selectedReceipt.ocrText && (
-              <details className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-                <summary className="cursor-pointer px-5 py-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">Erkannten Text anzeigen</summary>
-                <pre className="max-h-60 overflow-auto whitespace-pre-wrap border-t border-gray-200 bg-gray-50 p-4 text-xs leading-5 text-gray-600">{selectedReceipt.ocrText}</pre>
-              </details>
-            )}
             {selectedReceipt.content && selectedContentUrl && (
-              <details className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-                <summary className="cursor-pointer px-5 py-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">Originalbeleg anzeigen</summary>
+              <details className="overflow-hidden rounded-xl border border-gray-200 bg-white" open>
+                <summary className="cursor-pointer px-5 py-3 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">Originalbeleg</summary>
                 <div className="flex min-h-48 items-center justify-center border-t border-gray-200 bg-gray-50 p-3">
                   {selectedReceipt.contentType.toLowerCase() === 'application/pdf' ? (
                     <object data={selectedContentUrl} type="application/pdf" aria-label={`Originalbeleg ${selectedReceipt.name}`} className="h-[28rem] w-full">
@@ -727,6 +918,12 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
                 </div>
               </details>
             )}
+            {selectedReceipt.ocrText && (
+              <details className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+                <summary className="cursor-pointer px-5 py-3 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">Erkannter Text</summary>
+                <pre className="max-h-60 overflow-auto whitespace-pre-wrap border-t border-gray-200 bg-gray-50 p-4 text-xs leading-5 text-gray-600">{selectedReceipt.ocrText}</pre>
+              </details>
+            )}
           </div>
         </DialogShell>
       )}
@@ -735,7 +932,9 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
         {error && <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         <div className="space-y-4"><p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Vorschlag aus der lokalen Belegerkennung. Bitte mit dem Originalbeleg abgleichen.</p>
           <label className="block text-sm font-medium text-gray-700">Zahlungsdatum<input type="date" required value={euerDraft.entryDate} onChange={event => setEuerDraft(current => current ? { ...current, entryDate: event.target.value } : current)} className="form-input mt-1 w-full" /></label>
-          <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm font-medium text-gray-700">{euerDraft.vatFields.vatTreatment === 'reverse_charge_eu' || euerDraft.vatFields.vatTreatment === 'reverse_charge_domestic' ? 'Betrag (Netto)' : 'Betrag (Brutto)'}<LocalizedNumberInput minimumFractionDigits={2} min="0" step="0.01" value={euerDraft.amount} locale={locale} numberFormat={company.numberFormat} onValueChange={value => setEuerDraft(current => current ? { ...current, amount: value === '' ? '' : String(value) } : current)} className="mt-1 w-full" /></label><label className="block text-sm font-medium text-gray-700">Steuersatz in %<LocalizedNumberInput min="0" max="100" step="0.01" value={euerDraft.taxRate} locale={locale} numberFormat={company.numberFormat} onValueChange={value => setEuerDraft(current => current ? { ...current, taxRate: value === '' ? '' : String(value) } : current)} className="mt-1 w-full" /></label></div>
+          <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm font-medium text-gray-700">{euerDraft.vatFields.vatTreatment === 'reverse_charge_eu' || euerDraft.vatFields.vatTreatment === 'reverse_charge_domestic' ? 'Betrag (Netto)' : 'Betrag (Brutto)'}<LocalizedNumberInput minimumFractionDigits={2} min="0" step="0.01" value={euerDraft.amount} locale={locale} numberFormat={company.numberFormat} onValueChange={value => setEuerDraft(current => current ? { ...current, amount: value === '' ? '' : String(value) } : current)} className="mt-1 w-full" /></label>{company.isSmallBusiness === true
+            ? <p className="self-end rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600">Kleinunternehmer (§ 19 UStG): Die Ausgabe wird brutto ohne Steuersatz und ohne Vorsteuer erfasst.</p>
+            : <label className="block text-sm font-medium text-gray-700">Steuersatz in %<LocalizedNumberInput min="0" max="100" step="0.01" value={euerDraft.taxRate} locale={locale} numberFormat={company.numberFormat} onValueChange={value => setEuerDraft(current => current ? { ...current, taxRate: value === '' ? '' : String(value) } : current)} className="mt-1 w-full" /></label>}</div>
           <VatFieldsEditor entryType="expense" amount={euerDraft.amount} taxRate={euerDraft.taxRate} entryDate={euerDraft.entryDate} value={euerDraft.vatFields} locale={locale} dateFormat={company.dateFormat} numberFormat={company.numberFormat} isSmallBusiness={company.isSmallBusiness} onChange={vatFields => setEuerDraft(current => current ? { ...current, vatFields } : current)} onTaxRateChange={value => setEuerDraft(current => current ? { ...current, taxRate: String(value) } : current)} onAmountChange={value => setEuerDraft(current => current ? { ...current, amount: String(value) } : current)} />
         </div>
       </DialogShell>}
