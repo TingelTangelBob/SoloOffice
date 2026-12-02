@@ -217,7 +217,7 @@ class ApiService {
   }
 
   // --------------------------------------------------------------------------
-  // Support-Tickets (über das Control Plane) und E-Mail-Benachrichtigungen
+  // Support-Tickets (in der Fachapp, beantwortet im BP-Dashboard) und E-Mail-Benachrichtigungen
   // --------------------------------------------------------------------------
 
   async getSupportStatus(): Promise<SupportStatus> {

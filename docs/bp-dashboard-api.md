@@ -8,7 +8,7 @@ Nur der gehostete Betrieb braucht sie. Self-Hosting-Installationen lassen sie au
 
 - Die Schnittstelle ist ein **eigener Listener** (`backend/bpDashboardListener.js`) mit eigenem Express-Objekt. Sie hängt nicht an der öffentlichen API, und der Reverse-Proxy reicht sie nicht nach außen durch.
 - **Ohne Container** lauscht sie standardmäßig auf `127.0.0.1`. **Im Container** lauscht sie auf Port 3012 aller Adressen. Compose veröffentlicht diesen Port nur auf `127.0.0.1` des Servers, siehe `docker-compose.saas.yml`. Das Dashboard erreicht ihn per SSH-Tunnel.
-- Es gibt **zwei getrennte Schlüssel**. Der Leseschlüssel gilt für `GET /kunden`. Der Administrationsschlüssel gilt für `/workspaces*`. Die Fachapp kennt von beiden nur den SHA-256-Hash. Die Schlüssel selbst liegen ausschließlich im BP-Dashboard.
+- Es gibt **zwei getrennte Schlüssel**. Der Leseschlüssel gilt für alle lesenden Endpunkte (`GET /kunden`, `GET /tickets*`). Der Administrationsschlüssel gilt für alles, was etwas ändert, und für `/workspaces*`. Ein Schlüssel öffnet nie die Endpunkte des anderen. Die Fachapp kennt von beiden nur den SHA-256-Hash. Die Schlüssel selbst liegen ausschließlich im BP-Dashboard.
 - Das Ratenlimit liegt bei 120 Anfragen pro Minute und wird nur im Prozessspeicher gezählt.
 - Jede Antwort trägt `Cache-Control: no-store`. Fehler kommen ohne Details zurück: `unauthorized`, `invalid_request`, `not_found`, `conflict`, `internal_error`.
 
@@ -21,13 +21,18 @@ Basis: `/api/bp-dashboard/v1`, Authentifizierung mit `Authorization: Bearer <Sch
 | `GET /kunden?cursor=<uuid>` | Lesen | `{ verfuegbar: true, kunden: [{ id, name, email, erstellt, zuletztAktiv }], nextCursor }`, höchstens 200 pro Seite |
 | `GET /workspaces` | Administration | `{ workspaces: [{ id, name, status }] }`, höchstens 500 |
 | `POST /workspaces/:id/status` | Administration | Body `{ vorgangId, reason, status: 'active' \| 'suspended', akteur }`, Antwort `{ verfuegbar: true, vorgangId, workspace: { id, status } }` |
+| `GET /tickets?offset=<n>` | Lesen | `{ verfuegbar: true, tickets: Ticket[], total, limit: 200, offset }`, neueste Änderung zuerst |
+| `GET /tickets/:id` | Lesen | `{ verfuegbar: true, ticket: Ticket, nachrichten: [{ id, authorType, authorName, body, createdAt }] }` |
+| `POST /tickets/:id/nachrichten` | Administration | Body `{ body, benachrichtigen? }`, Antwort `201` mit Detail, `nachrichtId` und `mail` |
+| `PATCH /tickets/:id` | Administration | Body `{ status: 'open' \| 'pending' \| 'resolved', benachrichtigen? }`, Antwort Detail mit `mail` |
 
 - **Kunden:** Ein Kunde ist ein Workspace, so festgelegt in Entscheidung E1. `email` ist die Adresse des Eigentümers. Ist der Eigentümer noch nicht angemeldet, bleibt `email` leer.
 - **Sperren:** Die Fachapp setzt den Status in einer Datenbanktransaktion und ruft dabei nichts außerhalb auf. `vorgangId` dient als Idempotenz-Schlüssel (`bp-dashboard:<vorgangId>`). Dieselbe `vorgangId` mit gleichem Inhalt wird als Wiederholung behandelt. Dieselbe `vorgangId` mit anderem Inhalt ergibt `409`. Ein unbekannter Workspace ergibt `404`. Gesperrte Workspaces bleiben lesbar und exportierbar.
-- **Noch nicht enthalten:**
-  - `POST /workspaces/anlegen` kommt mit Phase 4 (Registrierung).
-  - `/tickets*` kommt mit Phase 2 (eigene Ticket-Tabelle).
-  - Bis dahin antworten beide mit `404`.
+- **Tickets:** Die Fachapp führt die Tickets selbst (Migration 067, Tabellen `support_tickets`, `support_messages`, `support_templates`). `Ticket` hat die Felder `id`, `ticketNumber`, `reference` (`T-<n>`), `accountId` (Workspace-ID wie bei `/kunden`), `subject`, `status` (`open`, `pending`, `resolved`, `closed`), `priority`, `category`, `source`, `requesterEmail`, `requesterName`, `funktion` (Seite der Fachapp, von der die Anfrage kam), `createdAt`, `updatedAt`. Maßgeblich sind die zod-Schemas `soTicket`, `soListe` und `soDetail` im Dashboard (`apps/api/src/workspaces/supportAnschluesse.ts`).
+  - Eine Betreiberantwort setzt das Ticket auf `pending`, außer es ist schon gelöst oder geschlossen. Eine Kundenantwort öffnet es wieder (`open`).
+  - Mails an den Kunden: Beim neuen Ticket geht immer eine Eingangsbestätigung raus. Antwort und „gelöst“ gehen nur bei `benachrichtigen: true` raus. Das Dashboard verschickt Antworten in der Regel selbst und schickt `false`. Versendet wird über den Mailserver der Instanz (`SMTP_HOST`), immer nach dem Commit. Ein Mailfehler ändert am Ticket nichts.
+  - Der Listener liest Tickets aller Workspaces über einen transaktionslokalen Betreiberschalter (`app.operator_scope`). Aus einer Kundensitzung gilt die übliche Workspace-RLS.
+  - In der Fachapp ist der Support-Bereich sichtbar, sobald der Listener eingerichtet ist. `SUPPORT_TICKETS_ENABLED=true|false` überschreibt das.
 
 ## Einrichten auf dem Server
 

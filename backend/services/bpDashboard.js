@@ -93,3 +93,12 @@ export async function setzeWorkspaceStatus({ workspaceId, vorgangId, status, rea
     workspace: { id: ergebnis.body.workspaceId, status: ergebnis.body.status },
   };
 }
+
+// ---------------------------------------------------------------- Tickets (Vertrag Abschnitt 1)
+
+export {
+  operatorListTickets as listeTickets,
+  operatorGetTicket as leseTicket,
+  operatorReply as antworteTicket,
+  operatorUpdateStatus as setzeTicketStatus,
+} from './supportTickets.js';

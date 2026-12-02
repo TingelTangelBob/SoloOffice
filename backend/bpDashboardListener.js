@@ -5,6 +5,7 @@ import express from 'express';
 import { bpDashboardTokenAuth } from './middleware/bpDashboardTokenAuth.js';
 import * as standardDienst from './services/bpDashboard.js';
 import { ControlPlaneOperationError, isUuid } from './services/controlPlaneWorkspaces.js';
+import { OPERATOR_STATUSES } from './services/supportTickets.js';
 import { leseBpDashboardKonfiguration } from './utils/bpDashboardConfig.js';
 import logger from './utils/logger.js';
 
@@ -50,6 +51,41 @@ function pruefeStatusAnfrage(body) {
   return { vorgangId, status, reason };
 }
 
+const FEHLER_CODES = { 400: 'invalid_request', 404: 'not_found', 409: 'conflict' };
+
+/** Fachliche Fehler der Dienste (mit `status`) im Vertragsformat, alles andere ist intern. */
+function dienstFehler(res, error, next) {
+  const status = Number(error?.status);
+  if (FEHLER_CODES[status]) return fehler(res, status, FEHLER_CODES[status]);
+  return next(error);
+}
+
+function nurSchluessel(body, erlaubt) {
+  return Boolean(body) && typeof body === 'object' && !Array.isArray(body)
+    && Object.keys(body).every(key => erlaubt.includes(key));
+}
+
+function leseOffset(wert) {
+  if (wert === undefined) return 0;
+  if (typeof wert !== 'string' || !/^\d{1,7}$/.test(wert)) return null;
+  const zahl = Number(wert);
+  return zahl <= 1_000_000 ? zahl : null;
+}
+
+const benachrichtigenGueltig = body => body.benachrichtigen === undefined || typeof body.benachrichtigen === 'boolean';
+
+export function pruefeTicketNachricht(body) {
+  if (!nurSchluessel(body, ['body', 'benachrichtigen']) || !benachrichtigenGueltig(body)) return null;
+  if (typeof body.body !== 'string' || !body.body.trim() || body.body.length > 10_000) return null;
+  return { body: body.body, benachrichtigen: body.benachrichtigen === true };
+}
+
+export function pruefeTicketStatus(body) {
+  if (!nurSchluessel(body, ['status', 'benachrichtigen']) || !benachrichtigenGueltig(body)) return null;
+  if (!OPERATOR_STATUSES.includes(body.status)) return null;
+  return { status: body.status, benachrichtigen: body.benachrichtigen === true };
+}
+
 /**
  * @param {{ leseHash: Buffer, adminHash?: Buffer | null, dienst?: typeof standardDienst, limit?: number }} optionen
  */
@@ -77,8 +113,51 @@ export function createBpDashboardApp({ leseHash, adminHash = null, dienst = stan
     }
   });
 
+  // Tickets (Vertrag Abschnitt 1): Lesen mit dem Leseschlüssel.
+  router.get('/tickets', lesen, async (req, res, next) => {
+    const offset = leseOffset(req.query.offset);
+    if (offset === null) return fehler(res, 400, 'invalid_request');
+    try {
+      return res.json(await dienst.listeTickets({ offset }));
+    } catch (error) {
+      return dienstFehler(res, error, next);
+    }
+  });
+
+  router.get('/tickets/:id', lesen, async (req, res, next) => {
+    if (!isUuid(req.params.id)) return fehler(res, 400, 'invalid_request');
+    try {
+      const detail = await dienst.leseTicket(req.params.id);
+      return detail ? res.json(detail) : fehler(res, 404, 'not_found');
+    } catch (error) {
+      return dienstFehler(res, error, next);
+    }
+  });
+
   if (adminHash) {
     const administration = bpDashboardTokenAuth(adminHash);
+
+    router.post('/tickets/:id/nachrichten', administration, express.json({ limit: '64kb' }), async (req, res, next) => {
+      if (!isUuid(req.params.id)) return fehler(res, 400, 'invalid_request');
+      const eingabe = pruefeTicketNachricht(req.body);
+      if (!eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.status(201).json(await dienst.antworteTicket({ ticketId: req.params.id, ...eingabe }));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
+
+    router.patch('/tickets/:id', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      if (!isUuid(req.params.id)) return fehler(res, 400, 'invalid_request');
+      const eingabe = pruefeTicketStatus(req.body);
+      if (!eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.setzeTicketStatus({ ticketId: req.params.id, ...eingabe }));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
 
     router.get('/workspaces', administration, async (_req, res, next) => {
       try {
