@@ -9,7 +9,7 @@ Nur der gehostete Betrieb braucht sie. Self-Hosting-Installationen lassen sie au
 - Die Schnittstelle ist ein **eigener Listener** (`backend/bpDashboardListener.js`) mit eigenem Express-Objekt. Sie hängt nicht an der öffentlichen API, und der Reverse-Proxy reicht sie nicht nach außen durch.
 - **Ohne Container** lauscht sie standardmäßig auf `127.0.0.1`. **Im Container** lauscht sie auf Port 3012 aller Adressen. Compose veröffentlicht diesen Port nur auf `127.0.0.1` des Servers, siehe `docker-compose.saas.yml`. Das Dashboard erreicht ihn per SSH-Tunnel.
 - Es gibt **zwei getrennte Schlüssel**. Der Leseschlüssel gilt für alle lesenden Endpunkte (`GET /kunden`, `GET /kennzahlen`, `GET /tickets*`, `GET /beta-anfragen`). Der Administrationsschlüssel gilt für alles, was etwas ändert, und für `/workspaces*`. Ein Schlüssel öffnet nie die Endpunkte des anderen. Die Fachapp kennt von beiden nur den SHA-256-Hash. Die Schlüssel selbst liegen ausschließlich im BP-Dashboard.
-- Das Ratenlimit liegt bei 120 Anfragen pro Minute und wird nur im Prozessspeicher gezählt.
+- Das Ratenlimit liegt bei 600 Anfragen pro Minute und wird nur im Prozessspeicher gezählt.
 - Jede Antwort trägt `Cache-Control: no-store`. Fehler kommen ohne Details zurück: `unauthorized`, `invalid_request`, `not_found`, `conflict`, `internal_error`.
 
 ## Endpunkte

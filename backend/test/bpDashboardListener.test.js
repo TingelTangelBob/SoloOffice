@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import { BP_DASHBOARD_BASIS, createBpDashboardApp } from '../bpDashboardListener.js';
+import { ANFRAGEN_PRO_MINUTE, BP_DASHBOARD_BASIS, createBpDashboardApp } from '../bpDashboardListener.js';
 import { listeKunden, setzeWorkspaceStatus, statusAnfrageHash } from '../services/bpDashboard.js';
 import { ControlPlaneOperationError } from '../services/controlPlaneWorkspaces.js';
 import { leseBpDashboardKonfiguration } from '../utils/bpDashboardConfig.js';
@@ -145,6 +145,15 @@ test('Ratenlimit greift', async () => {
     await abruf(`${BP_DASHBOARD_BASIS}/kunden`, { token: LESEN });
     await abruf(`${BP_DASHBOARD_BASIS}/kunden`, { token: LESEN });
     assert.equal((await abruf(`${BP_DASHBOARD_BASIS}/kunden`, { token: LESEN })).status, 429);
+  });
+});
+
+test('Standard-Ratenlimit lässt einen Erstabgleich mit vielen Tickets zu', async () => {
+  assert.ok(ANFRAGEN_PRO_MINUTE >= 600);
+  await mitServer({ dienst: dienstAttrappe() }, async abruf => {
+    for (let i = 0; i < 130; i += 1) {
+      assert.equal((await abruf(`${BP_DASHBOARD_BASIS}/kunden`, { token: LESEN })).status, 200);
+    }
   });
 });
 

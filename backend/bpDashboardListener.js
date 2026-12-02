@@ -20,7 +20,10 @@ import logger from './utils/logger.js';
 
 export const BP_DASHBOARD_BASIS = '/api/bp-dashboard/v1';
 const STATUS_WERTE = new Set(['active', 'suspended']);
-const ANFRAGEN_PRO_MINUTE = 120;
+// Der Listener ist nur per SSH-Tunnel erreichbar. Das Limit fängt nur eine
+// Schleife im Dashboard ab und muss den Erstabgleich vieler Tickets
+// (Liste plus Detail je Ticket) zulassen.
+export const ANFRAGEN_PRO_MINUTE = 600;
 
 function fehler(res, status, error) {
   return res.status(status).json({ error });
