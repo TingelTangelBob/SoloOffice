@@ -191,7 +191,7 @@ export function suggestEnumValue(resource: ImportResource, fieldKey: string, raw
 }
 
 const customerIdAliases = ['customerId', 'customer_id', 'kundenId', 'kunden_id', 'schülerId', 'schuelerId', 'studentId', 'student_id', 'teilnehmerId'];
-const customerNumberAliases = ['customerNumber', 'customer_number', 'customerNo', 'customer_no', 'kundennummer', 'kundennr', 'kundenNr', 'nummer', 'schülernummer', 'schuelernummer', 'studentNumber', 'student_number', 'teilnehmernummer'];
+const customerNumberAliases = ['customerNumber', 'customer_number', 'customerNo', 'customer_no', 'kundennummer', 'kundennr', 'kundenNr', 'kdnr', 'empfängerkdnr', 'empfaengerkdnr', 'empfängerkundennummer', 'empfaengerkundennummer', 'nummer', 'schülernummer', 'schuelernummer', 'studentNumber', 'student_number', 'teilnehmernummer'];
 const customerNameAliases = ['customerName', 'customer_name', 'kundenname', 'kunde', 'customer', 'mandant', 'klient', 'patient', 'name', 'schüler', 'schueler', 'schülername', 'schuelername', 'student', 'studentName', 'student_name', 'teilnehmer', 'teilnehmername', 'teilnehmer_name'];
 const customerEmailAliases = ['customerEmail', 'customer_email', 'kundenEmail', 'kundenmail', 'email', 'eMail', 'mail', 'schülerEmail', 'schuelerEmail', 'studentEmail', 'student_email', 'teilnehmerEmail'];
 
@@ -397,8 +397,8 @@ export const importDefinitions: Record<ImportResource, ImportDefinition> = {
       ...commonCustomerFields.map(field => (field.key === 'customerNumber' ? { ...field, aliases: field.aliases.filter(alias => alias !== 'nummer') } : field)),
       { key: 'dueDate', label: 'Fällig am', aliases: ['dueDate', 'due_date', 'faelligkeit', 'fälligkeit', 'faelligAm', 'fälligAm', 'zahlungsziel'], type: 'date' },
       { key: 'serviceDate', label: 'Leistungsdatum', aliases: ['serviceDate', 'service_date', 'leistungsdatum'], type: 'date' },
-      { key: 'total', label: 'Rechnungsbetrag (brutto)', aliases: ['total', 'grossAmount', 'gross_amount', 'brutto', 'bruttobetrag', 'gesamtbetrag', 'endbetrag', 'rechnungsbetrag', 'betrag', 'amount'], type: 'number', example: '119,00', template: true },
-      { key: 'netAmount', label: 'Nettobetrag', aliases: ['netAmount', 'net_amount', 'netto', 'nettobetrag', 'subtotal'], type: 'number' },
+      { key: 'total', label: 'Rechnungsbetrag (brutto)', aliases: ['total', 'grossAmount', 'gross_amount', 'brutto', 'bruttobetrag', 'gesamtbetrag', 'gesamtbetragBrutto', 'gesamtbetrag-brutto', 'endbetrag', 'rechnungsbetrag', 'betrag', 'amount'], type: 'number', example: '119,00', template: true },
+      { key: 'netAmount', label: 'Nettobetrag', aliases: ['netAmount', 'net_amount', 'netto', 'nettobetrag', 'gesamtbetragNetto', 'gesamtbetrag-netto', 'subtotal'], type: 'number' },
       { key: 'taxRate', label: 'MwSt.-Satz', aliases: ['taxRate', 'tax_rate', 'mwst', 'ust', 'steuersatz', 'mwstSatz'], type: 'number', example: '19', template: true, constant: true },
       { key: 'taxAmount', label: 'Steuerbetrag', aliases: ['taxAmount', 'tax_amount', 'steuerbetrag', 'mwstBetrag', 'ustBetrag'], type: 'number' },
       { key: 'itemDescription', label: 'Positionsbeschreibung', aliases: ['itemDescription', 'item_description', 'position', 'positionsbeschreibung', 'leistungsbeschreibung', 'artikel', 'leistung'] },
