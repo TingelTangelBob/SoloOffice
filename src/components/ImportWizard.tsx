@@ -151,6 +151,9 @@ export function ImportWizard({ resource, isOpen, onClose, onImported, initialCon
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [constants, setConstants] = useState<Record<string, string>>(initialConstants || {});
   const [valueOverrides, setValueOverrides] = useState<Record<string, Record<string, string>>>({});
+  // Nachgetragene Werte in der Vorschau, je Zeilennummer der Importdatei (z. B. fehlender Name).
+  const [rowCorrections, setRowCorrections] = useState<Record<number, Record<string, string>>>({});
+  useEffect(() => { setRowCorrections({}); }, [parsedFile]);
   const [duplicateMode, setDuplicateMode] = useState<ImportDuplicateMode>('skip');
   const [createMissingCustomers, setCreateMissingCustomers] = useState(false);
   const [matchOpenInvoices, setMatchOpenInvoices] = useState(true);
@@ -209,9 +212,12 @@ export function ImportWizard({ resource, isOpen, onClose, onImported, initialCon
         rows: selected.map(index => parsedFile.rows[index]).filter(Boolean),
         rowNumbers: parsedFile.rowNumbers ? selected.map(index => parsedFile.rowNumbers?.[index] ?? index + 2) : undefined,
       };
-      return mapImportRows(selectedFile, mapping, { definition, constants, valueMappings });
+      return mapImportRows(selectedFile, mapping, { definition, constants, valueMappings }).map(row => {
+        const extra = rowCorrections[Number(row._rowNumber)];
+        return extra ? { ...row, ...extra } : row;
+      });
     },
-    [constants, definition, mapping, parsedFile, selectedRowIndexes, valueMappings],
+    [constants, definition, mapping, parsedFile, rowCorrections, selectedRowIndexes, valueMappings],
   );
   const mappingAnalysis = useMemo(
     () => parsedFile ? analyseHeaderMapping(parsedFile.headers, definition) : null,
@@ -778,7 +784,15 @@ export function ImportWizard({ resource, isOpen, onClose, onImported, initialCon
                   </button>
                 </div>
               )}
-              <ImportResultTable rows={preview.rows} resource={resource} />
+              {Object.keys(rowCorrections).length > 0 && (
+                <p className="mb-2 text-sm text-amber-800">Nachgetragene Werte sind noch nicht geprüft. Klicken Sie auf „Neu prüfen“, bevor Sie übernehmen.</p>
+              )}
+              <ImportResultTable
+                rows={preview.rows}
+                resource={resource}
+                corrections={rowCorrections}
+                onCorrect={(rowNumber, key, value) => setRowCorrections(current => ({ ...current, [rowNumber]: { ...current[rowNumber], [key]: value } }))}
+              />
             </div>
           )}
 
@@ -1105,7 +1119,15 @@ function countRowStatuses(rows: ImportRowResult[]): Record<string, number> {
   }, { warning: 0 });
 }
 
-export function ImportResultTable({ rows, resource }: { rows: ImportRowResult[]; resource: ImportRun['resource'] }) {
+// Textspalten, die in der Vorschau für Zeilen mit Fehler direkt ausgefüllt werden können.
+const correctableColumns: Partial<Record<ImportRun['resource'], string[]>> = { customers: ['name', 'city', 'email'] };
+
+export function ImportResultTable({ rows, resource, corrections, onCorrect }: {
+  rows: ImportRowResult[];
+  resource: ImportRun['resource'];
+  corrections?: Record<number, Record<string, string>>;
+  onCorrect?: (rowNumber: number, key: string, value: string) => void;
+}) {
   const counts = useMemo(() => countRowStatuses(rows), [rows]);
   const problemCount = (counts.error || 0) + (counts.warning || 0) + (counts.duplicate || 0);
   const [filter, setFilter] = useState<RowFilter>(problemCount > 0 ? 'problems' : 'all');
@@ -1140,6 +1162,20 @@ export function ImportResultTable({ rows, resource }: { rows: ImportRowResult[];
           <tbody className="divide-y divide-gray-100">
             {filtered.slice(0, visible).map(row => <tr key={`${row.rowNumber}-${row.status}`}><td className="px-3 py-2 align-top text-gray-500">{row.rowNumber}</td>{previewColumns[resource].map(column => {
               const value = row.values?.[column.key];
+              if (onCorrect && row.status === 'error' && correctableColumns[resource]?.includes(column.key)) {
+                return (
+                  <td key={column.key} className="px-3 py-2 align-top">
+                    <input
+                      type="text"
+                      aria-label={`${column.label} für Zeile ${row.rowNumber}`}
+                      value={corrections?.[row.rowNumber]?.[column.key] ?? String(value ?? '')}
+                      onChange={event => onCorrect(row.rowNumber, column.key, event.target.value)}
+                      placeholder={`${column.label} eingeben`}
+                      className="w-full min-w-32 rounded-md border border-amber-300 bg-white px-2 py-1 text-sm text-gray-900 focus:border-primary-custom focus:outline-none"
+                    />
+                  </td>
+                );
+              }
               const normalizedValue = String(value ?? '').toLocaleLowerCase('de-DE');
               const localizedType = column.key === 'type' && resource === 'customers'
                 ? (normalizedValue === 'organization' || normalizedValue === 'company' ? 'Unternehmen' : normalizedValue === 'person' ? 'Privatperson' : value)
