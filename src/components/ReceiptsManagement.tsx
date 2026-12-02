@@ -316,10 +316,21 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
     const today = new Date();
     const entryDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     const gross = Number(data.grossAmount ?? data.netAmount ?? 0);
-    const rate = Number(data.taxRate ?? 0);
-    const split = data.netAmount != null && data.taxAmount != null
-      ? { netAmount: Number(data.netAmount), vatAmount: Number(data.taxAmount) }
-      : splitGrossAmount(gross, rate);
+    // Kleinunternehmer (§ 19): kein Steuersatz und keine Umsatzsteuer aus der Erkennung übernehmen.
+    const smallBusiness = company.isSmallBusiness === true;
+    const rate = smallBusiness ? 0 : Number(data.taxRate ?? 0);
+    const cents = (value: number) => Math.round(value * 100) / 100;
+    // OCR-Netto und -Steuer nur übernehmen, wenn sie zusammen den Brutto-Betrag ergeben.
+    // Sonst (z. B. Belegnummer als Betrag gelesen) aus Brutto und Satz neu berechnen.
+    const ocrNet = data.netAmount != null ? Number(data.netAmount) : NaN;
+    const ocrVat = data.taxAmount != null ? Number(data.taxAmount) : NaN;
+    const ocrConsistent = Number.isFinite(ocrNet) && Number.isFinite(ocrVat) && ocrNet >= 0 && ocrVat >= 0
+      && Math.abs(cents(ocrNet + ocrVat) - cents(gross)) < 0.01;
+    const split = smallBusiness
+      ? null
+      : ocrConsistent
+        ? { netAmount: cents(ocrNet), vatAmount: cents(ocrVat) }
+        : splitGrossAmount(gross, rate);
     setEuerDraft({
       receipt,
       entryDate,
