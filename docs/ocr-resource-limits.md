@@ -22,6 +22,16 @@ Wird eine Grenze vor dem Einreihen erreicht, antworten die Receipt-Endpunkte mit
 HTTP `429` und dem maschinenlesbaren Code `OCR_QUEUE_OVERLOADED`. Die Antwort
 enthält `retryAfterSeconds`; zusätzlich wird der HTTP-Header `Retry-After`
 gesetzt. Der Beleg wird bei dieser Überlastung nicht als OCR-Fehler gespeichert.
+Beim ersten Hochladen wird er in diesem Fall noch nicht angelegt: Den Upload
+später erneut versuchen. Bei einer erneuten Erkennung eines bereits vorhandenen
+Belegs bleibt dessen bisheriger Zustand erhalten; auch hier später erneut
+versuchen.
+
+Schlägt die Erkennung aus einem anderen Grund fehl, wird der hochgeladene Beleg
+mit dem Status „Erkennung fehlgeschlagen“ gespeichert. Die Erkennung kann am
+Beleg erneut gestartet werden; die Angaben lassen sich auch von Hand eintragen.
+OCR-Ergebnisse bleiben Vorschläge und müssen mit dem Originalbeleg abgeglichen
+werden. Es wird kein externer OCR-Dienst als Ersatz aufgerufen.
 
 Die Zähler werden bei Erfolg, Fehler, Timeout und abgewiesenem Auftrag korrekt
 freigegeben. Die bestehende Begrenzung von 50 PDF-Seiten, 8 MiB OCR-Ausgabe und

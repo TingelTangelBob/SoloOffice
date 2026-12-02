@@ -125,7 +125,7 @@ Die Werte in `.env.<name>` werden von Compose interpoliert und als
 `APP_BASE_URL` wird aus der Backend-Datei gelesen. Gleiche Werte in beiden
 Dateien verhindern Fehlersuche mit einer veralteten Kopie.
 
-Die vier Einstellungen greifen zusammen:
+Die Einstellungen im Überblick:
 
 | Einstellung | Wirkung | Öffentliche Standardkonfiguration |
 | --- | --- | --- |
@@ -135,6 +135,21 @@ Die vier Einstellungen greifen zusammen:
 | `CORS_ORIGIN` | Erlaubt den exakten Browser-Ursprung für API-Anfragen. | `https://app.example.de` ohne Pfad und ohne abschließenden `/` |
 | `OCR_CONCURRENCY_LIMIT` | Begrenzt die gleichzeitig laufenden lokalen OCR-Vorgänge; wartende Belege werden eingereiht. | `2` |
 | `OCR_TIMEOUT_MS` | Bricht einen hängenden OCR-Hilfsprozess nach dieser Zeit in Millisekunden ab. | `120000` |
+
+Die Belegerkennung läuft lokal im Backend und verarbeitet standardmäßig zwei
+Aufträge gleichzeitig. Zusätzlich können 32 Aufträge warten; pro Workspace sind
+insgesamt vier laufende oder wartende Aufträge zulässig. Sind diese Grenzen
+erreicht, wird die Anfrage mit `429` und einem Hinweis zum späteren erneuten
+Versuch abgewiesen. Bei anderen Erkennungsfehlern kann die Erkennung erneut
+gestartet oder der Beleg manuell erfasst werden; es erfolgt kein automatischer
+Wechsel zu einem externen Dienst. OCR-Ergebnisse müssen anhand des Originals
+geprüft werden.
+
+Die zusätzlichen Grenzen `OCR_MAX_PENDING` und `OCR_WORKSPACE_LIMIT` lassen
+sich in `.env.backend.<name>` setzen. Die Warteschlange liegt nur im Speicher
+des jeweiligen Backend-Prozesses und übersteht keinen Neustart. Weitere
+Details einschließlich der Grenzen für PDF, Ausgabe und Upload stehen unter
+[Lokale OCR-Ressourcenlimits](ocr-resource-limits.md).
 
 In der hier gezeigten Topologie liegen zwischen Backend und Browser zwei
 kontrollierte Proxy-Hops: der Reverse Proxy auf dem Host und das interne
