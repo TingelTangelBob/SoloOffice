@@ -40,11 +40,11 @@ export function EuerForecastDialog({
   categoryLabels, formatAmount, formatPlanDate, onAdd, onEdit, onRemove, onCancelForm, onSubmit, onClose,
 }: EuerForecastDialogProps) {
   const sortedPlans = [...plans].sort((a, b) => a.date.localeCompare(b.date));
-  const rows = [
+  const rows: ReadonlyArray<{ label: string; key: 'income' | 'expense' | 'profit'; emphasis?: boolean }> = [
     { label: 'Einnahmen', key: 'income' },
     { label: 'Ausgaben', key: 'expense' },
     { label: 'Überschuss', key: 'profit', emphasis: true },
-  ] as const;
+  ];
   const categoryOptions = Object.entries(categoryLabels).filter(([key]) =>
     key !== 'vat_payment' && key !== 'vat_refund' && (draft.entryType === 'expense' || key === 'other_income' || key === 'operating_income'));
 
