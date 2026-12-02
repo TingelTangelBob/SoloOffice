@@ -1,5 +1,13 @@
 {
   "hinweis": "Ankündigungen und Release-Notes der Fachapp (Plan „Control Plane ablösen“, E4). Wird mit jedem Release ausgeliefert, gilt also auch für Self-Hosting. Felder: siehe backend/services/mitteilungen.js. audience: all, hosted oder selfhosted.",
   "announcements": [],
-  "releaseNotes": []
+  "releaseNotes": [
+    {
+      "id": "release-1.0.0-beta.2",
+      "version": "1.0.0-beta.2",
+      "title": "Neu in Version 1.0.0-beta.2",
+      "body": "Support-Anfragen, Registrierung und Beta-Anfragen laufen jetzt direkt in der App. Die EÜR-Prognose zeigt tatsächliche, automatische und geplante Werte und berücksichtigt Fixkosten passend zur Besteuerungsart. Dazu kommen Hinweise zu XRechnung, tägliche Backups und einige Verbesserungen im Betrieb.",
+      "released_at": "2026-12-02T12:00:00Z"
+    }
+  ]
 }
