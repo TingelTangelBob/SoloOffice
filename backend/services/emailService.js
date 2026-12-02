@@ -119,10 +119,22 @@ const createInstanceTransporter = (env = process.env) => nodemailer.createTransp
   smtp_user: env.SMTP_USER,
 }, env.SMTP_PASS));
 
-const instanceSenderInfo = (env = process.env) => ({
-  email: env.EMAIL_FROM || env.SMTP_USER,
-  name: env.EMAIL_FROM_NAME || 'SoloOffice',
-});
+/**
+ * Absender aus der Umgebung. EMAIL_FROM darf die reine Adresse oder
+ * `Name <adresse>` sein (so legt die Control Plane sie an). Ohne Zerlegung
+ * würde daraus `"Name" <Name <adresse>>`, und Empfänger wie GMX lehnen den
+ * zerschossenen Umschlag-Absender ab („Sender verify failed“).
+ * EMAIL_FROM_NAME hat Vorrang vor dem Namen in EMAIL_FROM.
+ */
+export const absenderAusUmgebung = (env = process.env, standardName = 'SoloOffice') => {
+  const roh = String(env.EMAIL_FROM || '').trim();
+  const treffer = /^"?([^"<>]*?)"?\s*<\s*([^<>\s]+@[^<>\s]+)\s*>$/.exec(roh);
+  const email = treffer ? treffer[2] : (roh || env.SMTP_USER);
+  const name = String(env.EMAIL_FROM_NAME || '').trim() || (treffer && treffer[1].trim()) || standardName;
+  return { email, name };
+};
+
+const instanceSenderInfo = (env = process.env) => absenderAusUmgebung(env, 'SoloOffice');
 
 const loadWorkspaceSmtp = async () => {
   try {
@@ -315,10 +327,7 @@ const getSenderInfo = async () => {
       name: settings.email_from_name || 'Rechnungsversand',
     };
   }
-  return {
-    email: process.env.EMAIL_FROM || process.env.SMTP_USER,
-    name: process.env.EMAIL_FROM_NAME || 'Rechnungsversand',
-  };
+  return absenderAusUmgebung(process.env, 'Rechnungsversand');
 };
 
 export const sendInvoiceEmailMultiFormat = async (customerEmail, invoiceFormats, invoiceData, customText = null, attachments = [], companySettings = { primary_color: '#2563eb', secondary_color: '#64748b' }) => {
