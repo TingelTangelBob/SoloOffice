@@ -1,30 +1,29 @@
 import express from 'express';
 import { createHmac, randomBytes } from 'node:crypto';
-import { ControlPlaneClientError, callControlPlane, controlPlaneClientConfiguration } from '../services/controlPlaneClient.js';
-import { normalizeClientIp } from '../services/signupMapping.js';
+import { submitBetaRequest } from '../services/betaRequests.js';
 import { persistentRateLimit } from '../middleware/rateLimit.js';
+import logger from '../utils/logger.js';
+import { signupEnabled } from '../utils/signupConfig.js';
 
 /**
  * Formular „Einladungscode / Warteliste“ der Website solooffice.de.
  *
  * Die Website ist statisch und schickt das Formular per fetch hierher. Die
- * Fachapp prüft Herkunft, Menge und Eingaben und reicht die Anfrage über den
- * signierten Kanal ans Control Plane, das eine Mail ans Betreiberpostfach
- * schickt (control-plane/src/betaRequest.js). Hier wird nichts gespeichert.
+ * Fachapp prüft Herkunft, Menge und Eingaben, speichert die Anfrage
+ * (Tabelle `beta_requests`) und schickt die Mail ans Betreiberpostfach sowie
+ * die Bestätigung an den Interessenten selbst (services/betaRequests.js).
+ * Angenommen oder abgelehnt wird im BP-Dashboard über den Listener.
  *
  * Eingebunden VOR dem globalen CORS: Nur diese eine Route erlaubt die Website
  * als Herkunft, ohne Cookies (credentials: false). Der übrige API-Bereich
- * bleibt auf die App-Domain beschränkt. Ohne Control Plane antwortet sie 404.
+ * bleibt auf die App-Domain beschränkt. Ohne eingeschaltete Registrierung
+ * (`SIGNUP_ENABLED`, Self-Hosting) antwortet sie 404.
  */
 
 export const DEFAULT_BETA_REQUEST_ORIGINS = 'https://solooffice.de,https://www.solooffice.de';
 const MAX_MESSAGE_LENGTH = 2000;
 const FALLBACK = 'Bitte versuche es später noch einmal oder schreib an info@solooffice.de.';
-const MESSAGES = {
-  notConfigured: `Die Anfrage ist gerade nicht möglich. ${FALLBACK}`,
-  unreachable: `Die Anfrage konnte gerade nicht verschickt werden. ${FALLBACK}`,
-  failed: `Die Anfrage konnte gerade nicht verschickt werden. ${FALLBACK}`,
-};
+const FAILED_MESSAGE = `Die Anfrage konnte gerade nicht verschickt werden. ${FALLBACK}`;
 const EMAIL_RE = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]{2,}$/;
 
 // Die Mengenbegrenzung liegt in rate_limit_buckets. Dort soll keine IP-Adresse
@@ -65,6 +64,7 @@ export function createBetaRequestRouter({
     failClosed: true,
   }),
   env = process.env,
+  submit = submitBetaRequest,
 } = {}) {
   const router = express.Router();
   const origins = new Set(betaRequestOrigins(env));
@@ -90,23 +90,20 @@ export function createBetaRequestRouter({
     // Browser schicken bei fetch von der Website immer Origin. Fremde Seiten werden abgewiesen.
     if (!origins.has(req.get('origin') || '')) return res.status(403).json({ error: 'Herkunft nicht erlaubt.', code: 'ORIGIN_INVALID' });
     if (!req.is('application/json')) return res.status(415).json({ error: 'Bitte als JSON senden.', code: 'UNSUPPORTED_MEDIA_TYPE' });
-    if (!controlPlaneClientConfiguration(env).enabled) return res.status(404).json({ error: 'Nicht gefunden.', code: 'NOT_FOUND' });
+    if (!signupEnabled(env)) return res.status(404).json({ error: 'Nicht gefunden.', code: 'NOT_FOUND' });
     return limiter(req, res, next);
-  }, express.json({ limit: '16kb' }), async (req, res, next) => {
-    // Unsichtbares Feld: Menschen lassen es leer. Bots bekommen „ok“, es wird nichts verschickt.
+  }, express.json({ limit: '16kb' }), async (req, res) => {
+    // Unsichtbares Feld: Menschen lassen es leer. Bots bekommen „ok“, es wird nichts gespeichert.
     if (typeof req.body?.website === 'string' && req.body.website.trim()) return res.json({ ok: true });
     const checked = validateBetaRequestInput(req.body);
     if (checked.error) return res.status(400).json({ error: checked.error, code: 'BETA_REQUEST_INVALID', field: checked.field });
     try {
-      const clientIp = normalizeClientIp(req.ip);
-      await callControlPlane('/internal/fachapp/signup/beta-request', { ...checked.value, ...(clientIp ? { clientIp } : {}) }, { env, messages: MESSAGES });
+      await submit(checked.value, { env });
       return res.json({ ok: true });
     } catch (error) {
-      if (error instanceof ControlPlaneClientError) {
-        if (error.status === 429) res.set('Retry-After', '600');
-        return res.status(error.status).json({ error: error.message, code: error.code });
-      }
-      return next(error);
+      // Nur das Speichern kann scheitern; Mailfehler fängt der Dienst selbst ab.
+      logger.error('Beta-Anfrage konnte nicht gespeichert werden', { error: error.message });
+      return res.status(503).json({ error: FAILED_MESSAGE, code: 'BETA_REQUEST_NOT_SAVED' });
     }
   });
 

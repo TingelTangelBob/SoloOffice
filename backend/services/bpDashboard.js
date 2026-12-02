@@ -102,3 +102,11 @@ export {
   operatorReply as antworteTicket,
   operatorUpdateStatus as setzeTicketStatus,
 } from './supportTickets.js';
+
+// ---------------------------------------------------------------- Beta-Anfragen (Vertrag Abschnitt 2)
+
+export {
+  listBetaRequests as listeBetaAnfragen,
+  decideBetaRequest as entscheideBetaAnfrage,
+  resendBetaInvitation as einladungErneut,
+} from './betaRequests.js';

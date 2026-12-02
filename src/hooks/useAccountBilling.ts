@@ -4,8 +4,8 @@ import type { AccountStatus } from '../types';
 
 /**
  * Ob Tarif und Abrechnung in dieser Installation verfügbar sind (gehosteter
- * Betrieb mit Control Plane, nie in der Demo) und ob die angemeldete Rolle sie
- * verwalten darf. Einmal je Sitzung geladen und geteilt, analog
+ * Betrieb, nie in der Demo), ob die angemeldete Rolle sie verwalten darf und
+ * ob die Abrechnung für diesen Workspace erst noch folgt (`billingPending`). Einmal je Sitzung geladen und geteilt, analog
  * `useSupportAvailability`.
  */
 const NOT_AVAILABLE: AccountStatus = { available: false, canManage: false };
@@ -19,7 +19,11 @@ function load(key: string): Promise<AccountStatus> {
   let request = pending.get(key);
   if (!request) {
     request = apiService.getAccountStatus()
-      .then(status => ({ available: Boolean(status.available), canManage: Boolean(status.available && status.canManage) }))
+      .then(status => ({
+        available: Boolean(status.available),
+        canManage: Boolean(status.available && status.canManage),
+        ...(status.available && status.billingPending ? { billingPending: true } : {}),
+      }))
       .catch(() => NOT_AVAILABLE)
       .then(value => { cache.set(key, value); return value; })
       .finally(() => { pending.delete(key); });

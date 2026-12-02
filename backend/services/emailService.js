@@ -8,7 +8,7 @@ import { runWithRequestContext } from '../utils/requestContext.js';
 import { customerEmailCopy, customerEmailDeliveryResult } from '../utils/customerEmailCopy.js';
 import { smtpTransportOptions } from '../utils/smtpSettings.js';
 import { describeInterest, normalizeReminderClaim } from '../shared/reminderClaim.js';
-import { controlPlaneClientConfiguration } from './controlPlaneClient.js';
+import { hostedInstance } from '../utils/signupConfig.js';
 import { assertSmtpTarget } from '../utils/smtpTarget.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -100,7 +100,7 @@ export const instanceSmtpConfigured = (env = process.env) => Boolean(String(env.
 
 /**
  * Darf ein Workspace ohne eigenen SMTP Kundenmails über den Instanz-SMTP
- * senden? Im gehosteten Betrieb (Control Plane angebunden) standardmäßig
+ * senden? Im gehosteten Betrieb standardmäßig
  * nicht, damit der Betreiber-Server kein Relay für fremde Inhalte wird.
  * Self-Hosting behält das bisherige Verhalten. `CUSTOMER_MAIL_INSTANCE_FALLBACK`
  * überschreibt beides ausdrücklich.
@@ -109,7 +109,7 @@ export const customerMailInstanceFallbackAllowed = (env = process.env) => {
   const flag = String(env.CUSTOMER_MAIL_INSTANCE_FALLBACK || '').trim().toLowerCase();
   if (flag === 'true') return true;
   if (flag === 'false') return false;
-  return !controlPlaneClientConfiguration(env).enabled;
+  return !hostedInstance(env);
 };
 
 const createInstanceTransporter = (env = process.env) => nodemailer.createTransport(smtpTransportOptions({
@@ -872,7 +872,7 @@ const countWorkspaces = async () => {
  * Instanz-SMTP dessen SMTP verwenden; dort ist der Workspace-Admin zugleich
  * Betreiber.
  */
-export const sendAccountEmail = async ({ fallbackWorkspaceId = null, to, subject, text, html }, { env = process.env, workspaceCount = countWorkspaces } = {}) => {
+export const sendAccountEmail = async ({ fallbackWorkspaceId = null, to, subject, text, html, replyTo }, { env = process.env, workspaceCount = countWorkspaces } = {}) => {
   if (instanceSmtpConfigured(env)) {
     const sender = instanceSenderInfo(env);
     if (!sender.email) throw new Error('Kein Absender für Kontomails konfiguriert (EMAIL_FROM).');
@@ -882,9 +882,10 @@ export const sendAccountEmail = async ({ fallbackWorkspaceId = null, to, subject
       subject,
       text,
       html: html || undefined,
+      ...(replyTo ? { replyTo } : {}),
     });
   }
-  if (fallbackWorkspaceId && !controlPlaneClientConfiguration(env).enabled && (await workspaceCount()) === 1) {
+  if (fallbackWorkspaceId && !hostedInstance(env) && (await workspaceCount()) === 1) {
     return sendSystemEmail({ workspaceId: fallbackWorkspaceId, to, subject, text, html });
   }
   throw new Error('Kontomails brauchen einen Mailserver der Instanz (SMTP_HOST). Workspace-Mailserver werden dafür nicht verwendet.');

@@ -10,6 +10,8 @@ import {
   validateBillingProfileInput,
 } from '../services/accountMapping.js';
 import { persistentRateLimit } from '../middleware/rateLimit.js';
+import { pool } from '../database.js';
+import { hostedInstance } from '../utils/signupConfig.js';
 
 /**
  * Tarif und Abrechnung aus der Fachapp.
@@ -18,12 +20,26 @@ import { persistentRateLimit } from '../middleware/rateLimit.js';
  * signierten Kanal für den Workspace der Sitzung auf. Nur die Workspace-Rolle
  * `owner` darf Konto-Aktionen auslösen (das Control Plane prüft die
  * mitgeschickte Rolle zusätzlich). `GET /status` darf jede angemeldete Rolle
- * rufen; ohne Control Plane (Self-Hosting) meldet es `available: false`.
+ * rufen; ohne gehosteten Betrieb (Self-Hosting) meldet es `available: false`.
+ *
+ * Workspaces aus der lokalen Registrierung (services/localSignup.js) haben noch
+ * kein Konto im Control Plane. Für sie meldet `/status` `billingPending: true`,
+ * und alle Konto-Aktionen antworten 409 `BILLING_PENDING` mit einem
+ * verständlichen Text, ohne das Control Plane zu fragen. Gleiches gilt im
+ * gehosteten Betrieb ganz ohne Control Plane.
  */
 
 const OWNER_ONLY_MESSAGE = 'Tarif und Abrechnung kann nur der Eigentümer des Workspace verwalten.';
 const BAD_REDIRECT_MESSAGE = 'Die Weiterleitung zum Zahlungsanbieter ist gerade nicht möglich. Bitte versuchen Sie es später erneut.';
 const PLAN_ID_PATTERN = /^[A-Za-z0-9_-]{1,80}$/;
+export const BILLING_PENDING_MESSAGE = 'Abrechnung folgt: Ihr Workspace ist freigeschaltet. Tarif und Zahlung richten wir später ein, bis dahin wird nichts berechnet.';
+
+/** Workspace stammt aus der lokalen Registrierung (kein Konto im Control Plane). */
+export async function isLocallyRegisteredWorkspace(workspaceId, db = pool) {
+  if (!workspaceId) return false;
+  const { rows } = await db.query('SELECT 1 FROM signup_registrations WHERE workspace_id = $1 LIMIT 1', [workspaceId]);
+  return rows.length > 0;
+}
 
 function relayContext(req) {
   return {
@@ -37,7 +53,13 @@ function relayContext(req) {
   };
 }
 
+function billingPendingResponse(res) {
+  return res.status(409).json({ error: BILLING_PENDING_MESSAGE, code: 'BILLING_PENDING' });
+}
+
 function handleError(res, error, next) {
+  // Das Control Plane kennt den Workspace nicht: wie ein lokal angelegter behandeln.
+  if (error instanceof ControlPlaneClientError && error.code === 'WORKSPACE_NOT_BOUND') return billingPendingResponse(res);
   if (error instanceof ControlPlaneClientError) return res.status(error.status).json({ error: error.message, code: error.code });
   return next(error);
 }
@@ -55,20 +77,40 @@ export function createAccountRouter({
     keyGenerator: req => req.auth?.userId || req.ip,
   }),
   env = process.env,
+  isLocalWorkspace = isLocallyRegisteredWorkspace,
 } = {}) {
   const router = express.Router();
   router.use(limiter);
 
-  router.get('/status', (req, res) => {
-    const configuration = controlPlaneClientConfiguration(env);
-    return res.json({
-      available: configuration.enabled,
-      canManage: configuration.enabled && req.auth?.role === 'owner',
-      ...(configuration.enabled ? {} : { reason: configuration.reason }),
-    });
+  const billingPending = async req => {
+    if (!hostedInstance(env)) return false;
+    if (!controlPlaneClientConfiguration(env).enabled) return true;
+    return isLocalWorkspace(req.auth?.workspaceId);
+  };
+
+  router.get('/status', async (req, res, next) => {
+    try {
+      const configuration = controlPlaneClientConfiguration(env);
+      const isOwner = req.auth?.role === 'owner';
+      if (await billingPending(req)) return res.json({ available: true, canManage: isOwner, billingPending: true });
+      return res.json({
+        available: configuration.enabled,
+        canManage: configuration.enabled && isOwner,
+        ...(configuration.enabled ? {} : { reason: configuration.reason }),
+      });
+    } catch (error) {
+      return next(error);
+    }
   });
 
   router.use(requireOwner);
+  router.use(async (req, res, next) => {
+    try {
+      return (await billingPending(req)) ? billingPendingResponse(res) : next();
+    } catch (error) {
+      return next(error);
+    }
+  });
 
   const call = (action, req, extra) => callAccountAction(action, relayContext(req), extra, { env });
 

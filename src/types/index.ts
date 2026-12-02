@@ -1333,6 +1333,11 @@ export interface AccountStatus {
   available: boolean;
   /** Nur der Eigentümer darf Tarif und Abrechnung verwalten. */
   canManage: boolean;
+  /**
+   * Workspace wurde in der Fachapp selbst angelegt (ohne Konto im Control
+   * Plane): Tarif und Zahlung folgen später, bis dahin gibt es nichts zu verwalten.
+   */
+  billingPending?: boolean;
   reason?: string;
 }
 

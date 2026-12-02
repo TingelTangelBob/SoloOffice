@@ -25,7 +25,7 @@ function jsonResponse(status, body) {
 }
 
 /** Startet die Route mit ersetztem fetch; `role` steht in `req.auth`. */
-async function withServer({ role = 'owner', env = CONFIGURED_ENV, fetchImpl }, run) {
+async function withServer({ role = 'owner', env = CONFIGURED_ENV, fetchImpl, localWorkspace = false }, run) {
   const originalFetch = globalThis.fetch;
   const calls = [];
   const realFetch = originalFetch;
@@ -47,7 +47,7 @@ async function withServer({ role = 'owner', env = CONFIGURED_ENV, fetchImpl }, r
       req.auth = { userId: 'u1', workspaceId: WORKSPACE_ID, role, workspace: { name: 'Muster GmbH' }, user: { email: 'inhaber@example.test', displayName: 'Ina Inhaber' } };
       next();
     });
-    app.use('/api/account', createAccountRouter({ limiter: (_req, _res, next) => next(), env: process.env }));
+    app.use('/api/account', createAccountRouter({ limiter: (_req, _res, next) => next(), env: process.env, isLocalWorkspace: async () => localWorkspace }));
     server.on('request', app);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -85,6 +85,41 @@ test('GET /status: jede Rolle darf fragen, canManage nur für den Eigentümer', 
   });
   await withServer({ role: 'viewer', fetchImpl: unused }, async ({ request }) => {
     assert.deepEqual((await request('GET', '/status')).body, { available: true, canManage: false });
+  });
+});
+
+test('lokal registrierter Workspace: status meldet „Abrechnung folgt“, Aktionen 409 ohne Control-Plane-Aufruf', async () => {
+  const unused = async () => { throw new Error('kein Aufruf'); };
+  await withServer({ role: 'owner', localWorkspace: true, fetchImpl: unused }, async ({ request, calls }) => {
+    assert.deepEqual((await request('GET', '/status')).body, { available: true, canManage: true, billingPending: true });
+    for (const [method, path, body] of [['GET', '/', null], ['GET', '/plans'], ['POST', '/checkout', { planId: 'pro' }], ['POST', '/portal'], ['GET', '/billing-history'], ['POST', '/referrals']]) {
+      const result = await request(method, path, body);
+      assert.equal(result.status, 409, `${method} ${path}`);
+      assert.equal(result.body.code, 'BILLING_PENDING');
+      assert.match(result.body.error, /Abrechnung folgt/);
+    }
+    assert.equal(calls.length, 0);
+  });
+  await withServer({ role: 'viewer', localWorkspace: true, fetchImpl: unused }, async ({ request }) => {
+    assert.deepEqual((await request('GET', '/status')).body, { available: true, canManage: false, billingPending: true });
+    assert.equal((await request('GET', '/')).status, 403);
+  });
+});
+
+test('gehostet ohne Control Plane (SIGNUP_ENABLED): „Abrechnung folgt“ statt Fehler', async () => {
+  const env = { CONTROL_PLANE_URL: '', CONTROL_PLANE_INTERNAL_SECRET: '', SIGNUP_ENABLED: 'true' };
+  await withServer({ role: 'owner', env, fetchImpl: async () => { throw new Error('kein Aufruf'); } }, async ({ request, calls }) => {
+    assert.deepEqual((await request('GET', '/status')).body, { available: true, canManage: true, billingPending: true });
+    assert.equal((await request('GET', '/')).body.code, 'BILLING_PENDING');
+    assert.equal(calls.length, 0);
+  });
+});
+
+test('Control Plane kennt den Workspace nicht: 409 BILLING_PENDING statt Fehlermeldung des Kanals', async () => {
+  await withServer({ role: 'owner', fetchImpl: async () => jsonResponse(422, { error: 'nicht gebunden', code: 'WORKSPACE_NOT_BOUND' }) }, async ({ request }) => {
+    const result = await request('GET', '/');
+    assert.equal(result.status, 409);
+    assert.equal(result.body.code, 'BILLING_PENDING');
   });
 });
 

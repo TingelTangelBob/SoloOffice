@@ -86,6 +86,22 @@ export function pruefeTicketStatus(body) {
   return { status: body.status, benachrichtigen: body.benachrichtigen === true };
 }
 
+const BETA_STATUS_FILTER = new Set(['offen', 'angenommen', 'abgelehnt', 'alle']);
+const akteurGueltig = wert => typeof wert === 'string' && wert.trim().length >= 1 && wert.length <= 200;
+
+export function pruefeBetaEntscheidung(body) {
+  if (!nurSchluessel(body, ['vorgangId', 'entscheidung', 'akteur', 'absageMail'])) return null;
+  if (!isUuid(body.vorgangId) || !['annehmen', 'ablehnen'].includes(body.entscheidung) || !akteurGueltig(body.akteur)) return null;
+  if (body.absageMail !== undefined && typeof body.absageMail !== 'boolean') return null;
+  return { vorgangId: body.vorgangId, entscheidung: body.entscheidung, akteur: body.akteur.trim(), absageMail: body.absageMail === true };
+}
+
+export function pruefeBetaEinladungErneut(body) {
+  if (!nurSchluessel(body, ['vorgangId', 'akteur'])) return null;
+  if (!isUuid(body.vorgangId) || !akteurGueltig(body.akteur)) return null;
+  return { vorgangId: body.vorgangId, akteur: body.akteur.trim() };
+}
+
 /**
  * @param {{ leseHash: Buffer, adminHash?: Buffer | null, dienst?: typeof standardDienst, limit?: number }} optionen
  */
@@ -134,8 +150,40 @@ export function createBpDashboardApp({ leseHash, adminHash = null, dienst = stan
     }
   });
 
+  // Beta-Anfragen (Vertrag Abschnitt 2): Lesen mit dem Leseschlüssel.
+  router.get('/beta-anfragen', lesen, async (req, res, next) => {
+    const status = req.query.status ?? 'alle';
+    const offset = leseOffset(req.query.offset);
+    if (typeof status !== 'string' || !BETA_STATUS_FILTER.has(status) || offset === null) return fehler(res, 400, 'invalid_request');
+    try {
+      return res.json(await dienst.listeBetaAnfragen({ status, offset }));
+    } catch (error) {
+      return dienstFehler(res, error, next);
+    }
+  });
+
   if (adminHash) {
     const administration = bpDashboardTokenAuth(adminHash);
+
+    router.post('/beta-anfragen/:id/entscheidung', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      const eingabe = pruefeBetaEntscheidung(req.body);
+      if (!isUuid(req.params.id) || !eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.entscheideBetaAnfrage({ requestId: req.params.id, ...eingabe }));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
+
+    router.post('/beta-anfragen/:id/einladung-erneut', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      const eingabe = pruefeBetaEinladungErneut(req.body);
+      if (!isUuid(req.params.id) || !eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.einladungErneut({ requestId: req.params.id, ...eingabe }));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
 
     router.post('/tickets/:id/nachrichten', administration, express.json({ limit: '64kb' }), async (req, res, next) => {
       if (!isUuid(req.params.id)) return fehler(res, 400, 'invalid_request');

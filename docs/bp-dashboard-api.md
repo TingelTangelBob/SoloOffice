@@ -8,7 +8,7 @@ Nur der gehostete Betrieb braucht sie. Self-Hosting-Installationen lassen sie au
 
 - Die Schnittstelle ist ein **eigener Listener** (`backend/bpDashboardListener.js`) mit eigenem Express-Objekt. Sie hängt nicht an der öffentlichen API, und der Reverse-Proxy reicht sie nicht nach außen durch.
 - **Ohne Container** lauscht sie standardmäßig auf `127.0.0.1`. **Im Container** lauscht sie auf Port 3012 aller Adressen. Compose veröffentlicht diesen Port nur auf `127.0.0.1` des Servers, siehe `docker-compose.saas.yml`. Das Dashboard erreicht ihn per SSH-Tunnel.
-- Es gibt **zwei getrennte Schlüssel**. Der Leseschlüssel gilt für alle lesenden Endpunkte (`GET /kunden`, `GET /tickets*`). Der Administrationsschlüssel gilt für alles, was etwas ändert, und für `/workspaces*`. Ein Schlüssel öffnet nie die Endpunkte des anderen. Die Fachapp kennt von beiden nur den SHA-256-Hash. Die Schlüssel selbst liegen ausschließlich im BP-Dashboard.
+- Es gibt **zwei getrennte Schlüssel**. Der Leseschlüssel gilt für alle lesenden Endpunkte (`GET /kunden`, `GET /tickets*`, `GET /beta-anfragen`). Der Administrationsschlüssel gilt für alles, was etwas ändert, und für `/workspaces*`. Ein Schlüssel öffnet nie die Endpunkte des anderen. Die Fachapp kennt von beiden nur den SHA-256-Hash. Die Schlüssel selbst liegen ausschließlich im BP-Dashboard.
 - Das Ratenlimit liegt bei 120 Anfragen pro Minute und wird nur im Prozessspeicher gezählt.
 - Jede Antwort trägt `Cache-Control: no-store`. Fehler kommen ohne Details zurück: `unauthorized`, `invalid_request`, `not_found`, `conflict`, `internal_error`.
 
@@ -25,6 +25,9 @@ Basis: `/api/bp-dashboard/v1`, Authentifizierung mit `Authorization: Bearer <Sch
 | `GET /tickets/:id` | Lesen | `{ verfuegbar: true, ticket: Ticket, nachrichten: [{ id, authorType, authorName, body, createdAt }] }` |
 | `POST /tickets/:id/nachrichten` | Administration | Body `{ body, benachrichtigen? }`, Antwort `201` mit Detail, `nachrichtId` und `mail` |
 | `PATCH /tickets/:id` | Administration | Body `{ status: 'open' \| 'pending' \| 'resolved', benachrichtigen? }`, Antwort Detail mit `mail` |
+| `GET /beta-anfragen?status=offen\|angenommen\|abgelehnt\|alle&offset=<n>` | Lesen | `{ anfragen: Anfrage[], weiter: number \| null }`, höchstens 200 pro Seite, neueste zuerst |
+| `POST /beta-anfragen/:id/entscheidung` | Administration | Body `{ vorgangId, entscheidung: 'annehmen' \| 'ablehnen', akteur, absageMail? }`, Antwort `{ anfrage: Anfrage }` |
+| `POST /beta-anfragen/:id/einladung-erneut` | Administration | Body `{ vorgangId, akteur }`, Antwort `{ anfrage: Anfrage }` |
 
 - **Kunden:** Ein Kunde ist ein Workspace, so festgelegt in Entscheidung E1. `email` ist die Adresse des Eigentümers. Ist der Eigentümer noch nicht angemeldet, bleibt `email` leer.
 - **Sperren:** Die Fachapp setzt den Status in einer Datenbanktransaktion und ruft dabei nichts außerhalb auf. `vorgangId` dient als Idempotenz-Schlüssel (`bp-dashboard:<vorgangId>`). Dieselbe `vorgangId` mit gleichem Inhalt wird als Wiederholung behandelt. Dieselbe `vorgangId` mit anderem Inhalt ergibt `409`. Ein unbekannter Workspace ergibt `404`. Gesperrte Workspaces bleiben lesbar und exportierbar.
@@ -33,6 +36,13 @@ Basis: `/api/bp-dashboard/v1`, Authentifizierung mit `Authorization: Bearer <Sch
   - Mails an den Kunden: Beim neuen Ticket geht immer eine Eingangsbestätigung raus. Antwort und „gelöst“ gehen nur bei `benachrichtigen: true` raus. Das Dashboard verschickt Antworten in der Regel selbst und schickt `false`. Versendet wird über den Mailserver der Instanz (`SMTP_HOST`), immer nach dem Commit. Ein Mailfehler ändert am Ticket nichts.
   - Der Listener liest Tickets aller Workspaces über einen transaktionslokalen Betreiberschalter (`app.operator_scope`). Aus einer Kundensitzung gilt die übliche Workspace-RLS.
   - In der Fachapp ist der Support-Bereich sichtbar, sobald der Listener eingerichtet ist. `SUPPORT_TICKETS_ENABLED=true|false` überschreibt das.
+- **Beta-Anfragen:** Das Formular der Website schickt an `POST /api/signup/beta-request` der Fachapp. Die Fachapp speichert die Anfrage (Migration 068, Tabelle `beta_requests`), schickt eine Mail an `BETA_REQUEST_EMAIL` (Reply-To ist der Interessent) und eine Bestätigung an den Interessenten, höchstens eine je Adresse und 24 Stunden. `Anfrage` hat die Felder `id`, `art` (`einladung`, `warteliste`), `email`, `nutzung` (`allein`, `team` oder `null`), `nachricht`, `status` (`offen`, `angenommen`, `abgelehnt`), `erstellt`, `entschieden`, `entschiedenVon`, `einladungVersendet`, `einladungGueltigBis`, `einladungEingeloest`.
+  - `annehmen` erzeugt einen Einladungscode, 14 Tage gültig und einmal nutzbar. Gespeichert wird nur der SHA-256-Hash (Tabelle `registration_invites`). Der Interessent bekommt `<APP_BASE_URL>/?einladung=<code>`. Löst er ihn bei der Registrierung ein, steht die Zeit in `einladungEingeloest`.
+  - `ablehnen` schickt nur bei `absageMail: true` eine kurze Absage.
+  - `einladung-erneut` gilt nur für angenommene, noch nicht eingelöste Anfragen. Der alte Code wird ungültig. Sonst `409`.
+  - Idempotenz über `vorgangId` (Tabelle `beta_request_operations`): gleiche `vorgangId` mit gleichem Inhalt ist eine Wiederholung ohne neue Mail, mit anderem Inhalt `409`. Eine schon anders entschiedene Anfrage ergibt `409`.
+  - Mails gehen erst nach dem Commit raus. Scheitert die Einladungsmail, bleibt die Entscheidung stehen und `einladungVersendet` leer; `einladung-erneut` holt sie nach.
+- **Registrierung:** Läuft ohne Control Plane in der Fachapp (`/api/signup/*`, Tabelle `signup_registrations`): Adresse bestätigen, danach legt die Fachapp den Workspace direkt an und schickt die Eigentümer-Einladung. Es gibt keinen Checkout. Für solche Workspaces zeigt „Tarif & Abrechnung“ „Abrechnung folgt“, bis Tarif und Zahlung eingerichtet sind. Schalter: `SIGNUP_ENABLED`, `SIGNUP_REGISTRATION_MODE` (`invite_only` oder `open`).
 
 ## Einrichten auf dem Server
 
