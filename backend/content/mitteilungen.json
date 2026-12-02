@@ -6,7 +6,7 @@
       "id": "release-1.0.0-beta.2",
       "version": "1.0.0-beta.2",
       "title": "Neu in Version 1.0.0-beta.2",
-      "body": "Support-Anfragen, Registrierung und Beta-Anfragen laufen jetzt direkt in der App. Die EÜR-Prognose zeigt tatsächliche, automatische und geplante Werte und berücksichtigt Fixkosten passend zur Besteuerungsart. Dazu kommen Hinweise zu XRechnung, tägliche Backups und einige Verbesserungen im Betrieb.",
+      "body": "- Support-Anfragen, Registrierung und Beta-Anfragen laufen direkt in der App.\n- EÜR-Prognose: tatsächliche, automatische und geplante Werte. Fixkosten passend zur Besteuerungsart.\n- XRechnung: Zahlungshinweise werden immer ausgegeben.\n- Betrieb: tägliche Backups und eine Begrenzung der Workspace-Anzahl.",
       "released_at": "2026-12-02T12:00:00Z"
     }
   ]
