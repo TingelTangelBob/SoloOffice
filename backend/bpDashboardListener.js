@@ -5,6 +5,7 @@ import express from 'express';
 import { bpDashboardTokenAuth } from './middleware/bpDashboardTokenAuth.js';
 import * as standardDienst from './services/bpDashboard.js';
 import { ControlPlaneOperationError, isUuid } from './services/controlPlaneWorkspaces.js';
+import { OPERATOR_STATUSES } from './services/supportTickets.js';
 import { leseBpDashboardKonfiguration } from './utils/bpDashboardConfig.js';
 import logger from './utils/logger.js';
 
@@ -50,6 +51,65 @@ function pruefeStatusAnfrage(body) {
   return { vorgangId, status, reason };
 }
 
+const FEHLER_CODES = { 400: 'invalid_request', 404: 'not_found', 409: 'conflict' };
+
+/** Fachliche Fehler der Dienste (mit `status`) im Vertragsformat, alles andere ist intern. */
+function dienstFehler(res, error, next) {
+  const status = Number(error?.status);
+  if (FEHLER_CODES[status]) return fehler(res, status, FEHLER_CODES[status]);
+  return next(error);
+}
+
+function nurSchluessel(body, erlaubt) {
+  return Boolean(body) && typeof body === 'object' && !Array.isArray(body)
+    && Object.keys(body).every(key => erlaubt.includes(key));
+}
+
+function leseOffset(wert) {
+  if (wert === undefined) return 0;
+  if (typeof wert !== 'string' || !/^\d{1,7}$/.test(wert)) return null;
+  const zahl = Number(wert);
+  return zahl <= 1_000_000 ? zahl : null;
+}
+
+const benachrichtigenGueltig = body => body.benachrichtigen === undefined || typeof body.benachrichtigen === 'boolean';
+
+export function pruefeTicketNachricht(body) {
+  if (!nurSchluessel(body, ['body', 'benachrichtigen']) || !benachrichtigenGueltig(body)) return null;
+  if (typeof body.body !== 'string' || !body.body.trim() || body.body.length > 10_000) return null;
+  return { body: body.body, benachrichtigen: body.benachrichtigen === true };
+}
+
+export function pruefeTicketStatus(body) {
+  if (!nurSchluessel(body, ['status', 'benachrichtigen']) || !benachrichtigenGueltig(body)) return null;
+  if (!OPERATOR_STATUSES.includes(body.status)) return null;
+  return { status: body.status, benachrichtigen: body.benachrichtigen === true };
+}
+
+const BETA_STATUS_FILTER = new Set(['offen', 'angenommen', 'abgelehnt', 'alle']);
+const akteurGueltig = wert => typeof wert === 'string' && wert.trim().length >= 1 && wert.length <= 200;
+
+export function pruefeBetaEntscheidung(body) {
+  if (!nurSchluessel(body, ['vorgangId', 'entscheidung', 'akteur', 'absageMail'])) return null;
+  if (!isUuid(body.vorgangId) || !['annehmen', 'ablehnen'].includes(body.entscheidung) || !akteurGueltig(body.akteur)) return null;
+  if (body.absageMail !== undefined && typeof body.absageMail !== 'boolean') return null;
+  return { vorgangId: body.vorgangId, entscheidung: body.entscheidung, akteur: body.akteur.trim(), absageMail: body.absageMail === true };
+}
+
+export function pruefeBetaEinladungErneut(body) {
+  if (!nurSchluessel(body, ['vorgangId', 'akteur'])) return null;
+  if (!isUuid(body.vorgangId) || !akteurGueltig(body.akteur)) return null;
+  return { vorgangId: body.vorgangId, akteur: body.akteur.trim() };
+}
+
+export function pruefeWorkspaceAnlage(body) {
+  if (!nurSchluessel(body, ['accountId', 'reason', 'akteur', 'vorgangId'])) return null;
+  const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+  if (!isUuid(body.accountId) || reason.length < 3 || reason.length > 200 || !akteurGueltig(body.akteur)) return null;
+  if (body.vorgangId !== undefined && !isUuid(body.vorgangId)) return null;
+  return { accountId: body.accountId.toLowerCase(), reason, akteur: body.akteur.trim(), vorgangId: body.vorgangId ? body.vorgangId.toLowerCase() : null };
+}
+
 /**
  * @param {{ leseHash: Buffer, adminHash?: Buffer | null, dienst?: typeof standardDienst, limit?: number }} optionen
  */
@@ -77,8 +137,103 @@ export function createBpDashboardApp({ leseHash, adminHash = null, dienst = stan
     }
   });
 
+  // Tickets (Vertrag Abschnitt 1): Lesen mit dem Leseschlüssel.
+  router.get('/tickets', lesen, async (req, res, next) => {
+    const offset = leseOffset(req.query.offset);
+    if (offset === null) return fehler(res, 400, 'invalid_request');
+    try {
+      return res.json(await dienst.listeTickets({ offset }));
+    } catch (error) {
+      return dienstFehler(res, error, next);
+    }
+  });
+
+  router.get('/tickets/:id', lesen, async (req, res, next) => {
+    if (!isUuid(req.params.id)) return fehler(res, 400, 'invalid_request');
+    try {
+      const detail = await dienst.leseTicket(req.params.id);
+      return detail ? res.json(detail) : fehler(res, 404, 'not_found');
+    } catch (error) {
+      return dienstFehler(res, error, next);
+    }
+  });
+
+  // Kennzahlen (Vertrag Abschnitt 3), Format `dashboard-kennzahlen/v1`.
+  router.get('/kennzahlen', lesen, async (_req, res, next) => {
+    try {
+      return res.json(await dienst.leseKennzahlen());
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  // Beta-Anfragen (Vertrag Abschnitt 2): Lesen mit dem Leseschlüssel.
+  router.get('/beta-anfragen', lesen, async (req, res, next) => {
+    const status = req.query.status ?? 'alle';
+    const offset = leseOffset(req.query.offset);
+    if (typeof status !== 'string' || !BETA_STATUS_FILTER.has(status) || offset === null) return fehler(res, 400, 'invalid_request');
+    try {
+      return res.json(await dienst.listeBetaAnfragen({ status, offset }));
+    } catch (error) {
+      return dienstFehler(res, error, next);
+    }
+  });
+
   if (adminHash) {
     const administration = bpDashboardTokenAuth(adminHash);
+
+    // Workspace anlegen (Vertrag Abschnitt 4).
+    router.post('/workspaces/anlegen', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      const eingabe = pruefeWorkspaceAnlage(req.body);
+      if (!eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.legeWorkspaceAn(eingabe));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
+
+    router.post('/beta-anfragen/:id/entscheidung', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      const eingabe = pruefeBetaEntscheidung(req.body);
+      if (!isUuid(req.params.id) || !eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.entscheideBetaAnfrage({ requestId: req.params.id, ...eingabe }));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
+
+    router.post('/beta-anfragen/:id/einladung-erneut', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      const eingabe = pruefeBetaEinladungErneut(req.body);
+      if (!isUuid(req.params.id) || !eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.einladungErneut({ requestId: req.params.id, ...eingabe }));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
+
+    router.post('/tickets/:id/nachrichten', administration, express.json({ limit: '64kb' }), async (req, res, next) => {
+      if (!isUuid(req.params.id)) return fehler(res, 400, 'invalid_request');
+      const eingabe = pruefeTicketNachricht(req.body);
+      if (!eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.status(201).json(await dienst.antworteTicket({ ticketId: req.params.id, ...eingabe }));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
+
+    router.patch('/tickets/:id', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      if (!isUuid(req.params.id)) return fehler(res, 400, 'invalid_request');
+      const eingabe = pruefeTicketStatus(req.body);
+      if (!eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.setzeTicketStatus({ ticketId: req.params.id, ...eingabe }));
+      } catch (error) {
+        return dienstFehler(res, error, next);
+      }
+    });
 
     router.get('/workspaces', administration, async (_req, res, next) => {
       try {

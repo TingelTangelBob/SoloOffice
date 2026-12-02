@@ -180,6 +180,78 @@ function greetingFor(name) {
   return name ? `Guten Tag ${name},` : 'Guten Tag,';
 }
 
+const TICKET_CATEGORY_LABELS = {
+  question: 'Frage zur Nutzung',
+  bug: 'Fehler / Problem',
+  billing: 'Konto & Abrechnung',
+  feature: 'Wunsch / Anregung',
+  other: 'Sonstiges',
+};
+
+export function ticketCategoryLabel(category) {
+  return TICKET_CATEGORY_LABELS[category] || TICKET_CATEGORY_LABELS.other;
+}
+
+/** Ticketnummer für Mails und Oberfläche, z. B. `T-17`. */
+export function ticketReference(ticket) {
+  return `T-${ticket?.ticket_number ?? ticket?.ticketNumber ?? '?'}`;
+}
+
+/**
+ * Mails rund um Support-Tickets und die Registrierung. Übernommen aus dem
+ * Control Plane (`emailTemplates.js`), damit Kunden dieselben Texte erhalten.
+ */
+export const accountMails = {
+  ticketReceived({ email, ticket, ticketUrl, firstMessage }) {
+    const ref = ticketReference(ticket);
+    const body = renderSystemEmail({
+      title: `Anfrage ${ref} eingegangen`,
+      preheader: `Wir haben Ihre Anfrage „${ticket.subject}“ erhalten.`,
+      greeting: greetingFor(ticket.requester_name),
+      paragraphs: ['vielen Dank für Ihre Nachricht. Wir haben Ihre Anfrage erhalten und melden uns so bald wie möglich – in der Regel innerhalb eines Werktags.'],
+      details: [
+        { label: 'Ticket', value: ref },
+        { label: 'Betreff', value: ticket.subject },
+        { label: 'Kategorie', value: ticketCategoryLabel(ticket.category) },
+        ...(firstMessage ? [{ label: 'Ihre Nachricht', value: firstMessage.length > 600 ? `${firstMessage.slice(0, 600)} …` : firstMessage }] : []),
+      ],
+      cta: ticketUrl ? { label: 'Anfrage ansehen', url: ticketUrl } : undefined,
+      outro: ['Antworten Sie bitte nicht auf diese automatische Mail; Rückfragen stellen Sie am einfachsten direkt im Ticket.'],
+      reason: 'Sie erhalten diese E-Mail, weil Sie eine Support-Anfrage an SoloOffice gestellt haben.',
+      recipient: email,
+    });
+    return { subject: `[${ref}] Ihre Anfrage: ${ticket.subject}`, ...body };
+  },
+
+  ticketReply({ email, ticket, ticketUrl, reply, authorName }) {
+    const ref = ticketReference(ticket);
+    const body = renderSystemEmail({
+      title: `Neue Antwort zu ${ref}`,
+      preheader: `${authorName || 'Der SoloOffice-Support'} hat auf „${ticket.subject}“ geantwortet.`,
+      greeting: greetingFor(ticket.requester_name),
+      paragraphs: [`zu Ihrer Anfrage „${ticket.subject}“ gibt es eine neue Antwort:`, reply],
+      cta: ticketUrl ? { label: 'Antworten', url: ticketUrl } : undefined,
+      outro: ['Antworten Sie bitte nicht auf diese automatische Mail; Ihre Rückmeldung geben Sie direkt im Ticket ab.'],
+      reason: 'Sie erhalten diese E-Mail, weil es eine neue Antwort auf Ihre Support-Anfrage gibt.',
+      recipient: email,
+    });
+    return { subject: `[${ref}] Antwort: ${ticket.subject}`, ...body };
+  },
+
+  ticketResolved({ email, ticket, ticketUrl }) {
+    const ref = ticketReference(ticket);
+    const body = renderSystemEmail({
+      title: `Anfrage ${ref} gelöst`,
+      greeting: greetingFor(ticket.requester_name),
+      paragraphs: [`wir haben Ihre Anfrage „${ticket.subject}“ als gelöst markiert. Falls noch etwas offen ist, antworten Sie einfach im Ticket – es wird dann automatisch wieder geöffnet.`],
+      cta: ticketUrl ? { label: 'Anfrage ansehen', url: ticketUrl } : undefined,
+      reason: 'Sie erhalten diese E-Mail, weil Ihre Support-Anfrage bei SoloOffice abgeschlossen wurde.',
+      recipient: email,
+    });
+    return { subject: `[${ref}] Gelöst: ${ticket.subject}`, ...body };
+  },
+};
+
 /** Die Systemmails der Fachanwendung. Jede liefert {subject, html, text}. */
 export const systemMails = {
   verification({ email, link, name }) {

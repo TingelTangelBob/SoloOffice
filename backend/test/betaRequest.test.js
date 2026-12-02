@@ -3,33 +3,29 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
 import { createBetaRequestRouter, validateBetaRequestInput } from '../routes/betaRequest.js';
-import { verifyControlPlaneRequest } from '../utils/controlPlaneAuth.js';
+import {
+  anfrageView,
+  betaInvitationMail,
+  betaRejectionMail,
+  betaRequestMail,
+  betaRequestRecipient,
+  operationHash,
+  submitBetaRequest,
+} from '../services/betaRequests.js';
 
-const SECRET = 's'.repeat(48);
-const ENV = { CONTROL_PLANE_URL: 'http://cp:4100', CONTROL_PLANE_INTERNAL_SECRET: SECRET };
+const ENV = { SIGNUP_ENABLED: 'true' };
 const ORIGIN = 'https://solooffice.de';
 
-function jsonResponse(status, body) {
-  return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) };
-}
-
-async function withServer({ env = ENV, fetchImpl = async () => jsonResponse(200, { ok: true }), limiter = (_req, _res, next) => next() } = {}, run) {
-  const realFetch = globalThis.fetch;
+async function withServer({ env = ENV, submit, limiter = (_req, _res, next) => next() } = {}, run) {
   const calls = [];
-  globalThis.fetch = async (url, init) => {
-    if (String(url).startsWith('http://cp:4100')) {
-      calls.push({ url: String(url), init, body: JSON.parse(init.body) });
-      return fetchImpl(String(url), init);
-    }
-    return realFetch(url, init);
-  };
+  const fake = submit || (async value => { calls.push(value); return { ok: true }; });
   const app = express();
   app.set('trust proxy', 1);
-  app.use('/api/signup/beta-request', createBetaRequestRouter({ limiter, env }));
+  app.use('/api/signup/beta-request', createBetaRequestRouter({ limiter, env, submit: async (value, options) => { if (submit) calls.push(value); return fake(value, options); } }));
   const server = http.createServer(app);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/api/signup/beta-request`;
-  const request = (body, { origin = ORIGIN, method = 'POST', contentType = 'application/json', headers = {} } = {}) => realFetch(base, {
+  const request = (body, { origin = ORIGIN, method = 'POST', contentType = 'application/json', headers = {} } = {}) => fetch(base, {
     method,
     headers: { ...(origin ? { Origin: origin } : {}), ...(contentType ? { 'Content-Type': contentType } : {}), ...headers },
     ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
@@ -37,9 +33,25 @@ async function withServer({ env = ENV, fetchImpl = async () => jsonResponse(200,
   try {
     await run({ request, calls });
   } finally {
-    globalThis.fetch = realFetch;
     await new Promise(resolve => server.close(resolve));
   }
+}
+
+/**
+ * Kleine Ersatzdatenbank für submitBetaRequest: merkt Einfügungen und
+ * beantwortet die Frage nach einer Bestätigung in den letzten 24 Stunden.
+ */
+function fakeSubmitDb({ recentConfirmation = false } = {}) {
+  const queries = [];
+  return {
+    queries,
+    async query(sql, params = []) {
+      queries.push({ sql, params });
+      if (/INSERT INTO beta_requests/.test(sql)) return { rows: [{ id: '11111111-1111-4111-8111-111111111111', kind: params[0], email: params[1], usage: params[2], message: params[3], status: 'offen', created_at: new Date() }] };
+      if (/confirmation_sent_at/.test(sql) && /SELECT/.test(sql)) return { rows: recentConfirmation ? [{ one: 1 }] : [] };
+      return { rows: [], rowCount: 1 };
+    },
+  };
 }
 
 test('Eingabeprüfung: Adresse Pflicht, Nachricht begrenzt, Art und Nutzung bereinigt', () => {
@@ -51,29 +63,14 @@ test('Eingabeprüfung: Adresse Pflicht, Nachricht begrenzt, Art und Nutzung bere
   assert.deepEqual(validateBetaRequestInput({ email: 'a@b.de', kind: 'x', usage: 'y' }).value, { kind: 'einladung', email: 'a@b.de', usage: '', message: '' });
 });
 
-test('Gültige Anfrage von solooffice.de geht signiert ans Control Plane, CORS ohne Cookies', async () => {
+test('Gültige Anfrage von solooffice.de wird lokal gespeichert, CORS ohne Cookies', async () => {
   await withServer({}, async ({ request, calls }) => {
     const res = await request({ email: 'max@example.de', usage: 'allein', message: 'Hallo' });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { ok: true });
     assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
     assert.equal(res.headers.get('access-control-allow-credentials'), null);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, 'http://cp:4100/internal/fachapp/signup/beta-request');
-    assert.equal(calls[0].body.email, 'max@example.de');
-    assert.equal(calls[0].body.kind, 'einladung');
-    assert.equal(calls[0].body.clientIp, '127.0.0.1');
-    const headers = Object.fromEntries(Object.entries(calls[0].init.headers).map(([k, v]) => [k.toLowerCase(), v]));
-    const check = verifyControlPlaneRequest({
-      secret: SECRET,
-      timestamp: headers['x-control-plane-timestamp'],
-      signature: headers['x-control-plane-signature'],
-      idempotencyKey: 'egal',
-      method: 'POST',
-      path: '/internal/fachapp/signup/beta-request',
-      body: calls[0].init.body,
-    });
-    assert.equal(check.ok, true);
+    assert.deepEqual(calls, [{ kind: 'einladung', email: 'max@example.de', usage: 'allein', message: 'Hallo' }]);
   });
 });
 
@@ -88,7 +85,7 @@ test('Preflight nur für erlaubte Herkunft', async () => {
   });
 });
 
-test('Fremde oder fehlende Herkunft, falscher Typ und Honeypot erreichen das Control Plane nicht', async () => {
+test('Fremde oder fehlende Herkunft, falscher Typ und Honeypot werden nicht gespeichert', async () => {
   await withServer({}, async ({ request, calls }) => {
     assert.equal((await request({ email: 'a@b.de' }, { origin: 'https://evil.example' })).status, 403);
     assert.equal((await request({ email: 'a@b.de' }, { origin: null })).status, 403);
@@ -102,25 +99,66 @@ test('Fremde oder fehlende Herkunft, falscher Typ und Honeypot erreichen das Con
   });
 });
 
-test('Ohne Control Plane 404, Ausfall der Gegenseite ohne Registrierungs-Wortlaut', async () => {
-  await withServer({ env: {} }, async ({ request }) => {
+test('Ohne eingeschaltete Registrierung 404, Speicherfehler mit Hinweis auf info@solooffice.de', async () => {
+  await withServer({ env: { SIGNUP_ENABLED: 'false', CONTROL_PLANE_URL: 'http://cp:4100', CONTROL_PLANE_INTERNAL_SECRET: 's'.repeat(48) } }, async ({ request, calls }) => {
     assert.equal((await request({ email: 'a@b.de' })).status, 404);
+    assert.equal(calls.length, 0);
   });
-  await withServer({ fetchImpl: async () => jsonResponse(503, { error: 'x', code: 'BETA_REQUEST_NOT_SENT' }) }, async ({ request }) => {
+  await withServer({ submit: async () => { throw new Error('connect ECONNREFUSED 10.0.0.7:5432'); } }, async ({ request }) => {
     const res = await request({ email: 'a@b.de' });
-    assert.equal(res.status, 502);
+    assert.equal(res.status, 503);
     const body = await res.json();
+    assert.equal(body.code, 'BETA_REQUEST_NOT_SAVED');
     assert.match(body.error, /info@solooffice\.de/);
-    assert.doesNotMatch(body.error, /Registrierung/);
-  });
-  await withServer({ fetchImpl: async () => jsonResponse(429, { error: 'Zu viele Anfragen.', code: 'RATE_LIMIT' }) }, async ({ request }) => {
-    const res = await request({ email: 'a@b.de' });
-    assert.equal(res.status, 429);
-    assert.equal(res.headers.get('retry-after'), '600');
+    assert.doesNotMatch(body.error, /Registrierung|10\.0\.0\.7/);
   });
 });
 
-test('Mengenbegrenzung greift vor dem Control Plane', async () => {
+test('Dienst: speichert, Mail ans Betreiberpostfach mit Antwortadresse, Bestätigung höchstens einmal in 24 Stunden', async () => {
+  const sent = [];
+  const send = async mail => { sent.push(mail); return { sent: true }; };
+  const env = { BETA_REQUEST_EMAIL: 'beta@betrieb.example' };
+  const db = fakeSubmitDb();
+  assert.deepEqual(await submitBetaRequest({ kind: 'warteliste', email: 'max@example.de', usage: 'team', message: 'Hallo <b>' }, { db, env, send }), { ok: true });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].to, 'beta@betrieb.example');
+  assert.equal(sent[0].replyTo, 'max@example.de');
+  assert.ok(!sent[0].html.includes('<b>'));
+  assert.equal(sent[1].to, 'max@example.de');
+
+  sent.length = 0;
+  await submitBetaRequest({ kind: 'einladung', email: 'max@example.de', usage: '', message: '' }, { db: fakeSubmitDb({ recentConfirmation: true }), env, send });
+  assert.deepEqual(sent.map(mail => mail.to), ['beta@betrieb.example']);
+
+  // Mailfehler: die Anfrage bleibt gespeichert, das Formular meldet trotzdem Erfolg.
+  const failing = async () => { throw new Error('SMTP weg'); };
+  assert.deepEqual(await submitBetaRequest({ kind: 'einladung', email: 'x@example.de', usage: '', message: '' }, { db: fakeSubmitDb(), env, send: failing }), { ok: true });
+});
+
+test('Vertragsformat Anfrage, Mails und Vorgangs-Hash', () => {
+  const row = {
+    id: '11111111-1111-4111-8111-111111111111', kind: 'einladung', email: 'a@b.de', usage: '', message: '', status: 'angenommen',
+    created_at: new Date('2026-12-01T10:00:00Z'), decided_at: new Date('2026-12-02T10:00:00Z'), decided_by: 'Steffen',
+    invite_sent_at: null, invite_expires_at: new Date('2026-12-16T10:00:00Z'), invite_redeemed_at: null,
+  };
+  assert.deepEqual(anfrageView(row), {
+    id: row.id, art: 'einladung', email: 'a@b.de', nutzung: null, nachricht: null, status: 'angenommen',
+    erstellt: '2026-12-01T10:00:00.000Z', entschieden: '2026-12-02T10:00:00.000Z', entschiedenVon: 'Steffen',
+    einladungVersendet: null, einladungGueltigBis: '2026-12-16T10:00:00.000Z', einladungEingeloest: null,
+  });
+  assert.equal(anfrageView({ ...row, usage: 'team' }).nutzung, 'team');
+  const invitation = betaInvitationMail({ link: 'https://app.solooffice.de/?einladung=abc', validUntil: new Date('2026-12-16T10:00:00Z') });
+  assert.match(invitation.text, /\?einladung=abc/);
+  assert.match(invitation.text, /16\.12\.2026/);
+  assert.ok(betaRejectionMail().subject);
+  assert.match(betaRequestMail({ kind: 'einladung', email: 'a@b.de', usage: 'allein', message: '' }).subject, /Einladungscode/);
+  assert.equal(betaRequestRecipient({}), 'info@solooffice.de');
+  const a = operationHash('entscheidung', row.id, { entscheidung: 'annehmen', akteur: 'S', absageMail: false });
+  assert.equal(a, operationHash('entscheidung', row.id, { entscheidung: 'annehmen', akteur: 'S', absageMail: false }));
+  assert.notEqual(a, operationHash('entscheidung', row.id, { entscheidung: 'ablehnen', akteur: 'S', absageMail: false }));
+});
+
+test('Mengenbegrenzung greift vor dem Speichern', async () => {
   const limiter = (_req, res) => res.status(429).json({ error: 'Zu viele Anfragen.' });
   await withServer({ limiter }, async ({ request, calls }) => {
     assert.equal((await request({ email: 'a@b.de' })).status, 429);

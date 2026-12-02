@@ -31,6 +31,7 @@ import { startBpDashboardListener } from './bpDashboardListener.js';
 import telemetryRouter from './routes/telemetry.js';
 import supportRouter from './routes/support.js';
 import accountRouter from './routes/account.js';
+import mitteilungenRouter from './routes/mitteilungen.js';
 import signupRouter from './routes/signup.js';
 import betaRequestRouter from './routes/betaRequest.js';
 import notificationSettingsRouter from './routes/notificationSettings.js';
@@ -186,6 +187,8 @@ app.use('/api/work-location-days', workLocationDaysRouter);
 app.use('/api/telemetry', telemetryRouter);
 app.use('/api/support', supportRouter);
 app.use('/api/account', accountRouter);
+// Ankündigungen und Release-Notes aus backend/content/mitteilungen.json (E4).
+app.use('/api', mitteilungenRouter);
 app.use('/api/notification-settings', notificationSettingsRouter);
 app.use('/api/user-preferences', userPreferencesRouter);
 app.use('/api/workspace-setup', workspaceSetupRouter);

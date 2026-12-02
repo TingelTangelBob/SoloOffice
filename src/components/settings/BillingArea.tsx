@@ -82,7 +82,7 @@ export function BillingArea() {
   const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
   const profileDirty = useRef(false);
 
-  const canManage = Boolean(status?.available && status.canManage);
+  const canManage = Boolean(status?.available && status.canManage && !status.billingPending);
 
   const loadOverview = useCallback(async (): Promise<AccountOverview> => {
     const data = await apiService.getAccountOverview();
@@ -221,6 +221,16 @@ export function BillingArea() {
     return (
       <SettingsCard icon={CreditCard} title="Tarif & Abrechnung">
         <p className="text-sm text-gray-600">Tarif und Abrechnung kann nur der Eigentümer des Workspace verwalten.</p>
+      </SettingsCard>
+    );
+  }
+  if (status.billingPending) {
+    return (
+      <SettingsCard icon={CreditCard} title="Tarif & Abrechnung">
+        <p className="text-sm font-medium text-gray-900">Abrechnung folgt</p>
+        <p className="mt-1 text-sm text-gray-600">
+          Ihr Workspace ist in der Beta freigeschaltet und voll nutzbar. Tarif und Zahlung richten wir später ein; vorher wird nichts berechnet und wir melden uns rechtzeitig per E-Mail.
+        </p>
       </SettingsCard>
     );
   }

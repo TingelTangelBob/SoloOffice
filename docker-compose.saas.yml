@@ -52,10 +52,18 @@ services:
       - CONTROL_PLANE_INTERNAL_TIMESTAMP_TOLERANCE_SECONDS=${CONTROL_PLANE_INTERNAL_TIMESTAMP_TOLERANCE_SECONDS:-300}
       - CONTROL_PLANE_INTERNAL_RATE_LIMIT_MAX=${CONTROL_PLANE_INTERNAL_RATE_LIMIT_MAX:-60}
       - APP_BASE_URL=${APP_BASE_URL:-}
-      # Rückkanal für Support-Tickets (signiert mit demselben Geheimnis).
-      # Leer: Ursprung von TELEMETRY_URL im gehosteten Betrieb, sonst aus.
+      # Rückkanal zum Control Plane, nur noch für Tarif, Abo und Zahlung
+      # (signiert mit demselben Geheimnis). Leer: Ursprung von TELEMETRY_URL
+      # im gehosteten Betrieb, sonst aus.
       - CONTROL_PLANE_URL=${CONTROL_PLANE_URL:-}
       - CONTROL_PLANE_TIMEOUT_MS=${CONTROL_PLANE_TIMEOUT_MS:-8000}
+      # Registrierung, Beta-Anfragen und Tickets laufen in der Fachapp.
+      # Leer: an, sobald ein Control Plane angebunden ist bzw. (Tickets) der
+      # BP-Dashboard-Listener eingerichtet ist. Siehe .env.saas.example.
+      - SIGNUP_ENABLED=${SIGNUP_ENABLED:-}
+      - SIGNUP_REGISTRATION_MODE=${SIGNUP_REGISTRATION_MODE:-invite_only}
+      - BETA_REQUEST_EMAIL=${BETA_REQUEST_EMAIL:-}
+      - SUPPORT_TICKETS_ENABLED=${SUPPORT_TICKETS_ENABLED:-}
       # Privater Listener für das BP-Dashboard (bp-dashboard/v1). Er ist aus,
       # solange kein Schlüssel-Hash gesetzt ist. Im Container lauscht er auf
       # allen Adressen, nach außen veröffentlicht Compose ihn nur auf

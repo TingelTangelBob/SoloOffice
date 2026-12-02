@@ -61,9 +61,9 @@ function StatusBadge({ status }: { status: SupportTicket['status'] }) {
 }
 
 /**
- * Support-Anfragen aus der Fachapp. Tickets liegen im Control Plane des
- * Betreibers; die Fachapp reicht sie signiert weiter (backend/routes/support.js).
- * Ohne angebundenes Control Plane (Self-Hosting) ist der Bereich nicht
+ * Support-Anfragen aus der Fachapp. Die Fachapp führt die Tickets selbst
+ * (backend/routes/support.js), beantwortet werden sie im BP-Dashboard des
+ * Betreibers. Ohne eingerichteten Support (Self-Hosting) ist der Bereich nicht
  * verfügbar und wird im Kontomenü ausgeblendet.
  */
 export function SupportManagement({ initialTicketId, onNavigate }: SupportManagementProps) {

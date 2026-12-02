@@ -1,23 +1,23 @@
 import express from 'express';
-import { ControlPlaneClientError, callSignupAction, controlPlaneClientConfiguration } from '../services/controlPlaneClient.js';
+import * as localSignup from '../services/localSignup.js';
 import {
   mapResendResponse,
   mapSignupConfig,
   mapStartResponse,
   mapStatusResponse,
   mapVerifyResponse,
-  normalizeClientIp,
   validateResendInput,
   validateStartInput,
   validateToken,
 } from '../services/signupMapping.js';
 import { persistentRateLimit } from '../middleware/rateLimit.js';
+import { signupEnabled } from '../utils/signupConfig.js';
 
 /**
- * Öffentliche Registrierung (ohne Sitzung). Konto, Bestätigung, Zahlung und
- * Workspace-Anlage liegen im Control Plane; die Fachapp reicht die Aufrufe über
- * den signierten Kanal durch und meldet die Besucher-IP als `clientIp` mit.
- * Ohne angebundenes Control Plane (Self-Hosting, Demo) antwortet jede Route
+ * Öffentliche Registrierung (ohne Sitzung). Bestätigung, Einladungscodes und
+ * Workspace-Anlage laufen in der Fachapp selbst (services/localSignup.js,
+ * Plan „Control Plane ablösen“, Phase 4 ohne Stripe). Ohne eingeschaltete
+ * Registrierung (`SIGNUP_ENABLED`, Self-Hosting, Demo) antwortet jede Route
  * mit 404.
  *
  * Schutz: eigenes Rate-Limit je IP, Eingabeprüfung vor dem Weiterreichen,
@@ -31,9 +31,9 @@ import { persistentRateLimit } from '../middleware/rateLimit.js';
 export const SIGNUP_TOKEN_HEADER = 'x-signup-token';
 
 function handleError(res, error, next) {
-  if (error instanceof ControlPlaneClientError) {
+  if (error instanceof localSignup.SignupError) {
     if (error.status === 429) res.set('Retry-After', '60');
-    return res.status(error.status).json({ error: error.message, code: error.code });
+    return res.status(error.status).json({ error: error.message, code: error.code, ...(error.code.startsWith('INVITE_') ? { field: 'inviteToken' } : {}) });
   }
   return next(error);
 }
@@ -53,16 +53,25 @@ export function createSignupRouter({
     keyGenerator: req => req.ip,
   }),
   env = process.env,
+  service = localSignup,
 } = {}) {
   const router = express.Router();
 
-  // Ohne Control Plane gibt es die Registrierung nicht (404 vor allem anderen).
+  // Ohne eingeschaltete Registrierung gibt es sie nicht (404 vor allem anderen).
   router.use((req, res, next) => {
-    if (!controlPlaneClientConfiguration(env).enabled) return res.status(404).json({ error: 'Nicht gefunden.', code: 'NOT_FOUND' });
+    if (!signupEnabled(env)) return res.status(404).json({ error: 'Nicht gefunden.', code: 'NOT_FOUND' });
     return next();
   });
 
-  const call = (action, req, input) => callSignupAction(action, input, { clientIp: normalizeClientIp(req.ip), env });
+  const call = (action, _req, input) => {
+    switch (action) {
+      case 'config': return service.signupConfig(env);
+      case 'start': return service.startSignup(input, { env });
+      case 'resend': return service.resendSignup(input, { env });
+      case 'verify': return service.verifySignup(input, { env });
+      default: return service.signupStatus(input, { env });
+    }
+  };
 
   router.get('/config', readLimiter, async (req, res, next) => {
     try {
@@ -88,8 +97,8 @@ export function createSignupRouter({
     try {
       return res.json(mapResendResponse(await call('resend', req, checked.value)));
     } catch (error) {
-      // Auch Fehler der Gegenseite nicht an die Adresse koppeln: nur Limit und Ausfall werden gemeldet.
-      if (error instanceof ControlPlaneClientError && [400, 403, 404, 409, 422].includes(error.status)) return res.json(mapResendResponse());
+      // Fehler nicht an die Adresse koppeln: nur Limit und Ausfall werden gemeldet.
+      if (error instanceof localSignup.SignupError && [400, 403, 404, 409, 422].includes(error.status)) return res.json(mapResendResponse());
       return handleError(res, error, next);
     }
   });
@@ -114,7 +123,8 @@ export function createSignupRouter({
     }
   });
 
-  // Zahlung fortsetzen (nach Abbruch): löst eine Checkout-Sitzung aus, deshalb POST mit Token im Body.
+  // Zahlung fortsetzen (nach Abbruch). Ohne Stripe gibt es keinen Checkout;
+  // die Route bleibt für ältere Links und meldet nur den Zustand.
   router.post('/resume-checkout', writeLimiter, async (req, res, next) => {
     const token = validateToken(req.body?.token);
     if (!token) return res.status(404).json({ error: 'Der Link zur Statusanzeige ist abgelaufen. Bitte wenden Sie sich an den Support.', code: 'STATUS_TOKEN_INVALID' });

@@ -15,20 +15,17 @@ import {
   validateStartInput,
   validateToken,
 } from '../services/signupMapping.js';
-import { SIGNUP_ACTIONS, callSignupAction } from '../services/controlPlaneClient.js';
-import { verifyControlPlaneRequest } from '../utils/controlPlaneAuth.js';
+import { SignupError, signupConfig } from '../services/localSignup.js';
+import { signupEnabled, signupRegistrationMode } from '../utils/signupConfig.js';
 
-// Testfelder der Gegenseite reicht die Fachapp nur im Testbetrieb durch.
+// Testfelder reicht die Fachapp nur im Testbetrieb durch.
 process.env.EXPOSE_INVITATION_TOKENS = 'true';
 
 const SECRET = 's'.repeat(48);
 const CONFIGURED_ENV = { CONTROL_PLANE_URL: 'http://cp:4100', CONTROL_PLANE_INTERNAL_SECRET: SECRET };
+const LOCAL_ENV = { CONTROL_PLANE_URL: '', CONTROL_PLANE_INTERNAL_SECRET: '', SIGNUP_ENABLED: 'true' };
 const TOKEN = 'T0kenT0kenT0kenT0kenT0ken_-abc';
 const VALID_START = { email: 'Kunde@Example.test', name: 'Muster GmbH', acceptTerms: true, acceptPrivacy: true };
-
-function jsonResponse(status, body) {
-  return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) };
-}
 
 /** Einfacher Zähler als Ersatz für das datenbankgestützte Limit. */
 function memoryLimiter(max) {
@@ -40,54 +37,79 @@ function memoryLimiter(max) {
   };
 }
 
-async function withServer({ env = CONFIGURED_ENV, fetchImpl, writeMax = 1000 }, run) {
-  const realFetch = globalThis.fetch;
+/**
+ * Ersatz für services/localSignup.js: zeichnet Aufrufe auf und antwortet mit
+ * `answers[aktion]` (Wert oder Funktion; eine geworfene SignupError wird zur Ablehnung).
+ */
+function fakeService(answers = {}) {
   const calls = [];
-  const server = http.createServer();
-  globalThis.fetch = async (url, init) => {
-    if (String(url).startsWith('http://cp:4100')) {
-      calls.push({ url: String(url), init, body: JSON.parse(init.body) });
-      return fetchImpl(String(url), init);
-    }
-    return realFetch(url, init);
+  const answer = async (action, input) => {
+    calls.push({ action, input });
+    const value = answers[action];
+    if (value instanceof Error) throw value;
+    return typeof value === 'function' ? value(input) : (value ?? {});
   };
+  return {
+    calls,
+    SignupError,
+    signupConfig: env => (answers.config ? answer('config', env) : signupConfig(env)),
+    startSignup: input => answer('start', input),
+    resendSignup: input => answer('resend', input),
+    verifySignup: input => answer('verify', input),
+    signupStatus: input => answer('status', input),
+  };
+}
+
+async function withServer({ env = LOCAL_ENV, answers = {}, writeMax = 1000 }, run) {
+  const server = http.createServer();
   const previousEnv = { ...process.env };
   Object.assign(process.env, env);
+  const service = fakeService(answers);
   try {
     const app = express();
     app.set('trust proxy', 1);
     app.use(express.json());
-    app.use('/api/signup', createSignupRouter({ writeLimiter: memoryLimiter(writeMax), readLimiter: (_req, _res, next) => next(), env: process.env }));
+    app.use('/api/signup', createSignupRouter({ writeLimiter: memoryLimiter(writeMax), readLimiter: (_req, _res, next) => next(), env: process.env, service }));
     server.on('request', app);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${server.address().port}/api/signup`;
     const request = async (method, path, body, headers = {}) => {
-      const response = await realFetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.9', ...headers }, body: body ? JSON.stringify(body) : undefined });
+      const response = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.9', ...headers }, body: body ? JSON.stringify(body) : undefined });
       return { status: response.status, body: await response.json(), headers: response.headers };
     };
-    await run({ request, calls });
+    await run({ request, calls: service.calls });
   } finally {
     await new Promise(resolve => server.close(resolve));
-    globalThis.fetch = realFetch;
     for (const key of Object.keys(process.env)) if (!(key in previousEnv)) delete process.env[key];
     Object.assign(process.env, previousEnv);
   }
 }
 
-const never = async () => { throw new Error('darf nicht gerufen werden'); };
+test('Schalter: SIGNUP_ENABLED schaltet ein und aus, ohne Wert gilt der Control-Plane-Anschluss; Modus fällt auf invite_only zurück', () => {
+  assert.equal(signupEnabled({}), false);
+  assert.equal(signupEnabled(CONFIGURED_ENV), true);
+  assert.equal(signupEnabled({ ...CONFIGURED_ENV, SIGNUP_ENABLED: 'false' }), false);
+  assert.equal(signupEnabled({ SIGNUP_ENABLED: 'true' }), true);
+  assert.equal(signupEnabled({ SIGNUP_ENABLED: 'ja' }), false);
+  assert.equal(signupRegistrationMode({}), 'invite_only');
+  assert.equal(signupRegistrationMode({ SIGNUP_REGISTRATION_MODE: 'OPEN' }), 'open');
+  assert.equal(signupRegistrationMode({ SIGNUP_REGISTRATION_MODE: 'offen' }), 'invite_only');
+});
 
-test('ohne Control Plane antworten alle Registrierungs-Routen mit 404 und rufen nichts', async () => {
-  await withServer({ env: { CONTROL_PLANE_URL: '', CONTROL_PLANE_INTERNAL_SECRET: '' }, fetchImpl: never }, async ({ request, calls }) => {
-    for (const [method, path, body] of [['GET', '/config'], ['POST', '/start', VALID_START], ['POST', '/resend', { email: 'a@b.de' }], ['POST', '/verify', { token: TOKEN }], ['GET', '/status']]) {
-      const result = await request(method, path, body, { 'X-Signup-Token': TOKEN });
-      assert.equal(result.status, 404, `${method} ${path}`);
-    }
-    assert.equal(calls.length, 0);
-  });
+test('ohne eingeschaltete Registrierung (Self-Hosting) antworten alle Routen mit 404 und rufen nichts', async () => {
+  for (const env of [{ CONTROL_PLANE_URL: '', CONTROL_PLANE_INTERNAL_SECRET: '', SIGNUP_ENABLED: '' }, { ...CONFIGURED_ENV, SIGNUP_ENABLED: 'false' }]) {
+    await withServer({ env }, async ({ request, calls }) => {
+      for (const [method, path, body] of [['GET', '/config'], ['POST', '/start', VALID_START], ['POST', '/resend', { email: 'a@b.de' }], ['POST', '/verify', { token: TOKEN }], ['GET', '/status']]) {
+        const result = await request(method, path, body, { 'X-Signup-Token': TOKEN });
+        assert.equal(result.status, 404, `${method} ${path}`);
+      }
+      assert.equal(calls.length, 0);
+    });
+  }
 });
 
 test('Validierung: E-Mail, Name, Zustimmungen, Tarif und Einladungscode werden vor dem Aufruf geprüft', async () => {
-  await withServer({ fetchImpl: never }, async ({ request, calls }) => {
+  await withServer({}, async ({ request, calls }) => {
     const cases = [
       [{ ...VALID_START, email: 'keine-adresse' }, 'email'],
       [{ ...VALID_START, name: 'A' }, 'name'],
@@ -110,37 +132,41 @@ test('Validierung: E-Mail, Name, Zustimmungen, Tarif und Einladungscode werden v
   });
 });
 
-test('start: neutrale Antwort, E-Mail normalisiert', async () => {
-  const answers = [
-    { ok: true, verificationRequired: true, message: 'neu', verificationToken: 'GEHEIM-TESTTOKEN-1234567890' },
-    { ok: true, verificationRequired: true, message: 'existiert bereits' },
-  ];
-  await withServer({ fetchImpl: async () => jsonResponse(200, answers.shift()) }, async ({ request, calls }) => {
-    const first = await request('POST', '/start', { ...VALID_START, planId: 'pro', inviteToken: 'invite-token-1234567890' });
+test('config: lokale Registrierung ohne Tarife und ohne Zahlung, Modus aus SIGNUP_REGISTRATION_MODE', async () => {
+  await withServer({}, async ({ request }) => {
+    const result = await request('GET', '/config');
+    assert.equal(result.status, 200);
+    assert.equal(result.body.registrationMode, 'invite_only');
+    assert.equal(result.body.inviteRequired, true);
+    assert.deepEqual(result.body.plans, []);
+  });
+  await withServer({ env: { ...LOCAL_ENV, SIGNUP_REGISTRATION_MODE: 'open' } }, async ({ request }) => {
+    const result = await request('GET', '/config');
+    assert.equal(result.body.registrationMode, 'open');
+    assert.equal(result.body.inviteRequired, false);
+  });
+});
+
+test('start: neutrale Antwort, E-Mail normalisiert, Eingabe geht geprüft an den Dienst', async () => {
+  const answers = { start: input => (input.inviteToken ? { ok: true, verificationToken: 'GEHEIM-TESTTOKEN-1234567890' } : { ok: true }) };
+  await withServer({ answers }, async ({ request, calls }) => {
+    const first = await request('POST', '/start', { ...VALID_START, inviteToken: 'invite-token-1234567890' });
     const second = await request('POST', '/start', VALID_START);
     assert.equal(first.status, 200);
     assert.equal(first.body.message, second.body.message);
     assert.equal(first.body.message, NEUTRAL_START_MESSAGE);
+    assert.equal(first.body.verificationToken, 'GEHEIM-TESTTOKEN-1234567890');
     assert.equal(second.body.verificationToken, undefined);
-    assert.equal(calls[0].url, 'http://cp:4100/internal/fachapp/signup/start');
-    assert.deepEqual(
-      { ...calls[0].body, clientIp: undefined },
-      { email: 'kunde@example.test', name: 'Muster GmbH', acceptTerms: true, acceptPrivacy: true, planId: 'pro', inviteToken: 'invite-token-1234567890', clientIp: undefined },
-    );
+    assert.equal(calls[0].input.email, 'kunde@example.test');
+    assert.equal(calls[0].input.inviteToken, 'invite-token-1234567890');
   });
 });
 
-test('start: Testfeld verificationToken der Gegenseite wird durchgereicht', async () => {
-  await withServer({ fetchImpl: async () => jsonResponse(200, { ok: true, verificationToken: 'TESTTOKEN-1234567890' }) }, async ({ request }) => {
-    assert.equal((await request('POST', '/start', VALID_START)).body.verificationToken, 'TESTTOKEN-1234567890');
-  });
-});
-
-test('start: ohne Testbetrieb erscheint verificationToken nie, auch wenn die Gegenseite es schickt', async () => {
+test('start: ohne Testbetrieb erscheint verificationToken nie', async () => {
   for (const value of [undefined, 'false', 'TRUE', '1']) {
     if (value === undefined) delete process.env.EXPOSE_INVITATION_TOKENS; else process.env.EXPOSE_INVITATION_TOKENS = value;
     try {
-      await withServer({ fetchImpl: async () => jsonResponse(200, { ok: true, verificationToken: 'TESTTOKEN-1234567890' }) }, async ({ request }) => {
+      await withServer({ answers: { start: { ok: true, verificationToken: 'TESTTOKEN-1234567890' } } }, async ({ request }) => {
         const result = await request('POST', '/start', VALID_START);
         assert.equal(result.body.verificationToken, undefined);
         assert.ok(!JSON.stringify(result.body).includes('TESTTOKEN'));
@@ -152,32 +178,33 @@ test('start: ohne Testbetrieb erscheint verificationToken nie, auch wenn die Geg
   }
 });
 
-test('start: Ablehnung der Gegenseite (Einladungscode) wird mit deutscher Meldung weitergereicht, Ausfall wird 502', async () => {
-  await withServer({ fetchImpl: async () => jsonResponse(403, { error: 'Der Einladungscode ist ungültig.', code: 'INVITE_INVALID' }) }, async ({ request }) => {
+test('start: Ablehnung des Einladungscodes mit deutscher Meldung und Feld inviteToken, Limit mit Retry-After', async () => {
+  await withServer({ answers: { start: new SignupError(403, 'INVITE_EXPIRED', 'Der Einladungscode ist abgelaufen.') } }, async ({ request }) => {
     const result = await request('POST', '/start', VALID_START);
     assert.equal(result.status, 403);
-    assert.equal(result.body.code, 'INVITE_INVALID');
+    assert.deepEqual(result.body, { error: 'Der Einladungscode ist abgelaufen.', code: 'INVITE_EXPIRED', field: 'inviteToken' });
   });
-  await withServer({ fetchImpl: async () => { throw new Error('connect ECONNREFUSED 10.0.0.7:4100'); } }, async ({ request }) => {
+  await withServer({ answers: { start: new SignupError(429, 'SIGNUP_RATE_LIMITED', 'Bitte kurz warten.') } }, async ({ request }) => {
     const result = await request('POST', '/start', VALID_START);
-    assert.equal(result.status, 502);
-    assert.ok(!JSON.stringify(result.body).includes('10.0.0.7'));
+    assert.equal(result.status, 429);
+    assert.equal(result.headers.get('retry-after'), '60');
+    assert.equal(result.body.field, undefined);
   });
 });
 
-test('resend: immer neutral, auch wenn die Gegenseite die Adresse nicht kennt', async () => {
-  for (const status of [200, 404, 400]) {
-    await withServer({ fetchImpl: async () => jsonResponse(status, status === 200 ? { ok: true } : { error: 'Kein Konto', code: 'X' }) }, async ({ request, calls }) => {
+test('resend: immer neutral, auch wenn der Dienst die Adresse ablehnt', async () => {
+  for (const answer of [{ ok: true }, new SignupError(404, 'NOT_FOUND', 'Kein Konto'), new SignupError(409, 'X', 'schon bestätigt')]) {
+    await withServer({ answers: { resend: answer } }, async ({ request, calls }) => {
       const result = await request('POST', '/resend', { email: 'Wer@Example.test' });
       assert.equal(result.status, 200);
       assert.deepEqual(result.body, { ok: true, message: NEUTRAL_RESEND_MESSAGE });
-      assert.equal(calls[0].body.email, 'wer@example.test');
+      assert.equal(calls[0].input.email, 'wer@example.test');
     });
   }
 });
 
-test('Rate-Limit je IP: nach dem Limit antwortet start mit 429 und Retry-After, ohne die Gegenseite zu rufen', async () => {
-  await withServer({ writeMax: 2, fetchImpl: async () => jsonResponse(200, { ok: true }) }, async ({ request, calls }) => {
+test('Rate-Limit je IP: nach dem Limit antwortet start mit 429 und Retry-After, ohne den Dienst zu rufen', async () => {
+  await withServer({ writeMax: 2, answers: { start: { ok: true } } }, async ({ request, calls }) => {
     assert.equal((await request('POST', '/start', VALID_START)).status, 200);
     assert.equal((await request('POST', '/start', VALID_START)).status, 200);
     const limited = await request('POST', '/start', VALID_START);
@@ -187,92 +214,53 @@ test('Rate-Limit je IP: nach dem Limit antwortet start mit 429 und Retry-After, 
   });
 });
 
-test('Aufruf ist signiert, trägt die Client-IP und die Signatur lässt sich prüfen', async () => {
-  await withServer({ fetchImpl: async () => jsonResponse(200, { verified: true, next: 'workspace', statusToken: TOKEN }) }, async ({ request, calls }) => {
+test('verify: weiter zur Workspace-Anlage mit Status-Token, ungültiger Link 400', async () => {
+  await withServer({ answers: { verify: { verified: true, next: 'workspace', statusToken: TOKEN, statusTokenExpiresInSeconds: 3600 } } }, async ({ request, calls }) => {
     const result = await request('POST', '/verify', { token: TOKEN, clientIp: '6.6.6.6' });
     assert.equal(result.status, 200);
-    const [call] = calls;
-    assert.equal(call.url, 'http://cp:4100/internal/fachapp/signup/verify');
-    assert.equal(call.init.method, 'POST');
-    assert.deepEqual(call.body, { token: TOKEN, clientIp: '203.0.113.9' });
-    const verification = verifyControlPlaneRequest({
-      secret: SECRET,
-      timestamp: call.init.headers['X-Control-Plane-Timestamp'],
-      signature: call.init.headers['X-Control-Plane-Signature'],
-      idempotencyKey: 'egal',
-      method: 'POST',
-      path: '/internal/fachapp/signup/verify',
-      body: call.init.body,
-    });
-    assert.equal(verification.ok, true);
+    assert.deepEqual(result.body, { verified: true, next: 'workspace', statusToken: TOKEN, statusTokenExpiresInSeconds: 3600 });
+    assert.deepEqual(calls[0].input, { token: TOKEN });
   });
-});
-
-test('verify: Checkout-Adresse nur auf Stripe-Hosts, sonst entfällt sie', async () => {
-  const stripe = 'https://checkout.stripe.com/c/pay/cs_test_123';
-  await withServer({ fetchImpl: async () => jsonResponse(200, { verified: true, next: 'checkout', url: stripe, statusToken: TOKEN, statusTokenExpiresInSeconds: 3600 }) }, async ({ request }) => {
+  await withServer({ answers: { verify: new SignupError(400, 'VERIFICATION_INVALID', 'Der Bestätigungslink ist ungültig oder abgelaufen.') } }, async ({ request }) => {
     const result = await request('POST', '/verify', { token: TOKEN });
-    assert.deepEqual(result.body, { verified: true, next: 'checkout', url: stripe, statusToken: TOKEN, statusTokenExpiresInSeconds: 3600 });
+    assert.equal(result.status, 400);
+    assert.equal(result.body.code, 'VERIFICATION_INVALID');
   });
-  for (const url of ['https://evil.example/pay', 'http://checkout.stripe.com/x', 'javascript:alert(1)', 'https://user:pw@checkout.stripe.com/x']) {
-    await withServer({ fetchImpl: async () => jsonResponse(200, { verified: true, next: 'checkout', url, statusToken: TOKEN }) }, async ({ request }) => {
-      const result = await request('POST', '/verify', { token: TOKEN });
-      assert.equal(result.body.next, 'checkout');
-      assert.equal('url' in result.body, false, url);
-    });
-  }
 });
 
-test('status: Token aus Header oder ?token=, Zahlungsadresse wird geprüft, Testfeld ownerInvitation wird durchgereicht', async () => {
-  await withServer({ fetchImpl: async () => jsonResponse(200, { state: 'awaiting_payment', url: 'https://checkout.stripe.com/c/x' }) }, async ({ request, calls }) => {
+test('status: Token aus Header oder ?token=, Testfeld ownerInvitation wird durchgereicht, abgelaufen 404', async () => {
+  await withServer({ answers: { status: { state: 'creating_workspace' } } }, async ({ request, calls }) => {
     assert.equal((await request('GET', '/status')).status, 404);
     const result = await request('GET', '/status', null, { 'X-Signup-Token': TOKEN });
-    assert.equal(result.body.state, 'awaiting_payment');
-    assert.deepEqual(calls[0].body, { token: TOKEN, clientIp: '203.0.113.9' });
-    assert.equal(calls[0].url, 'http://cp:4100/internal/fachapp/signup/status');
+    assert.equal(result.body.state, 'creating_workspace');
+    assert.deepEqual(calls[0].input, { token: TOKEN });
   });
-  await withServer({ fetchImpl: async () => jsonResponse(200, { state: 'invitation_sent', ownerInvitation: { link: 'https://app.test/?invite=abc' } }) }, async ({ request, calls }) => {
+  await withServer({ answers: { status: { state: 'invitation_sent', ownerInvitation: { link: 'https://app.test/?invite=abc' } } } }, async ({ request, calls }) => {
     const result = await request('GET', `/status?token=${TOKEN}`);
     assert.deepEqual(result.body, { state: 'invitation_sent', ownerInvitation: { link: 'https://app.test/?invite=abc' } });
-    assert.equal(calls[0].body.token, TOKEN);
+    assert.equal(calls[0].input.token, TOKEN);
+  });
+  await withServer({ answers: { status: new SignupError(404, 'STATUS_TOKEN_INVALID', 'Der Link zur Statusanzeige ist abgelaufen.') } }, async ({ request }) => {
+    assert.equal((await request('GET', `/status?token=${TOKEN}`)).status, 404);
   });
 });
 
-test('resume-checkout: POST mit Token im Body, löst resumeCheckout aus, Adresse wird geprüft', async () => {
-  await withServer({ fetchImpl: async () => jsonResponse(200, { state: 'awaiting_payment', url: 'https://checkout.stripe.com/c/neu' }) }, async ({ request, calls }) => {
+test('resume-checkout: ohne Zahlung nur der Zustand, nie eine Adresse', async () => {
+  await withServer({ answers: { status: { state: 'invitation_sent' } } }, async ({ request, calls }) => {
     assert.equal((await request('POST', '/resume-checkout', { token: 'kurz' })).status, 404);
     const result = await request('POST', '/resume-checkout', { token: TOKEN });
-    assert.deepEqual(result.body, { state: 'awaiting_payment', url: 'https://checkout.stripe.com/c/neu' });
-    assert.deepEqual(calls[0].body, { token: TOKEN, resumeCheckout: true, clientIp: '203.0.113.9' });
-  });
-  await withServer({ fetchImpl: async () => jsonResponse(200, { state: 'awaiting_payment', url: 'https://evil.example/x' }) }, async ({ request }) => {
-    assert.equal('url' in (await request('POST', '/resume-checkout', { token: TOKEN })).body, false);
+    assert.deepEqual(result.body, { state: 'invitation_sent' });
+    assert.deepEqual(calls[0].input, { token: TOKEN, resumeCheckout: true });
   });
 });
 
-test('resend: Testfeld verificationToken wird durchgereicht', async () => {
-  await withServer({ fetchImpl: async () => jsonResponse(200, { ok: true, verificationToken: 'TESTTOKEN-1234567890' }) }, async ({ request }) => {
-    assert.equal((await request('POST', '/resend', { email: 'a@b.de' })).body.verificationToken, 'TESTTOKEN-1234567890');
-  });
-});
-
-test('config: nur buchbare Tarife, ohne interne Felder', async () => {
-  const raw = { registrationMode: 'invite_only', inviteRequired: true, requireEmailVerification: true, stripeConfigured: true, plans: [
-    { id: 'pro', name: 'Pro', description: 'x', priceCents: 1900, currency: 'EUR', interval: 'month', status: 'active', checkoutAvailable: true, stripePriceId: 'price_1' },
-    { id: 'alt', name: 'Alt', status: 'inactive', checkoutAvailable: true },
-    { id: 'ohne', name: 'Ohne Zahlung', status: 'active', checkoutAvailable: false },
-  ] };
-  await withServer({ fetchImpl: async () => jsonResponse(200, raw) }, async ({ request }) => {
-    const result = await request('GET', '/config');
-    assert.equal(result.status, 200);
-    assert.equal(result.body.inviteRequired, true);
-    assert.deepEqual(result.body.plans.map(plan => plan.id), ['pro']);
-    assert.ok(!JSON.stringify(result.body).includes('price_1'));
-  });
-  assert.deepEqual(mapSignupConfig({ stripeConfigured: false, plans: [{ id: 'a', name: 'A', status: 'active', checkoutAvailable: false }] }).plans.map(plan => plan.id), ['a']);
+test('lokale Konfiguration: ohne Stripe keine Tarife, Beta-Abo aus', () => {
+  const config = mapSignupConfig(signupConfig({}));
+  assert.equal(config.inviteRequired, true);
+  assert.deepEqual(config.plans, []);
+  assert.equal(config.betaSignupAvailable, false);
   assert.equal(mapSignupConfig({ betaSignupEnabled: true, betaSignupAvailable: true }).betaSignupAvailable, true);
   assert.equal(mapSignupConfig({ betaSignupEnabled: 'true', betaSignupAvailable: 'true' }).betaSignupEnabled, false);
-  assert.equal(mapSignupConfig({}).betaSignupAvailable, false);
 });
 
 test('Abbildung: unbekannte Zustände werden vorsichtig gedeutet', () => {
@@ -286,14 +274,6 @@ test('Abbildung: unbekannte Zustände werden vorsichtig gedeutet', () => {
   assert.equal(validateStartInput({ ...VALID_START, referralToken: 'a'.repeat(43) }).value.referralToken, 'a'.repeat(43));
   assert.ok(validateStartInput({ ...VALID_START, referralToken: 'zu kurz' }).error);
   assert.equal(validateStartInput({ ...VALID_START, name: '  Eva   Muster\u0000 ' }).value.name, 'Eva Muster');
-});
-
-test('callSignupAction: unbekannte Aktion wird abgelehnt, eigene clientIp der Eingabe wird überschrieben', async () => {
-  await assert.rejects(() => callSignupAction('account/get', {}), /Unbekannte/);
-  assert.deepEqual([...SIGNUP_ACTIONS], ['config', 'start', 'resend', 'verify', 'status']);
-  let sent;
-  await callSignupAction('config', { clientIp: 'gefälscht' }, { clientIp: '198.51.100.7', env: CONFIGURED_ENV, fetchImpl: async (_url, init) => { sent = JSON.parse(init.body); return jsonResponse(200, {}); } });
-  assert.equal(sent.clientIp, '198.51.100.7');
 });
 
 test('Fachapp-Registrierung: mit Control Plane immer geschlossen, ohne unverändert; CSRF-Ausnahme für die öffentlichen Schritte', () => {

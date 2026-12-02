@@ -3,8 +3,9 @@ import logger from '../utils/logger.js';
 
 /**
  * Signierte Aufrufe Fachapp → Control Plane (Rückkanal zu
- * routes/controlPlaneWorkspaces.js). Genutzt für Support-Tickets: Die Fachapp
- * speichert keine Tickets, das Control Plane ist die Quelle.
+ * routes/controlPlaneWorkspaces.js). Seit Plan „Control Plane ablösen“ nur
+ * noch für Tarif, Abo, Zahlung und Empfehlungen (routes/account.js).
+ * Tickets, Registrierung und Beta-Anfragen laufen in der Fachapp selbst.
  *
  * Konfiguration:
  * - CONTROL_PLANE_URL             Basisadresse, z. B. http://control-plane:4100.
@@ -16,8 +17,8 @@ import logger from '../utils/logger.js';
  * Signatur wie in der Gegenrichtung: HMAC-SHA256 über
  * `timestamp.method.path.body`.
  *
- * Zwei Arten von Aufrufen: Tickets (`callControlPlane` mit vollem Pfad) und
- * Konto-Aktionen (`callAccountAction`, nur die Aktion, z. B. `account/get`).
+ * Aufrufe: `callControlPlane` mit vollem Pfad und Konto-Aktionen
+ * (`callAccountAction`, nur die Aktion, z. B. `account/get`).
  */
 
 const DEFAULT_TIMEOUT_MS = 8_000;
@@ -53,15 +54,6 @@ export const ACCOUNT_ACTIONS = Object.freeze([
   // SO-53: Empfehlungslink; das Control Plane sperrt ihn, solange Freimonate nicht verbuchbar sind.
   'referrals/create',
 ]);
-
-/** Aktionen der Registrierung (ohne Workspace-Bezug, Pfad unter `/internal/fachapp/signup/`). */
-export const SIGNUP_ACTIONS = Object.freeze(['config', 'start', 'resend', 'verify', 'status']);
-
-const SIGNUP_MESSAGES = {
-  notConfigured: 'Die Registrierung ist für diese Installation nicht verfügbar.',
-  unreachable: 'Die Registrierung ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.',
-  failed: 'Die Registrierung konnte nicht verarbeitet werden. Bitte versuchen Sie es später erneut.',
-};
 
 function stringValue(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -141,18 +133,4 @@ export async function callControlPlane(path, payload, { env = process.env, fetch
 export async function callAccountAction(action, context, extra = {}, options = {}) {
   if (!ACCOUNT_ACTIONS.includes(action)) throw new Error(`Unbekannte Konto-Aktion: ${action}`);
   return callControlPlane(`/internal/fachapp/${action}`, { ...extra, ...context }, { ...options, messages: ACCOUNT_MESSAGES });
-}
-
-/**
- * Registrierungs-Aktion ohne Workspace-Bezug (`signup/config|start|resend|
- * verify|status`). Dieselbe Signatur wie bei den Konto-Aktionen. `clientIp`
- * wird als Feld mitgegeben, damit das Control Plane seine Limits je Besucher
- * rechnet; es überschreibt eine gleichnamige Eingabe.
- */
-export async function callSignupAction(action, input = {}, { clientIp = null, ...options } = {}) {
-  if (!SIGNUP_ACTIONS.includes(action)) throw new Error(`Unbekannte Registrierungs-Aktion: ${action}`);
-  const payload = { ...input };
-  delete payload.clientIp;
-  if (clientIp) payload.clientIp = clientIp;
-  return callControlPlane(`/internal/fachapp/signup/${action}`, payload, { ...options, messages: SIGNUP_MESSAGES });
 }

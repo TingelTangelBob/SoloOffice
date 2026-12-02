@@ -8,7 +8,7 @@ import { systemMails } from '../services/emailTemplates.js';
 import { lockRegistrationBootstrap } from '../services/registrationBootstrap.js';
 import { assertWorkspaceCapacity, WorkspaceLimitError } from '../services/workspaceQuota.js';
 import logger from '../utils/logger.js';
-import { controlPlaneClientConfiguration } from '../services/controlPlaneClient.js';
+import { hostedInstance, signupEnabled } from '../utils/signupConfig.js';
 import {
   CSRF_COOKIE,
   SESSION_COOKIE,
@@ -128,14 +128,13 @@ async function sendPasswordResetEmail(req, { workspaceId, email, token, name }) 
 }
 
 /**
- * Registrierungsmodus der Fachapp selbst. Ist ein Control Plane angebunden
- * (gehosteter Betrieb), entstehen Konten ausschließlich über dessen
- * Registrierung (`/api/signup/*`) und die Eigentümer-Einladung: Die eigene
- * Registrierung ist dann für Fremde immer geschlossen. Self-Hosting ohne
- * Control Plane liest weiter `REGISTRATION_MODE`.
+ * Registrierungsmodus der Fachapp selbst. Im gehosteten Betrieb entstehen
+ * Konten ausschließlich über die öffentliche Registrierung (`/api/signup/*`)
+ * und die Eigentümer-Einladung: Die eigene Registrierung ist dann für Fremde
+ * immer geschlossen. Self-Hosting liest weiter `REGISTRATION_MODE`.
  */
 export function effectiveRegistrationMode(env = process.env) {
-  if (controlPlaneClientConfiguration(env).enabled) return 'invite-only';
+  if (hostedInstance(env)) return 'invite-only';
   return env.REGISTRATION_MODE || 'closed-after-first';
 }
 
@@ -145,18 +144,18 @@ export const MAIL_NOT_CONFIGURED_MESSAGE = 'Der E-Mail-Versand ist auf diesem Sy
  * Steht ohne Blick auf die eingegebene Adresse fest, dass diese Instanz keine
  * System-E-Mails verschicken kann? Der SMTP-Zugang je Workspace (Tabelle
  * `smtp_settings`) ist zeilenweise geschützt und vor der Anmeldung nicht
- * lesbar. Nur im gehosteten Betrieb (Control Plane angebunden) kommt der
+ * lesbar. Nur im gehosteten Betrieb kommt der
  * Mailversand ausschließlich aus der Umgebung (`SMTP_HOST`); dort ist ein
  * fehlendes `SMTP_HOST` eindeutig. Self-Hosting bleibt bei der neutralen Antwort.
  */
 export function instanceMailKnownMissing(env = process.env) {
-  if (!controlPlaneClientConfiguration(env).enabled) return false;
+  if (!hostedInstance(env)) return false;
   return !String(env.SMTP_HOST || '').trim();
 }
 
 /** Öffentlich: welche Registrierung gilt (die Anmeldeseite wählt danach ihren Ablauf). */
 router.get('/config', (req, res) => {
-  res.json({ signupAvailable: controlPlaneClientConfiguration().enabled });
+  res.json({ signupAvailable: signupEnabled() });
 });
 
 router.post('/register', async (req, res) => {
