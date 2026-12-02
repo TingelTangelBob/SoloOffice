@@ -4,6 +4,25 @@ Alle relevanten Änderungen an SoloOffice werden hier versioniert dokumentiert.
 
 ## Unreleased
 
+## v1.0.0-beta.2 – Fachapp ohne Control Plane, EÜR-Prognose, XRechnung (2. Dezember 2026)
+
+- Neu: Support-Tickets laufen in der Fachapp selbst. Anfragen zeigen den betroffenen Bereich, im Kontomenü gibt es einen direkten Zugang.
+- Neu: Registrierung und Beta-Anfragen in der Fachapp. Einladungslink per E-Mail, Bestätigungsmail an Interessenten, Warteliste. Die Anfragen lassen sich im BP-Dashboard bearbeiten (Schnittstelle `bp-dashboard/v1`).
+- Neu: Kennzahlen, Workspace-Anlage und Mitteilungen in der Fachapp (über `bp-dashboard/v1`).
+- Neu: EÜR-Prognose mit tatsächlichen, automatischen und geplanten Anteilen. Automatische Fixkosten bei Regelbesteuerung netto, bei Kleinunternehmern brutto. Allgemeine Pauschalen, Einkommensteuer-Bereich.
+- Neu: Beta-Preis und Empfehlungslink in „Tarif & Abrechnung“.
+- XRechnung: Zahlungshinweise werden immer ausgegeben (BG-16, BR-DE-1). Die Prüfung läuft in der CI und lokal über dasselbe Prüfskript.
+- Betrieb: tägliche Instanz-Backups mit Rotation, Begrenzung der Workspace-Kapazität (`REGISTRATION_MAX_WORKSPACES`), dokumentierte OCR-Grenzen und Frontend-Update für Produktion mit Rückfall.
+- Datenbank: Migrationen 065 bis 069 (EÜR-Pauschalen, Einkommensteuer-Posten, Tickets, Registrierung und Beta-Anfragen, Dashboard-Betrieb). Vor dem Update ein Backup anlegen.
+- Bekannt: Das BP-Dashboard braucht noch Anpassungen (Admin-Schlüssel bei Ticket-Antworten, Kennzahlen-Quelle). Die Prod-Mitteilung zu dieser Version fehlt noch.
+
+## v1.0.0-beta.1 – Sicherheit und Beta-Vorbereitung (28. November 2026)
+
+- Sicherheit: Anmeldedrosselung, strengere Prüfung von Kontomails und Dateitypen, abgesicherter Mailversand (Ziele, Anhänge, 60 Mails je Stunde und Workspace).
+- Dashboard: privater Listener `bp-dashboard/v1` in der Fachapp (nur lokal erreichbar).
+- Registrierung: Formular der Website für Einladungscode und Warteliste, überarbeiteter Neukundenweg.
+- XRechnung in der CI mit gepinntem KoSIT-Validator. Fixkosten-Prüfungen unabhängig vom Kalendertag. Datenbanksitzungen in UTC.
+
 ## v0.9.14b – Konto, Tarif und Registrierung in der App (13. November 2026)
 
 - Neu: „Konto erstellen“ auf der Anmeldeseite gehosteter Instanzen. Nach der
