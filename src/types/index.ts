@@ -1185,6 +1185,10 @@ export interface ReceiptExtractedData {
   taxRate?: number;
   currency?: string;
   suggestedCategory?: EuerEntryCategory;
+  /** Ergebnis der Betragsprüfung der Erkennung: stimmig, nur Brutto oder kein Betrag. */
+  amountCheck?: 'consistent' | 'partial' | 'missing';
+  /** Hinweise der Erkennung, z. B. warum Netto/Steuer leer geblieben sind. */
+  warnings?: string[];
 }
 
 export interface Receipt extends Timestamps {

@@ -21,7 +21,6 @@ const extensionByMimeType = {
   'application/pdf': '.pdf',
 };
 
-const amountPattern = /(?:\d{1,3}(?:[.\s]\d{3})+|\d+)(?:[,.]\d{2})?/g;
 const datePattern = /\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b|\b(20\d{2})-(\d{2})-(\d{2})\b/g;
 const dateHintPattern = /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b20\d{2}-\d{2}-\d{2}\b/;
 
@@ -211,12 +210,6 @@ function roundAmount(value) {
   return Number.isFinite(value) ? Math.round(value * 100) / 100 : undefined;
 }
 
-function amountsFromLine(line) {
-  return (line.match(amountPattern) || [])
-    .map(parseNumber)
-    .filter(value => Number.isFinite(value));
-}
-
 function parseDateCandidate(match) {
   if (match[4]) {
     return `${match[4]}-${match[5]}-${match[6]}`;
@@ -249,10 +242,193 @@ function extractDocumentDate(lines) {
   return candidates[0]?.date;
 }
 
-function extractAmount(lines, pattern) {
-  const matchingLines = lines.filter(line => pattern.test(line));
-  const amounts = matchingLines.flatMap(amountsFromLine);
-  return amounts.length ? roundAmount(amounts.at(-1)) : undefined;
+// ---------------------------------------------------------------------------
+// Betragserkennung
+//
+// Geldbeträge sind nur Zahlen mit Cent (5,80 / 1.234,56 / 1,234.56) oder ganze
+// Zahlen direkt vor €/EUR. Lange Ziffernfolgen ohne Cent (Rechnungsnummer,
+// USt-IdNr., Kundennummer, IBAN) sind damit nie Beträge. Zeilen mit
+// Kennungen werden zusätzlich ganz übergangen.
+//
+// Reihenfolge der Quellen:
+//  1. Zeilen mit drei Beträgen, bei denen Netto + Steuer = Brutto gilt und der
+//     Steuersatz plausibel ist (Summenzeile, Steuerkennzeichen-Tabelle). Die
+//     Zeile mit dem größten Brutto ist die Gesamtsumme; Positionen sind kleiner.
+//  2. Einzeln beschriftete Zeilen (Gesamtbetrag, Netto, MwSt.), nur übernommen,
+//     wenn sie zueinander passen.
+// Was nicht sicher passt, bleibt leer und wird in `warnings` begründet.
+// ---------------------------------------------------------------------------
+
+const MAX_PLAUSIBLE_AMOUNT = 10_000_000;
+const KNOWN_TAX_RATES = [0, 5, 7, 10, 13, 16, 19, 20, 21, 22, 23, 25];
+const moneyTokenPattern = /(?<![\p{L}\d.,/-])(-?)(\d{1,3}(?:[.,  ']\d{3})+[.,]\d{2}|\d+[.,]\d{2}|\d+(?=\s?(?:€|eur\b)))(?![\p{L}\d]|[.,]\d)/giu;
+const percentPattern = /(?<![\d.,])(\d{1,2}(?:[,.]\d{1,2})?)\s*%/g;
+const identifierLinePattern = /ust[-.\s]*id|ust[-.\s]*nr|steuer[-\s]*nr|steuernummer|\biban\b|\bbic\b|\bswift\b|\bhr[ab]\b|amtsgericht|registergericht|kunden[-\s]*n(?:r|ummer)|vertragsn|mandatsref|gläubiger|telefon|\btel\b|\bfax\b|vat\s*(?:id|no|number|reg)|tax\s*id/i;
+const totalLabelPattern = /gesamtbetrag|gesamtsumme|rechnungsbetrag|rechnungssumme|endbetrag|zahlbetrag|zu\s+zahlen|zahlbar|bruttobetrag|summe\s+brutto|brutto\s*summe|\bsumme\b|\bgesamt\b|\btotal\b|amount\s+due|\bbrutto\b/i;
+const subtotalLabelPattern = /zwischensumme|subtotal|\bnetto\b|nettobetrag|nettosumme|summe\s+netto|net\s+amount/i;
+const taxLabelPattern = /\bmwst\b|\bust\b|umsatzsteuer|mehrwertsteuer|\bvat\b|\btax\b|vorsteuer/i;
+const smallBusinessPattern = /§\s*19\s*(?:abs\.?\s*\d\s*)?ustg|kleinunternehmer/i;
+
+function parseMoneyToken(digits) {
+  const decimalMatch = digits.match(/[.,](\d{2})$/);
+  const integral = (decimalMatch ? digits.slice(0, -3) : digits).replace(/\D/g, '');
+  if (!integral) return NaN;
+  return Number(`${integral}.${decimalMatch ? decimalMatch[1] : '00'}`);
+}
+
+function analyzeLine(text) {
+  const rates = [];
+  for (const match of text.matchAll(percentPattern)) {
+    const rate = parseNumber(match[1]);
+    if (Number.isFinite(rate) && rate <= 100) rates.push(rate);
+  }
+  const amounts = [];
+  if (!identifierLinePattern.test(text)) {
+    for (const match of text.matchAll(moneyTokenPattern)) {
+      const after = text.slice(match.index + match[0].length);
+      if (/^\s*%/.test(after)) continue;
+      const value = parseMoneyToken(match[2]);
+      if (Number.isFinite(value)) amounts.push(roundAmount(match[1] ? -value : value));
+    }
+  }
+  return { text, amounts, rates };
+}
+
+function nearlyEqual(left, right, tolerance = 0.015) {
+  return Math.abs(left - right) <= tolerance;
+}
+
+function snapTaxRate(net, tax) {
+  if (!net) return undefined;
+  const ratio = (tax / net) * 100;
+  const tolerance = Math.max(0.3, (0.05 / Math.abs(net)) * 100);
+  const candidates = KNOWN_TAX_RATES
+    .map(rate => ({ rate, distance: Math.abs(rate - ratio) }))
+    .filter(candidate => candidate.distance <= tolerance)
+    .sort((left, right) => left.distance - right.distance);
+  return candidates[0]?.rate;
+}
+
+/** Netto + Steuer = Brutto auf einer Zeile, Satz plausibel (aus Zeile oder errechnet). */
+function findConsistentTriple(line, isTotalLine = false) {
+  const { amounts, rates } = line;
+  let best;
+  for (let i = 0; i < amounts.length; i += 1) {
+    for (let j = i + 1; j < amounts.length; j += 1) {
+      for (let k = j + 1; k < amounts.length; k += 1) {
+        const [net, tax, gross] = [amounts[i], amounts[j], amounts[k]];
+        if (!net || !nearlyEqual(net + tax, gross)) continue;
+        if (Math.abs(tax) > Math.abs(net)) continue;
+        const lineRate = rates.find(rate => nearlyEqual(net * rate / 100, tax, Math.max(0.05, Math.abs(net) * 0.005)));
+        const taxRate = lineRate ?? snapTaxRate(net, tax);
+        // Summenzeilen über mehrere Steuersätze haben keinen glatten Satz.
+        if (taxRate === undefined && !(isTotalLine && tax >= 0 && tax <= net * 0.3)) continue;
+        if (!best || Math.abs(gross) > Math.abs(best.gross)) best = { net, tax, gross, taxRate };
+      }
+    }
+  }
+  return best;
+}
+
+function plausibleAmount(value) {
+  return value !== undefined && Number.isFinite(value) && Math.abs(value) < MAX_PLAUSIBLE_AMOUNT;
+}
+
+function lastAmount(lines) {
+  const amounts = lines.flatMap(line => line.amounts);
+  return amounts.length ? amounts.at(-1) : undefined;
+}
+
+export function extractAmounts(rawLines) {
+  const lines = rawLines.map(analyzeLine);
+  const warnings = [];
+
+  // 1. Stimmige Dreiergruppen (Summenzeile, Steuertabelle, Positionen).
+  const triples = lines
+    .map((line, index) => ({ line, index, triple: findConsistentTriple(line, totalLabelPattern.test(line.text)) }))
+    .filter(entry => entry.triple);
+  const labeledTotals = lines.filter(line => totalLabelPattern.test(line.text) && !subtotalLabelPattern.test(line.text) && line.amounts.length);
+  const largestLabeledTotal = labeledTotals.length
+    ? labeledTotals.flatMap(line => line.amounts).reduce((max, value) => (Math.abs(value) > Math.abs(max) ? value : max))
+    : undefined;
+
+  if (triples.length) {
+    const best = triples.reduce((winner, entry) => (Math.abs(entry.triple.gross) > Math.abs(winner.triple.gross) ? entry : winner));
+    const { net, tax, gross } = best.triple;
+    // Mehrere Steuersätze: Zeilen mit eigenem Prozentsatz, deren Summe das Brutto ergibt.
+    const rateRows = triples.filter(entry => entry.line.rates.length && entry !== best);
+    const distinctRates = [...new Set(rateRows.map(entry => entry.triple.taxRate))];
+    let taxRate = best.triple.taxRate;
+    if (distinctRates.length > 1) {
+      taxRate = undefined;
+      warnings.push(`Der Beleg enthält mehrere Steuersätze (${distinctRates.map(rate => `${String(rate).replace('.', ',')} %`).join(', ')}). Bitte die Aufteilung prüfen.`);
+    } else if (distinctRates.length === 1 && distinctRates[0] !== taxRate) {
+      taxRate = distinctRates[0];
+    } else if (taxRate === undefined) {
+      warnings.push('Der Steuersatz wurde nicht sicher erkannt. Bitte eintragen.');
+    }
+    if (largestLabeledTotal !== undefined && Math.abs(largestLabeledTotal) > Math.abs(gross) + 0.01) {
+      warnings.push(`Neben der Summe ${String(gross.toFixed(2)).replace('.', ',')} steht auf dem Beleg ein höherer Betrag (${String(largestLabeledTotal.toFixed(2)).replace('.', ',')}). Bitte den Gesamtbetrag prüfen.`);
+    }
+    if (plausibleAmount(gross)) {
+      return { netAmount: net, taxAmount: tax, grossAmount: gross, taxRate, amountCheck: 'consistent', warnings };
+    }
+  }
+
+  // 2. Einzeln beschriftete Werte.
+  let grossAmount = largestLabeledTotal;
+  let netAmount = lastAmount(lines.filter(line => subtotalLabelPattern.test(line.text)));
+  const taxLines = lines.filter(line => taxLabelPattern.test(line.text) && !subtotalLabelPattern.test(line.text) && !totalLabelPattern.test(line.text));
+  let taxAmount = lastAmount(taxLines);
+  const lineRates = [...new Set(taxLines.flatMap(line => line.rates))];
+  const allRates = [...new Set(lines.flatMap(line => line.rates).filter(rate => KNOWN_TAX_RATES.includes(rate)))];
+  let taxRate = lineRates.length === 1 ? lineRates[0] : allRates.length === 1 ? allRates[0] : undefined;
+
+  for (const [label, value] of [['Gesamtbetrag', grossAmount], ['Nettobetrag', netAmount], ['Steuerbetrag', taxAmount]]) {
+    if (value !== undefined && !plausibleAmount(value)) {
+      warnings.push(`Der erkannte ${label} ist unplausibel hoch und wurde nicht übernommen.`);
+    }
+  }
+  if (!plausibleAmount(grossAmount)) grossAmount = undefined;
+  if (!plausibleAmount(netAmount)) netAmount = undefined;
+  if (!plausibleAmount(taxAmount)) taxAmount = undefined;
+
+  if (grossAmount === undefined && netAmount !== undefined && taxAmount !== undefined && Math.abs(taxAmount) < Math.abs(netAmount)) {
+    grossAmount = roundAmount(netAmount + taxAmount);
+  }
+
+  if (grossAmount === undefined) {
+    warnings.push('Kein Gesamtbetrag sicher erkannt. Bitte Brutto, Netto und Steuer aus dem Beleg eintragen.');
+    return { netAmount: undefined, taxAmount: undefined, grossAmount: undefined, taxRate, amountCheck: 'missing', warnings };
+  }
+
+  if (netAmount !== undefined && taxAmount !== undefined) {
+    if (nearlyEqual(netAmount + taxAmount, grossAmount) && snapTaxRate(netAmount, taxAmount) !== undefined) {
+      return { netAmount, taxAmount, grossAmount, taxRate: taxRate ?? snapTaxRate(netAmount, taxAmount), amountCheck: 'consistent', warnings };
+    }
+  }
+  // Eine der beiden Angaben fehlt oder passt nicht: aus Brutto ableiten, wenn der Satz dann stimmt.
+  const derivedFromNet = netAmount !== undefined ? { net: netAmount, tax: roundAmount(grossAmount - netAmount) } : undefined;
+  const derivedFromTax = taxAmount !== undefined ? { net: roundAmount(grossAmount - taxAmount), tax: taxAmount } : undefined;
+  for (const derived of [derivedFromTax, derivedFromNet]) {
+    if (!derived || Math.abs(derived.tax) > Math.abs(derived.net)) continue;
+    const rate = snapTaxRate(derived.net, derived.tax);
+    if (rate !== undefined && (taxRate === undefined || rate === taxRate)) {
+      return { netAmount: derived.net, taxAmount: derived.tax, grossAmount, taxRate: rate, amountCheck: 'consistent', warnings };
+    }
+  }
+
+  if (smallBusinessPattern.test(lines.map(line => line.text).join('\n')) && taxAmount === undefined) {
+    warnings.push('Der Beleg weist keine Umsatzsteuer aus (Kleinunternehmerregelung).');
+    return { netAmount: grossAmount, taxAmount: 0, grossAmount, taxRate: 0, amountCheck: 'consistent', warnings };
+  }
+
+  if (netAmount !== undefined || taxAmount !== undefined) {
+    warnings.push('Netto und Steuer passen nicht zum Gesamtbetrag und wurden nicht übernommen. Bitte aus dem Beleg eintragen.');
+  } else {
+    warnings.push('Netto und Steuer wurden nicht sicher erkannt. Bitte aus dem Beleg eintragen.');
+  }
+  return { netAmount: undefined, taxAmount: undefined, grossAmount, taxRate, amountCheck: 'partial', warnings };
 }
 
 function extractDocumentNumber(lines) {
@@ -266,7 +442,8 @@ function extractDocumentNumber(lines) {
 function extractVendorName(lines) {
   const ignored = /^(rechnung|invoice|beleg|gutschrift|datum|rechnungsnummer|belegnummer|seite|tel\.?|telefon|e-?mail|www\.)/i;
   for (const line of lines.slice(0, 8)) {
-    const candidate = line.replace(/^[|•*]+|[|•*]+$/g, '').trim();
+    // Absenderzeilen wie „Firma GmbH | Straße 1 | 12345 Ort“ auf den Namen kürzen.
+    const candidate = line.replace(/^[|•*]+|[|•*]+$/g, '').split(/\s[|•·]\s/)[0].trim();
     if (candidate.length < 2 || candidate.length > 120 || ignored.test(candidate)) continue;
     if (/^[-+]?\d[\d\s.,€$]*$/.test(candidate) || dateHintPattern.test(candidate)) continue;
     if (/^(?:netto|brutto|mwst\.?|ust\.?|gesamt|summe|total|betrag)\b/i.test(candidate)) continue;
@@ -291,43 +468,25 @@ function suggestCategory(text) {
   return rules.find(([, pattern]) => pattern.test(text))?.[0] || 'other_expense';
 }
 
-function parseExtractedData(text) {
+export function parseExtractedData(text) {
   const lines = text
     .split(/\r?\n/)
     .map(line => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
   const normalizedText = lines.join('\n');
 
-  const netAmount = extractAmount(lines, /\bnetto\b|net amount/i);
-  const taxAmount = extractAmount(lines, /\bmwst\.?\b|\bust\.?\b|umsatzsteuer|tax amount/i);
-  let grossAmount = extractAmount(lines, /gesamt|summe|total|zu zahlen|endbetrag|\bbrutto\b|betrag/i);
-
-  const allCurrencyAmounts = lines
-    .filter(line => /€|eur/i.test(line))
-    .flatMap(amountsFromLine);
-  if (grossAmount === undefined && allCurrencyAmounts.length) grossAmount = roundAmount(allCurrencyAmounts.at(-1));
-  if (grossAmount === undefined && netAmount !== undefined && taxAmount !== undefined) grossAmount = roundAmount(netAmount + taxAmount);
-
-  let normalizedNetAmount = netAmount;
-  let normalizedTaxAmount = taxAmount;
-  if (normalizedNetAmount === undefined && grossAmount !== undefined && normalizedTaxAmount !== undefined) {
-    normalizedNetAmount = roundAmount(grossAmount - normalizedTaxAmount);
-  }
-  if (normalizedTaxAmount === undefined && grossAmount !== undefined && normalizedNetAmount !== undefined) {
-    normalizedTaxAmount = roundAmount(grossAmount - normalizedNetAmount);
-  }
-
-  const taxRateMatch = normalizedText.match(/(\d{1,2}(?:[,.]\d{1,2})?)\s*%/);
-  const taxRate = taxRateMatch ? roundAmount(parseNumber(taxRateMatch[1])) : undefined;
+  const amounts = extractAmounts(lines);
 
   return {
     vendorName: extractVendorName(lines),
     documentDate: extractDocumentDate(lines),
     documentNumber: extractDocumentNumber(lines),
-    netAmount: normalizedNetAmount,
-    taxAmount: normalizedTaxAmount,
-    grossAmount,
-    taxRate,
+    netAmount: amounts.netAmount,
+    taxAmount: amounts.taxAmount,
+    grossAmount: amounts.grossAmount,
+    taxRate: amounts.taxRate,
+    amountCheck: amounts.amountCheck,
+    warnings: amounts.warnings.length ? amounts.warnings : undefined,
     suggestedCategory: suggestCategory(normalizedText),
     currency: /€|\beur\b/i.test(normalizedText) ? 'EUR' : undefined,
   };
