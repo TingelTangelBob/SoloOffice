@@ -4,6 +4,16 @@ Alle relevanten Änderungen an SoloOffice werden hier versioniert dokumentiert.
 
 ## Unreleased
 
+## v1.0.3-beta.2 – Bankimport (3. Dezember 2026)
+
+- Stripe-Import: Exporte ohne Erstattungen werden nicht mehr als ungültig abgelehnt.
+- Bankimport: Kontoauszüge von Sparkasse und Volksbank werden automatisch richtig zugeordnet (Gegenpartei als Kunde, Umsatz als Betrag, Soll/Haben als Art). Zahlungen werden der passenden Rechnung zugeordnet.
+- Bankimport: Bei Regelbesteuerung muss für Zeilen ohne Steuersatz eine Spalte oder ein fester Satz gewählt werden. Bisher wurde still mit 0 % gebucht. Kleinunternehmer buchen weiter mit 0 %.
+- Bankimport: Vorgemerkte Umsätze, Privatentnahmen/-einlagen und Umbuchungen werden nicht als Betriebseinnahme oder -ausgabe gebucht. Stripe-Auszahlungen zählen nicht doppelt zum Stripe-Import.
+- Stripe-Import: Nach „Rückgängig“ lässt sich dieselbe Zahlung erneut importieren, etwa mit korrigiertem Steuersatz.
+- Import: Die Stripe-Vorschau zeigt die richtigen Zeilennummern. Gleichzeitige Übernahmen buchen nicht doppelt. Für Kontoauszüge wird „Einnahmen und Ausgaben“ als Ziel vorgeschlagen.
+- Datenbank: Migration 071 (Zahlungsreferenz nur unter aktiven Buchungen eindeutig). Vor dem Update ein Backup anlegen.
+
 ## v1.0.2-beta.2 – Zahlungsdienstleister-Import (3. Dezember 2026)
 
 - Neu: EÜR → „Zahlungsdienstleister importieren“ liest den Stripe-Zahlungsexport (CSV) mit Vorschau. Pro Zahlung entstehen eine Einnahme und eine getrennte Gebührenausgabe; wiederholte Importe erkennen bereits übernommene Zahlungen. Erstattungen, Fremdwährungen und Rechnungsbezüge werden nicht automatisch übernommen.
