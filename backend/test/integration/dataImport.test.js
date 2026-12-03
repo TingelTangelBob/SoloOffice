@@ -278,4 +278,13 @@ test('Zahlungsdienstleister: Vorschau, getrennte Buchungen, sichere Wiederholung
   assert.equal(declined.payload.summary.errors, 1);
   const failedImport = await call({ rows: [{ ...row, Fee: '0,72' }], dryRun: false, previewDigest: changed.payload.previewDigest });
   assert.equal(failedImport.statusCode, 400);
+
+  // Nach „Rückgängig“ lässt sich dieselbe Zahlung erneut (z. B. mit korrigiertem Steuersatz) importieren.
+  assert.equal((await revert(result.payload.runId)).statusCode, 200);
+  const corrected = await call({ incomeTaxRate: 7 });
+  assert.equal(corrected.payload.summary.valid, 1, JSON.stringify(corrected.payload.rows));
+  const reimport = await call({ incomeTaxRate: 7, dryRun: false, previewDigest: corrected.payload.previewDigest });
+  assert.equal(reimport.statusCode, 200, JSON.stringify(reimport.payload));
+  const states = (await inWorkspace(() => query("SELECT entry_type, status, tax_rate FROM euer_entries WHERE external_reference = 'psp:v1:stripe:py_testABC123:income' ORDER BY status"))).rows;
+  assert.deepEqual(states.map(item => [item.status, Number(item.tax_rate)]), [['active', 7], ['voided', 19]]);
 });

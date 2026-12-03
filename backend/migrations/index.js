@@ -76,6 +76,7 @@ import * as migration067 from './067_support_tickets.js';
 import * as migration068 from './068_signup_and_beta_requests.js';
 import * as migration069 from './069_bp_dashboard_operations.js';
 import * as migration070 from './070_payment_provider_references.js';
+import * as migration071 from './071_payment_provider_reference_active_only.js';
 
 // List of all migrations in execution order
 export const migrations = [
@@ -149,6 +150,7 @@ export const migrations = [
   migration068,
   migration069,
   migration070,
+  migration071,
 ];
 
 /**
