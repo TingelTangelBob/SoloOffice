@@ -2,9 +2,20 @@
 
 Alle relevanten Änderungen an SoloOffice werden hier versioniert dokumentiert.
 
+Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Beta 1.1, 1.2, …). Die früheren Bezeichnungen v1.0.0-beta.2, v1.0.1-beta.2, v1.0.2-beta.2 und v1.0.3-beta.2 heißen jetzt v1.0.0-beta.1.1 bis v1.0.0-beta.1.4.
+
 ## Unreleased
 
-## v1.0.3-beta.2 – Bankimport (3. Dezember 2026)
+## v1.0.0-beta.1.5 – EÜR starten und überarbeitete Belege (3. Dezember 2026)
+
+- Neu: EÜR → „EÜR starten“ führt in drei Schritten durch den Jahresbeginn. Kontoauszug oder Tabelle (Excel, CSV, TSV, JSON) einlesen, Umsätze Rechnungen und Belegen zuordnen, prüfen und abschließen. Sichere Vorschläge lassen sich gesammelt buchen, bereits gebuchte Umsätze werden erkannt. Umsätze lassen sich nach Datum, Name, gruppiert nach Name oder nach Betrag sortieren. Ein angefangener Stand bleibt als Entwurf in der Seitenleiste und kann dort fortgesetzt werden.
+- EÜR: Schnellkacheln oben auf der Seite (EÜR starten, Buchung erfassen, Beleg hochladen, Rechnungszahlung, Pauschale).
+- Belege: Mehrere Belege lassen sich gesammelt löschen (mit Rückfrage). Die EÜR-Buchung aus einem Beleg kennt Zahlungsdatum und Vorsteuerabzug und zeigt bei abweichender Steuer den erwarteten Betrag an. Der Prüfdialog ist überarbeitet.
+- E-Rechnung: Der Detaildialog eingehender E-Rechnungen ist überarbeitet.
+- EÜR-Buchungen: Netto und Steuer werden centgenau geprüft. Ein Cent Rundungsdifferenz scheitert nicht mehr an Gleitkommafehlern.
+- Oberfläche: Steuern, Umsatzsteuer und Dialoge im hellen und dunklen Modus vereinheitlicht, Hinweisfelder und Tooltips überarbeitet.
+
+## v1.0.0-beta.1.4 – Bankimport (3. Dezember 2026)
 
 - Stripe-Import: Exporte ohne Erstattungen werden nicht mehr als ungültig abgelehnt.
 - Bankimport: Kontoauszüge von Sparkasse und Volksbank werden automatisch richtig zugeordnet (Gegenpartei als Kunde, Umsatz als Betrag, Soll/Haben als Art). Zahlungen werden der passenden Rechnung zugeordnet.
@@ -14,12 +25,12 @@ Alle relevanten Änderungen an SoloOffice werden hier versioniert dokumentiert.
 - Import: Die Stripe-Vorschau zeigt die richtigen Zeilennummern. Gleichzeitige Übernahmen buchen nicht doppelt. Für Kontoauszüge wird „Einnahmen und Ausgaben“ als Ziel vorgeschlagen.
 - Datenbank: Migration 071 (Zahlungsreferenz nur unter aktiven Buchungen eindeutig). Vor dem Update ein Backup anlegen.
 
-## v1.0.2-beta.2 – Zahlungsdienstleister-Import (3. Dezember 2026)
+## v1.0.0-beta.1.3 – Zahlungsdienstleister-Import (3. Dezember 2026)
 
 - Neu: EÜR → „Zahlungsdienstleister importieren“ liest den Stripe-Zahlungsexport (CSV) mit Vorschau. Pro Zahlung entstehen eine Einnahme und eine getrennte Gebührenausgabe; wiederholte Importe erkennen bereits übernommene Zahlungen. Erstattungen, Fremdwährungen und Rechnungsbezüge werden nicht automatisch übernommen.
 - Datenbank: Migration 070 (eindeutige Zahlungsreferenz je Workspace). Vor dem Update ein Backup anlegen.
 
-## v1.0.1-beta.2 – Import, Belegerkennung und EÜR-Ausgabe (3. Dezember 2026)
+## v1.0.0-beta.1.2 – Import, Belegerkennung und EÜR-Ausgabe (3. Dezember 2026)
 
 - Neu: Im Import-Assistenten lassen sich fehlende Namen in der Vorschau direkt nachtragen. Nachgetragene Werte gelten erst nach „Neu prüfen“ und sind noch nicht geprüft.
 - Import: Rechnungen mit Empfänger-KdNr und Gesamtbetrag Brutto/Netto werden erkannt.
@@ -28,7 +39,7 @@ Alle relevanten Änderungen an SoloOffice werden hier versioniert dokumentiert.
 - Belege: Die Belegseite zeigt Tabellen mit Plausibilitätsstatus. Der Prüfdialog markiert unstimmige Werte.
 - EÜR: Bei Kleinunternehmern wird ohne Steuer ausgewiesen, der Steuersatz entfällt.
 
-## v1.0.0-beta.2 – Fachapp ohne Control Plane, EÜR-Prognose, XRechnung (2. Dezember 2026)
+## v1.0.0-beta.1.1 – Fachapp ohne Control Plane, EÜR-Prognose, XRechnung (2. Dezember 2026)
 
 - Neu: Support-Tickets laufen in der Fachapp selbst. Anfragen zeigen den betroffenen Bereich, im Kontomenü gibt es einen direkten Zugang.
 - Neu: Registrierung und Beta-Anfragen in der Fachapp. Einladungslink per E-Mail, Bestätigungsmail an Interessenten, Warteliste. Die Anfragen lassen sich im BP-Dashboard bearbeiten (Schnittstelle `bp-dashboard/v1`).
