@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.2-beta.2",
+      "version": "1.0.2-beta.2",
+      "title": "Neu in Version 1.0.2-beta.2",
+      "body": "- Stripe-Zahlungen lassen sich jetzt direkt in der EÜR importieren. Vorher siehst du eine Vorschau, und erst nach deiner Bestätigung wird gebucht.\n- Zahlungen, die schon importiert wurden, erkennt das Programm und übernimmt sie nicht doppelt.\n- Belege: Beträge werden genauer erkannt. Unstimmige Werte werden markiert, damit du sie prüfen kannst.\n- Import: Fehlende Namen kannst du in der Vorschau nachtragen.\n- Erstattungen und Zahlungen in Fremdwährung trägst du weiterhin von Hand ein.",
+      "released_at": "2026-12-03T10:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.2",
       "version": "1.0.0-beta.2",
       "title": "Neu in Version 1.0.0-beta.2",
