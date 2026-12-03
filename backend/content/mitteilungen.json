@@ -3,23 +3,30 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.5",
+      "version": "1.0.0-beta.1.5",
+      "title": "Neu in Version 1.0.0-beta.1.5",
+      "body": "- Neu: „EÜR starten“ führt dich durch den Jahresbeginn. Du liest deinen Kontoauszug oder eine Tabelle ein, ordnest die Umsätze Rechnungen und Belegen zu und schließt ab. Gebucht wird erst nach deiner Bestätigung.\n- Zusammengehörige Abbuchungen lassen sich nach Name sortieren und gruppieren, damit die Zuordnung leichter fällt.\n- Ein angefangener Stand bleibt als Entwurf in der Seitenleiste.\n- Belege: mehrere Belege auf einmal löschen, Zahlungsdatum und Vorsteuerabzug bei der EÜR-Buchung.\n- Oberfläche und Dialoge sind im hellen und dunklen Modus überarbeitet.",
+      "released_at": "2026-12-03T20:43:00Z"
+    },
+    {
       "id": "release-1.0.3-beta.2",
-      "version": "1.0.3-beta.2",
-      "title": "Neu in Version 1.0.3-beta.2",
+      "version": "1.0.0-beta.1.4",
+      "title": "Neu in Version 1.0.0-beta.1.4",
       "body": "- Kontoauszüge von Sparkasse und Volksbank werden beim Import jetzt richtig erkannt. Zahlungseingänge landen direkt bei der passenden Rechnung.\n- Stripe-Exporte ohne Erstattungen werden nicht mehr abgelehnt. Nach „Rückgängig“ kannst du dieselbe Zahlung erneut importieren, etwa mit einem anderen Steuersatz.\n- Bei Regelbesteuerung fragt der Import nach dem Steuersatz, statt still 0 % zu buchen.\n- Vorgemerkte Umsätze, Privatentnahmen und Umbuchungen werden nicht mehr als Einnahme oder Ausgabe gebucht.\n- Stripe-Auszahlungen auf dem Konto zählen nicht doppelt, wenn die Zahlungen schon über den Stripe-Import erfasst sind.",
       "released_at": "2026-12-03T18:30:00Z"
     },
     {
       "id": "release-1.0.2-beta.2",
-      "version": "1.0.2-beta.2",
-      "title": "Neu in Version 1.0.2-beta.2",
+      "version": "1.0.0-beta.1.3",
+      "title": "Neu in Version 1.0.0-beta.1.3",
       "body": "- Stripe-Zahlungen lassen sich jetzt direkt in der EÜR importieren. Vorher siehst du eine Vorschau, und erst nach deiner Bestätigung wird gebucht.\n- Zahlungen, die schon importiert wurden, erkennt das Programm und übernimmt sie nicht doppelt.\n- Belege: Beträge werden genauer erkannt. Unstimmige Werte werden markiert, damit du sie prüfen kannst.\n- Import: Fehlende Namen kannst du in der Vorschau nachtragen.\n- Erstattungen und Zahlungen in Fremdwährung trägst du weiterhin von Hand ein.",
       "released_at": "2026-12-03T10:00:00Z"
     },
     {
       "id": "release-1.0.0-beta.2",
-      "version": "1.0.0-beta.2",
-      "title": "Neu in Version 1.0.0-beta.2",
+      "version": "1.0.0-beta.1.1",
+      "title": "Neu in Version 1.0.0-beta.1.1",
       "body": "- Support-Anfragen, Registrierung und Beta-Anfragen laufen direkt in der App.\n- EÜR-Prognose: tatsächliche, automatische und geplante Werte. Fixkosten passend zur Besteuerungsart.\n- XRechnung: Zahlungshinweise werden immer ausgegeben.\n- Betrieb: tägliche Backups und eine Begrenzung der Workspace-Anzahl.",
       "released_at": "2026-12-02T12:00:00Z"
     }
