@@ -4,6 +4,15 @@ Alle relevanten Änderungen an SoloOffice werden hier versioniert dokumentiert.
 
 ## Unreleased
 
+## v1.0.1-beta.2 – Import, Belegerkennung und EÜR-Ausgabe (3. Dezember 2026)
+
+- Neu: Im Import-Assistenten lassen sich fehlende Namen in der Vorschau direkt nachtragen. Nachgetragene Werte gelten erst nach „Neu prüfen“ und sind noch nicht geprüft.
+- Import: Rechnungen mit Empfänger-KdNr und Gesamtbetrag Brutto/Netto werden erkannt.
+- Belege: OCR-Netto und -Steuer werden nur übernommen, wenn die Summe zum Bruttobetrag passt. Sonst wird aus Brutto und Steuersatz neu berechnet.
+- Belege: Beträge kommen aus Summen- und Steuertabelle mit Plausibilitätsprüfung. Die Belegnummer wird nie als Betrag gelesen.
+- Belege: Die Belegseite zeigt Tabellen mit Plausibilitätsstatus. Der Prüfdialog markiert unstimmige Werte.
+- EÜR: Bei Kleinunternehmern wird ohne Steuer ausgewiesen, der Steuersatz entfällt.
+
 ## v1.0.0-beta.2 – Fachapp ohne Control Plane, EÜR-Prognose, XRechnung (2. Dezember 2026)
 
 - Neu: Support-Tickets laufen in der Fachapp selbst. Anfragen zeigen den betroffenen Bereich, im Kontomenü gibt es einen direkten Zugang.
