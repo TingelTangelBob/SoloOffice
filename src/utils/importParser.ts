@@ -343,17 +343,17 @@ export const importDefinitions: Record<ImportResource, ImportDefinition> = {
     canCreateCustomers: true,
     canMatchInvoices: true,
     fields: [
-      { key: 'entryDate', label: 'Datum', aliases: ['entryDate', 'entry_date', 'date', 'datum', 'buchungsdatum', 'belegdatum', 'zahlungsdatum', 'valuta'], required: true, type: 'date', example: '15.09.2025', template: true },
-      { key: 'entryType', label: 'Art (Einnahme/Ausgabe)', aliases: ['entryType', 'entry_type', 'art', 'typ', 'buchungsart', 'einnahmeAusgabe', 'kind'], type: 'enum', options: entryTypeOptions, example: 'Einnahme', template: true, constant: true },
+      { key: 'entryDate', label: 'Datum', aliases: ['entryDate', 'entry_date', 'date', 'datum', 'buchungsdatum', 'belegdatum', 'zahlungsdatum', 'valuta', 'buchungstag'], required: true, type: 'date', example: '15.09.2025', template: true },
+      { key: 'entryType', label: 'Art (Einnahme/Ausgabe)', aliases: ['entryType', 'entry_type', 'art', 'typ', 'buchungsart', 'einnahmeAusgabe', 'kind', 'sollHaben'], type: 'enum', options: entryTypeOptions, example: 'Einnahme', template: true, constant: true },
       { key: 'description', label: 'Beschreibung', aliases: ['description', 'beschreibung', 'bezeichnung', 'text', 'verwendungszweck', 'zweck', 'buchungstext', 'leistung'], example: 'Unterricht', template: true, constant: true },
-      { key: 'amount', label: 'Betrag (brutto)', aliases: ['amount', 'betrag', 'brutto', 'grossAmount', 'gross_amount', 'summe', 'gesamt', 'gesamtbetrag'], type: 'number', example: '25,00', template: true },
+      { key: 'amount', label: 'Betrag (brutto)', aliases: ['amount', 'betrag', 'brutto', 'grossAmount', 'gross_amount', 'summe', 'gesamt', 'gesamtbetrag', 'umsatz'], type: 'number', example: '25,00', template: true },
       { key: 'incomeAmount', label: 'Einnahme-Spalte', aliases: ['incomeAmount', 'income_amount', 'einnahme', 'einnahmen', 'eingang', 'einzahlung'], type: 'number' },
       { key: 'expenseAmount', label: 'Ausgabe-Spalte', aliases: ['expenseAmount', 'expense_amount', 'ausgabe', 'ausgaben', 'ausgang', 'auszahlung'], type: 'number' },
       { key: 'quantity', label: 'Menge / Stunden', aliases: ['quantity', 'menge', 'anzahl', 'stunden', 'std', 'einheiten', 'hours'], type: 'number' },
       { key: 'unitPrice', label: 'Einzelpreis / pro Stunde', aliases: ['unitPrice', 'unit_price', 'einzelpreis', 'preis', 'proStunde', 'preisProStunde', 'stundensatz', 'satz', 'honorar'], type: 'number' },
       { key: 'category', label: 'Kategorie (Ausgaben)', aliases: ['category', 'kategorie', 'ausgabenkategorie', 'kostenart', 'konto'], type: 'enum', options: categoryOptions, example: '', template: true, constant: true },
       { key: 'taxRate', label: 'MwSt.-Satz', aliases: ['taxRate', 'tax_rate', 'tax', 'mwst', 'ust', 'steuersatz', 'mwstSatz'], type: 'number', example: '0', template: true, constant: true },
-      { key: 'customerName', label: 'Kundenname', aliases: customerNameAliases.filter(alias => alias !== 'name'), example: 'Anna Muster', template: true },
+      { key: 'customerName', label: 'Kundenname', aliases: [...customerNameAliases.filter(alias => alias !== 'name'), 'beguenstigterZahlungspflichtiger', 'begünstigter/zahlungspflichtiger', 'auftraggeberZahlungsempfaenger', 'auftraggeber/zahlungsempfänger', 'zahlungspartner', 'gegenpartei', 'auftraggeber'], example: 'Anna Muster', template: true },
       { key: 'customerNumber', label: 'Kundennummer', aliases: customerNumberAliases.filter(alias => alias !== 'nummer') },
       { key: 'customerEmail', label: 'Kunden-E-Mail', aliases: customerEmailAliases.filter(alias => !['email', 'eMail', 'mail'].includes(alias)) },
       { key: 'invoiceNumber', label: 'Rechnungsnummer', aliases: ['invoiceNumber', 'invoice_number', 'rechnungsnummer', 'rechnungsnr', 'rechnungsNr', 're_nr', 'belegnummer', 'belegnr', 'rechnung'], example: '', template: true },
@@ -373,11 +373,11 @@ export const importDefinitions: Record<ImportResource, ImportDefinition> = {
       { key: 'invoiceNumber', label: 'Rechnungsnummer', aliases: ['invoiceNumber', 'invoice_number', 'rechnungsnummer', 'rechnungsnr', 'rechnungsNr', 'belegnummer'], example: 'RE-2025-001', template: true },
       { key: 'customerId', label: 'Kunden-ID', aliases: customerIdAliases },
       { key: 'customerNumber', label: 'Kundennummer', aliases: customerNumberAliases },
-      { key: 'customerName', label: 'Kundenname', aliases: customerNameAliases },
+      { key: 'customerName', label: 'Kundenname', aliases: [...customerNameAliases, 'beguenstigterZahlungspflichtiger', 'begünstigter/zahlungspflichtiger', 'auftraggeberZahlungsempfaenger', 'auftraggeber/zahlungsempfänger', 'zahlungspartner', 'gegenpartei', 'auftraggeber'] },
       { key: 'customerEmail', label: 'Kunden-E-Mail', aliases: [...customerEmailAliases, 'emailAddress', 'email_address'] },
       { key: 'serviceDate', label: 'Leistungsdatum', aliases: ['serviceDate', 'service_date', 'leistungsdatum', 'unterrichtsdatum', 'kursdatum', 'jobDate', 'job_date'], type: 'date' },
-      { key: 'entryDate', label: 'Zahlungsdatum', aliases: ['entryDate', 'entry_date', 'paymentDate', 'payment_date', 'zahlungsdatum', 'buchungsdatum', 'belegdatum', 'date', 'datum'], required: true, type: 'date', example: '20.09.2025', template: true },
-      { key: 'amount', label: 'Zahlungsbetrag', aliases: ['amount', 'paymentAmount', 'payment_amount', 'zahlungsbetrag', 'betrag', 'paidAmount', 'paid_amount', 'brutto', 'grossAmount', 'gross_amount'], required: true, type: 'number', example: '119,00', template: true },
+      { key: 'entryDate', label: 'Zahlungsdatum', aliases: ['entryDate', 'entry_date', 'paymentDate', 'payment_date', 'zahlungsdatum', 'buchungsdatum', 'belegdatum', 'date', 'datum', 'buchungstag', 'valuta'], required: true, type: 'date', example: '20.09.2025', template: true },
+      { key: 'amount', label: 'Zahlungsbetrag', aliases: ['amount', 'paymentAmount', 'payment_amount', 'zahlungsbetrag', 'betrag', 'paidAmount', 'paid_amount', 'brutto', 'grossAmount', 'gross_amount', 'umsatz'], required: true, type: 'number', example: '119,00', template: true },
       { key: 'externalReference', label: 'Externe Zahlungs-ID', aliases: ['externalReference', 'external_reference', 'externalPaymentId', 'external_payment_id', 'paymentId', 'payment_id', 'importId', 'import_id', 'importnummer'] },
       { key: 'notes', label: 'Notizen', aliases: ['notes', 'note', 'notizen', 'bemerkung', 'anmerkung', 'verwendungszweck', 'zweck'] },
     ],
@@ -556,6 +556,8 @@ function clampScore(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
+const PARTIAL_MATCH_BLOCKED_TOKENS = ['konto', 'iban', 'bic', 'blz', 'swift', 'referenz', 'mandat', 'glaeubiger', 'umsatz', 'waehrung'];
+
 function scoreHeader(header: string, field: ImportFieldDefinition): number {
   const normalizedHeader = normaliseHeader(header);
   if (!normalizedHeader) return 0;
@@ -566,6 +568,10 @@ function scoreHeader(header: string, field: ImportFieldDefinition): number {
   // Very short partial matches such as "id" or "art" are too unspecific for
   // an automatic mapping. They remain selectable manually in the wizard.
   if (normalizedHeader.length < 3) return 0;
+  // Technische Spalten aus Kontoauszügen (eigene IBAN, Referenzen, Umsatz)
+  // nur bei exaktem Treffer zuordnen: Teilwörter wie „konto“, „kunde“ oder
+  // „satz“ führten sonst zu falschen Kategorien, Kunden oder Preisen.
+  if (PARTIAL_MATCH_BLOCKED_TOKENS.some(token => normalizedHeader.includes(token))) return 0;
   const partial = aliases
     .filter(alias => alias.length >= 3 && (normalizedHeader.includes(alias) || alias.includes(normalizedHeader)))
     .sort((left, right) => right.length - left.length)[0];

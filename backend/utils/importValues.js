@@ -266,6 +266,8 @@ const ENTRY_TYPE_ALIASES = {
   zahlungseingang: 'income', erloes: 'income', erloese: 'income', umsatz: 'income', plus: 'income',
   expense: 'expense', ausgabe: 'expense', ausgaben: 'expense', a: 'expense', aus: 'expense', ausgang: 'expense',
   zahlungsausgang: 'expense', kosten: 'expense', aufwand: 'expense', minus: 'expense',
+  // Soll/Haben aus Kontoauszügen (z. B. Volksbank): S = Belastung, H = Gutschrift.
+  s: 'expense', soll: 'expense', h: 'income', haben: 'income',
 };
 
 /** Liest „Einnahme“/„Ausgabe“ (auch „+“ und „-“) als `income` oder `expense`. */
