@@ -57,6 +57,7 @@ import { useFeedback } from '../context/FeedbackContext';
 import { SkeletonBlock, TableSkeleton } from './TableSkeleton';
 import { EmptyState } from './EmptyState';
 import { ImportWizard } from './ImportWizard';
+import { PaymentProviderImportDialog } from './PaymentProviderImportDialog';
 import { getTerminology } from '../utils/terminology';
 import { DueRecurringExpensesNotice } from './DueRecurringExpensesNotice';
 import { RecurringExpenseDialog } from './RecurringExpenseDialog';
@@ -249,6 +250,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isPaymentImportOpen, setIsPaymentImportOpen] = useState(false);
   const { customers } = useCustomers();
   const terminology = getTerminology(company?.terminologyProfile);
   const customerNames = useMemo(() => new Map(customers.map(customer => [customer.id, customer.name])), [customers]);
@@ -944,8 +946,10 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         <ActionMenuItem icon={<FileScan className="h-4 w-4" />} tone="blue" onClick={() => onNavigate?.('receipts')}>Beleg hinzufügen</ActionMenuItem>
         <ActionMenuItem icon={<ReceiptText className="h-4 w-4" />} tone="green" disabled={!entriesReady} onClick={() => openPayment()}>Rechnungszahlung</ActionMenuItem>
         <ActionMenuItem icon={<Upload className="h-4 w-4" />} tone="indigo" onClick={() => setIsImportOpen(true)}>Aus Datei importieren</ActionMenuItem>
+        {can('data.write') && <ActionMenuItem icon={<Upload className="h-4 w-4" />} tone="indigo" onClick={() => setIsPaymentImportOpen(true)}>Zahlungsdienstleister importieren</ActionMenuItem>}
       </ActionMenu>
     </PageHeader>
+    {isPaymentImportOpen && <PaymentProviderImportDialog onClose={() => setIsPaymentImportOpen(false)} onImported={async () => { setNotice('Zahlungen wurden importiert.'); await loadEntries(); }} />}
     <ImportWizard
       resource="euerEntries"
       isOpen={isImportOpen}

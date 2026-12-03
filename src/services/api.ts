@@ -6,6 +6,7 @@ import type { DashboardPreferences } from '../utils/dashboardPreferences';
 import type { ReminderClaim } from '../../backend/shared/reminderClaim.js';
 import { sessionWriteBoundary } from '../utils/sessionWriteBoundary';
 import { toJobDayValue } from '../utils/invoicePeriod';
+import type { PaymentProviderImportRequest, PaymentProviderImportResponse } from '../types/paymentProviderImport';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -810,6 +811,13 @@ class ApiService {
   // --------------------------------------------------------------------------
   // Import API
   // --------------------------------------------------------------------------
+
+  async importPaymentProvider(input: PaymentProviderImportRequest): Promise<PaymentProviderImportResponse> {
+    return this.request<PaymentProviderImportResponse>('/imports/payment-providers', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
 
   async importData(
     resource: ImportResource,

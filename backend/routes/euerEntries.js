@@ -377,6 +377,10 @@ router.put('/:id', async (req, res, next) => {
       sourceType: req.body.sourceType || current.sourceType || 'manual',
       sourceId: req.body.sourceId === '' ? undefined : (req.body.sourceId ?? current.sourceId),
     });
+    if (String(currentRow.external_reference || '').startsWith('psp:v1:') && merged.externalReference !== currentRow.external_reference) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Der Herkunftsverweis einer Zahlungsdienstleister-Buchung bleibt erhalten.' });
+    }
     // Ein Monatsanteil bleibt Teil seiner Reihe; die Reihe selbst ist nicht änderbar.
     merged.allowanceSeriesId = current.allowanceSeriesId;
     if (!current.allowanceSeriesId && (merged.category !== 'allowance' || merged.entryType !== 'expense')) {

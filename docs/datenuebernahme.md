@@ -359,3 +359,23 @@ Frühere Nachweise vom 2026-09-23 (gelten nicht als Sichtprüfung des Umbaus):
   `backend/routes/jobs.js` gibt es zwei ungenutzte Variablen (ESLint-Regel
   `no-unused-vars`); Backend-JavaScript wird von der ESLint-Konfiguration bisher
   nicht geprüft.
+
+## Zahlungsdienstleister: Stripe-Zahlungsexport
+
+Unter EÜR → Buchung → „Zahlungsdienstleister importieren“ lässt sich der
+unterstützte Stripe-Zahlungsexport als CSV zunächst prüfen und anschließend
+übernehmen. Pro Zahlung entstehen eine Einnahme und, sofern vorhanden, eine
+separate Gebührenausgabe. Die Transaktionskennung wird an den EÜR-Buchungen
+hinterlegt und bleibt im Workspace-Backup erhalten. Wiederholte Importe prüfen
+diese Kennung; abweichende oder unvollständige Buchungen erfordern eine Prüfung.
+
+Unterstützt werden nur erfolgreich eingezogene EUR-Zahlungen ohne Umrechnung
+und ohne Erstattung. Erstattungen, unklare Vorgänge und mögliche vorhandene
+Einnahmen blockieren die Übernahme der Datei. Stripe-Rechnungsbezüge müssen
+zunächst mit bestehenden Rechnungen abgeglichen werden. Der Export enthält
+keine vollständige Auszahlungs- oder Saldenabstimmung. Das Buchungsdatum wird
+von der Stripe-Erstellzeit in UTC auf Europe/Berlin umgerechnet und ist auf
+den tatsächlichen steuerlichen Zufluss zu prüfen. Die gewählten Steuersätze
+ersetzen nicht die Prüfung und Ergänzung der USt-Behandlung, insbesondere bei
+Gebühren. Im Demo-Modus ist dieser Import nicht verfügbar. Weitere Anbieter
+benötigen einen eigenen geprüften Adapter für das jeweilige Exportformat.

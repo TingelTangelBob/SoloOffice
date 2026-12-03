@@ -19,6 +19,7 @@ import {
   summariseImport,
 } from '../utils/importPlanner.js';
 import { parseDate, text } from '../utils/importValues.js';
+import { detectPaymentProvider, normalizePaymentProviderRows } from '../utils/paymentProviderImport.js';
 
 const router = express.Router();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -129,7 +130,7 @@ async function loadCustomers(client) {
 async function loadEuerEntries(client) {
   const result = await client.query(`
     SELECT e.id, e.entry_type, e.entry_date, e.description, e.amount, e.notes, e.source_type, e.source_id,
-           e.external_reference, e.status, COALESCE(e.customer_id, i.customer_id) AS customer_id
+           e.external_reference, e.tax_rate, e.status, COALESCE(e.customer_id, i.customer_id) AS customer_id
     FROM euer_entries e
     LEFT JOIN invoices i ON e.source_type = 'invoice_payment' AND i.id = e.source_id
     WHERE e.status = 'active'
@@ -145,6 +146,7 @@ async function loadEuerEntries(client) {
     sourceType: row.source_type,
     sourceId: row.source_id,
     externalReference: row.external_reference,
+    taxRate: Number(row.tax_rate),
     status: row.status,
     customerId: row.customer_id,
   }));
@@ -1296,6 +1298,81 @@ router.delete('/original-documents/:invoiceId', async (req, res) => {
 // ---------------------------------------------------------------------------
 // Vorschau und Übernahme
 // ---------------------------------------------------------------------------
+
+// Importiert ausschließlich bekannte Anbieterformate. Das externe Merkmal liegt
+// an der EÜR-Buchung und bleibt damit auch nach Backup/Wiederherstellung erhalten.
+router.post('/payment-providers', async (req, res) => {
+  if (!hasPermission(req.auth, 'data.write')) return res.status(403).json({ error: 'Dieser Benutzer darf keine Daten ändern', code: 'FORBIDDEN' });
+  const { provider, accountKey, incomeTaxRate, feeTaxRate } = req.body || {};
+  const rows = req.body?.rows;
+  const dryRun = req.body?.dryRun !== false;
+  if (provider !== 'stripe' || typeof accountKey !== 'string' || !accountKey.trim() || accountKey.length > 100
+    || !Array.isArray(rows) || !rows.length || rows.length > MAX_IMPORT_ROWS
+    || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row) || Object.values(row).some(value => typeof value !== 'string' || value.length > MAX_IMPORT_CELL_LENGTH))
+    || detectPaymentProvider(Object.keys(rows[0] || {})) !== provider) {
+    return res.status(400).json({ error: 'Datei, Anbieter oder Kontobezeichnung sind ungültig oder werden nicht unterstützt.' });
+  }
+  if (![incomeTaxRate, feeTaxRate].every(rate => typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 && rate <= 100 && Math.abs(Math.round(rate * 100) - rate * 100) < 1e-8)) {
+    return res.status(400).json({ error: 'Bitte beide Steuersätze ausdrücklich und gültig angeben.' });
+  }
+  const parsed = normalizePaymentProviderRows(provider, rows);
+  const client = await pool.connect();
+  try {
+    if (!dryRun) {
+      await client.query('BEGIN');
+      await workspaceLock(client, 'payment-provider-import');
+      const open = await client.query(`SELECT id FROM migration_sessions WHERE ${workspaceCondition} AND status = 'open' AND legacy_backfill = FALSE LIMIT 1`);
+      if (open.rows.length) throw httpError(409, 'Während einer Umzugssitzung ist dieser Import nicht möglich.');
+    }
+    const existing = await loadEuerEntries(client);
+    const references = await client.query("SELECT external_reference, entry_date, amount, tax_rate, status FROM euer_entries WHERE external_reference LIKE 'psp:v1:%'");
+    const existingByRef = new Map(references.rows.map(e => [e.external_reference, { entryDate: isoDate(e.entry_date), amount: Number(e.amount), taxRate: Number(e.tax_rate), status: e.status }]));
+    const planned = parsed.rows.map(row => {
+      const parts = row.occurredAt ? Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(row.occurredAt)).map(part => [part.type, part.value])) : null;
+      const date = parts ? `${parts.year}-${parts.month}-${parts.day}` : null;
+      const ref = `psp:v1:${provider}:${row.externalId}`;
+      const income = existingByRef.get(`${ref}:income`);
+      const fee = existingByRef.get(`${ref}:fee`);
+      const messages = [...row.errors];
+      if (`psp:v1:${provider}:${row.externalId}:income`.length > 255) messages.push('Zahlungs-ID ist zu lang.');
+      if (row.amountCents > 999999999999 || row.feeCents > 999999999999) messages.push('Betrag überschreitet die zulässige Buchungsgrenze.');
+      let status = 'valid';
+      if (row.invoiceId) messages.push('Stripe-Rechnungsbezug vorhanden: Bitte die Zahlung zunächst mit bestehenden Rechnungen abgleichen.');
+      if (!income && existing.some(e => e.entryType === 'income' && !String(e.externalReference || '').startsWith('psp:v1:') && e.entryDate === date && Math.round(e.amount * 100) === row.amountCents)) {
+        messages.push('Eine Einnahme mit gleichem Datum und Betrag ist bereits vorhanden. Bitte auf Doppelbuchung prüfen.');
+      }
+      if (income || fee) {
+        const sameIncome = income && income.status === 'active' && income.entryDate === date && Math.round(income.amount * 100) === row.amountCents && income.taxRate === incomeTaxRate;
+        const sameFee = row.feeCents === 0 ? !fee : fee && fee.status === 'active' && fee.entryDate === date && Math.round(fee.amount * 100) === row.feeCents && fee.taxRate === feeTaxRate;
+        if (sameIncome && sameFee && !messages.length) { status = 'duplicate'; messages.push('Diese Zahlung und ihre Gebühr sind bereits importiert.'); }
+        else messages.push('Diese Zahlungs-ID ist bereits mit anderen oder unvollständigen Buchungsdaten vorhanden. Bitte prüfen.');
+      }
+      if (messages.length && status !== 'duplicate') status = 'error';
+      return { rowNumber: row.rowNumber, externalId: row.externalId, date, amountCents: row.amountCents, feeCents: row.feeCents, status, messages };
+    });
+    const summary = { total: planned.length, valid: planned.filter(r => r.status === 'valid').length, duplicate: planned.filter(r => r.status === 'duplicate').length, errors: planned.filter(r => r.status === 'error').length, amountCents: planned.filter(r => r.status === 'valid').reduce((n, r) => n + r.amountCents, 0), feeCents: planned.filter(r => r.status === 'valid').reduce((n, r) => n + r.feeCents, 0) };
+    const previewDigest = createHash('sha256').update(JSON.stringify(stableValue({ provider, accountKey: accountKey.trim(), incomeTaxRate, feeTaxRate, rows, planned }))).digest('hex');
+    let runId = null;
+    if (!dryRun) {
+      if (!req.body?.previewDigest || req.body.previewDigest !== previewDigest) throw httpError(409, 'Die Vorschau ist veraltet. Bitte erneut prüfen.', 'PAYMENT_PREVIEW_STALE');
+      if (summary.errors || !summary.valid) throw httpError(400, 'Bitte erst alle fehlerhaften Vorgänge prüfen; es muss mindestens eine neue Zahlung vorliegen.');
+      const tracker = createTracker();
+      for (const row of planned.filter(item => item.status === 'valid')) {
+        const ref = `psp:v1:${provider}:${row.externalId}`;
+        const notes = `Zahlungsdienstleister ${provider}, Konto ${accountKey.trim()}, Transaktion ${row.externalId}`.slice(0, 500);
+        await insertEuerEntry(client, { entryType: 'income', entryDate: row.date, description: 'Stripe-Zahlung', category: 'other_income', amount: row.amountCents / 100, taxRate: incomeTaxRate, notes, sourceType: 'manual', externalReference: `${ref}:income` }, tracker);
+        if (row.feeCents > 0) await insertEuerEntry(client, { entryType: 'expense', entryDate: row.date, description: 'Stripe-Gebühr', category: 'other_expense', amount: row.feeCents / 100, taxRate: feeTaxRate, notes, sourceType: 'manual', externalReference: `${ref}:fee` }, tracker);
+      }
+      runId = await saveRun(client, { resource: 'euerEntries', file: req.body.file, settings: { provider, accountKey: accountKey.trim() }, summary, report: planned, items: tracker.items, userId: req.auth?.userId });
+      await client.query('COMMIT');
+    }
+    return res.json({ dryRun, rows: planned, summary, previewDigest, runId });
+  } catch (error) {
+    if (!dryRun) await client.query('ROLLBACK').catch(() => undefined);
+    if (error.code === '23505') return res.status(409).json({ error: 'Eine Zahlung wurde zwischenzeitlich erfasst. Bitte Vorschau erneut prüfen.', code: 'PAYMENT_PREVIEW_STALE' });
+    return sendError(res, error, 'Zahlungsimport fehlgeschlagen.');
+  } finally { client.release(); }
+});
 
 router.post('/:resource', async (req, res) => {
   const { resource } = req.params;

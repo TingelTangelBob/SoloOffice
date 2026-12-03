@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 import { pool, query } from '../../database.js';
 import importsRouter from '../../routes/imports.js';
+import euerEntriesRouter from '../../routes/euerEntries.js';
 import { findInvoiceById } from '../../queries/invoiceQueries.js';
 import { runWithRequestContext } from '../../utils/requestContext.js';
 
@@ -243,4 +244,38 @@ test('ohne ausdrückliche Freigabe löscht niemand eine übernommene Rechnung', 
   const late = await revert(result.payload.runId);
   assert.equal(late.statusCode, 409);
   assert.match(late.payload.error, /abgeschlossen/);
+});
+
+test('Zahlungsdienstleister: Vorschau, getrennte Buchungen, sichere Wiederholung und Änderung', async () => {
+  const row = { id: 'py_testABC123', 'Created date (UTC)': '2026-04-04 23:30:00', Amount: '7,00', 'Amount Refunded': '0,00', Currency: 'eur', Captured: 'true', 'Converted Amount': '7,00', 'Converted Amount Refunded': '0,00', 'Converted Currency': 'eur', Fee: '0,71', 'Refunded date (UTC)': '', Status: 'Paid', 'Taxes On Fee': '0,00' };
+  const body = { provider: 'stripe', rows: [row], accountKey: 'Stripe Geschäftskonto', incomeTaxRate: 19, feeTaxRate: 0 };
+  const call = (extra = {}) => inWorkspace(() => invoke('/payment-providers', 'post', { body: { ...body, ...extra } }));
+  const forbidden = await inWorkspace(() => invoke('/payment-providers', 'post', { auth: { role: 'viewer', workspaceId }, body }));
+  assert.equal(forbidden.statusCode, 403);
+  const preview = await call();
+  assert.equal(preview.statusCode, 200, JSON.stringify(preview.payload));
+  assert.equal(preview.payload.rows[0].date, '2026-04-05');
+  assert.equal(preview.payload.summary.valid, 1);
+  const stale = await call({ dryRun: false, previewDigest: 'veraltet' });
+  assert.equal(stale.statusCode, 409);
+  const result = await call({ dryRun: false, previewDigest: preview.payload.previewDigest });
+  assert.equal(result.statusCode, 200, JSON.stringify(result.payload));
+  const entries = (await inWorkspace(() => query("SELECT id, entry_type, amount, external_reference FROM euer_entries WHERE external_reference LIKE 'psp:v1:stripe:py_testABC123:%' ORDER BY entry_type"))).rows;
+  assert.deepEqual(entries.map(item => [item.entry_type, Number(item.amount)]), [['expense', 0.71], ['income', 7]]);
+  const editHandler = euerEntriesRouter.stack.find(layer => layer.route?.path === '/:id' && layer.route.methods.put).route.stack[0].handle;
+  const edit = await inWorkspace(() => new Promise((resolve, reject) => {
+    const response = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(payload) { resolve({ statusCode: this.statusCode, payload }); } };
+    Promise.resolve(editHandler({ auth, params: { id: entries[0].id }, body: { externalReference: null } }, response, reject)).catch(reject);
+  }));
+  assert.equal(edit.statusCode, 409);
+  const foreign = await inForeignWorkspace(() => invoke('/payment-providers', 'post', { auth: { role: 'owner', workspaceId: foreignWorkspaceId }, body }));
+  assert.equal(foreign.payload.summary.valid, 1, 'fremde Workspaces sehen die Referenz nicht');
+  const repeat = await call({ accountKey: 'Andere Bezeichnung' });
+  assert.equal(repeat.payload.summary.duplicate, 1);
+  const changed = await call({ rows: [{ ...row, Fee: '0,72' }] });
+  assert.equal(changed.payload.summary.errors, 1);
+  const declined = await call({ rows: [{ ...row, Status: 'Failed' }] });
+  assert.equal(declined.payload.summary.errors, 1);
+  const failedImport = await call({ rows: [{ ...row, Fee: '0,72' }], dryRun: false, previewDigest: changed.payload.previewDigest });
+  assert.equal(failedImport.statusCode, 400);
 });

@@ -2152,6 +2152,10 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
   const id = parts[1];
   const data = payload(options);
 
+  if (path === '/imports/payment-providers') {
+    throw new Error('Der Import von Zahlungsdienstleistern ist im Demo-Modus nicht verfügbar.');
+  }
+
   if (resource === 'work-location-days') {
     const days = state.workLocationDays || (state.workLocationDays = []);
     if (method === 'GET' && !id) {
