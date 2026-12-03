@@ -65,7 +65,12 @@ export function detectPaymentProvider(headers) {
 export function normalizePaymentProviderRows(provider, rows) {
   const adapter = adapters[provider];
   if (!adapter) return { provider, rows: [], errors: ['Dieses Zahlungsdienstleisterformat wird nicht unterstützt.'] };
-  const parsed = rows.map((row, index) => adapter.parse(row, index + 2));
+  // Die Oberfläche übergibt die Zeilennummer aus der Datei (_rowNumber), damit
+  // Leerzeilen oder eine verschobene Kopfzeile die Vorschau nicht verfälschen.
+  const parsed = rows.map((row, index) => {
+    const fileRow = Number(row?._rowNumber);
+    return adapter.parse(row, Number.isInteger(fileRow) && fileRow > 1 ? fileRow : index + 2);
+  });
   const seen = new Map();
   for (const row of parsed) {
     if (!row.externalId) continue;

@@ -34,7 +34,7 @@ export function PaymentProviderImportDialog({ onClose, onImported }: { onClose: 
     if (!file || !accountKey.trim() || incomeTaxRate === '' || feeTaxRate === '') return;
     setBusy(true); setError('');
     try {
-      const response = await apiService.importPaymentProvider({ provider: 'stripe', rows: file.rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, String(value)]))), accountKey: accountKey.trim(), incomeTaxRate: Number(incomeTaxRate), feeTaxRate: Number(feeTaxRate), dryRun, ...(dryRun ? {} : { previewDigest: preview?.previewDigest }) });
+      const response = await apiService.importPaymentProvider({ provider: 'stripe', rows: file.rows.map((row, index) => ({ ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, String(value)])), _rowNumber: String(file.rowNumbers?.[index] ?? index + 2) })), accountKey: accountKey.trim(), incomeTaxRate: Number(incomeTaxRate), feeTaxRate: Number(feeTaxRate), dryRun, ...(dryRun ? {} : { previewDigest: preview?.previewDigest }) });
       if (dryRun) setPreview(response);
       else { setResult(response); await onImported(); }
     } catch (e) { setError(e instanceof Error ? e.message : 'Der Import konnte nicht verarbeitet werden.'); if (!dryRun) setPreview(null); }

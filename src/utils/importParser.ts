@@ -716,10 +716,16 @@ export function detectImportResources(parsed: ParsedImportFile): ImportResourceC
     const typedTotal = typedAnalysis.reduce((sum, format) => sum + format.total, 0);
     const typedInvalid = typedAnalysis.reduce((sum, format) => sum + format.invalid, 0);
     const typedQuality = typedTotal ? (typedTotal - typedInvalid) / typedTotal : 1;
+    // Kontoauszüge enthalten auch Abbuchungen (negative Beträge oder Soll/Haben).
+    // Die passen nur zu „Einnahmen und Ausgaben“; als Zahlungseingang scheitern sie.
+    const amountHeader = resource === 'invoicePayments' ? analysis.mapping.amount : '';
+    const hasOutgoing = Boolean(amountHeader && parsed.rows.some(row => /^\s*[-−]/.test(String(row[amountHeader] ?? ''))))
+      || parsed.headers.some(header => normaliseHeader(header) === 'sollhaben');
+    const outgoingPenalty = resource === 'invoicePayments' && hasOutgoing ? 20 : 0;
     const score = Math.min(60, matchedColumns.length * 18) + Math.round(coverage * 25) + (requiredGroupHit ? 15 : 0)
-      + (typedTotal ? Math.round(typedQuality * 10) - Math.round((1 - typedQuality) * 20) : 0);
+      + (typedTotal ? Math.round(typedQuality * 10) - Math.round((1 - typedQuality) * 20) : 0) - outgoingPenalty;
     const reason = matchedColumns.length
-      ? `${matchedColumns.length} passende Spalten aus den Felddefinitionen; ${Math.round(coverage * 100)} % der relevanten Datenzeilen enthalten dazu passende Werte${typedTotal ? `, ${Math.round(typedQuality * 100)} % der Datums- und Zahlenwerte sind lesbar` : ''}${excludedPaymentRows ? ` ${excludedPaymentRows} mit Rechnungsbezug und Zahlungsdatum verknüpfte Zeilen sind hier ausgeschlossen.` : ''}.`
+      ? `${matchedColumns.length} passende Spalten aus den Felddefinitionen; ${Math.round(coverage * 100)} % der relevanten Datenzeilen enthalten dazu passende Werte${typedTotal ? `, ${Math.round(typedQuality * 100)} % der Datums- und Zahlenwerte sind lesbar` : ''}${excludedPaymentRows ? ` ${excludedPaymentRows} mit Rechnungsbezug und Zahlungsdatum verknüpfte Zeilen sind hier ausgeschlossen.` : ''}${outgoingPenalty ? ' Die Datei enthält Abbuchungen; diese werden als Zahlungseingang nicht übernommen.' : ''}.`
       : 'Keine passende Spaltenstruktur erkannt.';
 
     const accepted = matchedColumns.length >= 2 && requiredGroupHit && requiredFieldsReliable && signatureHit
