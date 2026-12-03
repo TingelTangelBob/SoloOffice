@@ -47,9 +47,11 @@ export function writeEuerStart(workspaceId: string | null | undefined, state: Eu
     if (state) localStorage.setItem(storageKey(workspaceId), JSON.stringify(state));
     else localStorage.removeItem(storageKey(workspaceId));
   } catch {
-    // Speicher voll oder gesperrt: Der Assistent läuft weiter, der Stand geht nur beim Neuladen verloren.
+    window.dispatchEvent(new CustomEvent(EUER_START_EVENT, { detail: state }));
+    return false;
   }
   window.dispatchEvent(new CustomEvent(EUER_START_EVENT, { detail: state }));
+  return true;
 }
 
 /** Fortschritt in Prozent für Anzeigen: erledigte Umsätze des gewählten Jahres. */

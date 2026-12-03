@@ -41,6 +41,13 @@ interface ManualChoice { category: EuerEntryCategory; taxRate: number }
 
 const remainingOf = (invoice: Invoice, paid: Map<string, number>) => Math.max(0, Math.round(Number(invoice.total || 0) * 100) - Math.round((paid.get(invoice.id) || 0) * 100)) / 100;
 
+// Datum und Betrag beweisen keine Identität, helfen aber beim Erkennen möglicher Dubletten.
+const possibleDuplicates = (transaction: BankTransaction, existingEntries: EuerEntry[]) => existingEntries.filter(entry =>
+    (entry.status || 'active') === 'active'
+      && entry.entryType === (transaction.amount > 0 ? 'income' : 'expense')
+      && String(entry.entryDate).slice(0, 10) === transaction.date
+      && Math.round(Math.abs(Number(entry.amount)) * 100) === Math.round(Math.abs(transaction.amount) * 100));
+
 export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   const { company } = useCompany();
   const { workspace, can } = useAuth();
@@ -64,17 +71,21 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [readInfo, setReadInfo] = useState('');
+  const [storageFailed, setStorageFailed] = useState(false);
   const [filter, setFilter] = useState<Filter>('open');
   const [sortMode, setSortMode] = useState<SortMode>('date');
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [manual, setManual] = useState<Record<string, ManualChoice>>({});
+  const operationRef = useRef(false);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
   const stateRef = useRef(state);
   stateRef.current = state;
 
   const setState = useCallback((next: EuerStartState | null) => {
     stateRef.current = next;
     setStateRaw(next);
-    writeEuerStart(workspaceId, next);
+    setStorageFailed(!writeEuerStart(workspaceId, next));
   }, [workspaceId]);
 
   // Beim Verlassen mit offenem Entwurf: behalten (steht dann in der Seitenleiste) oder verwerfen.
@@ -109,6 +120,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
       const [invoiceList, receiptList, entryList] = await Promise.all([apiService.getInvoices(), apiService.getReceipts(), apiService.getEuerEntries()]);
       setInvoices(invoiceList);
       setReceipts(receiptList);
+      entriesRef.current = entryList;
       setEntries(entryList);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Rechnungen, Belege und Buchungen konnten nicht geladen werden.');
@@ -127,7 +139,10 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   const openInvoices = useMemo(() => invoices
     .filter(invoice => invoice.status !== 'draft' && remainingOf(invoice, paidByInvoice) > 0.005)
     .map(invoice => ({ invoice, remaining: remainingOf(invoice, paidByInvoice) })), [invoices, paidByInvoice]);
-  const openReceipts = useMemo(() => receipts.filter(receipt => receipt.ocrStatus === 'completed' && !receipt.linkedEuerEntryId && receipt.extractedData?.grossAmount != null), [receipts]);
+  const openReceipts = useMemo(() => {
+    const assigned = new Set(Object.values(state?.decisions ?? {}).filter(decision => decision.kind === 'receipt').map(decision => decision.ref));
+    return receipts.filter(receipt => receipt.ocrStatus === 'completed' && receipt.extractedData?.grossAmount != null && !assigned.has(receipt.id));
+  }, [receipts, state]);
 
   const yearTransactions = useMemo(() => (state?.transactions ?? []).filter(transaction => transaction.date.startsWith(String(state?.year))), [state]);
   const suggestions = useMemo(() => {
@@ -135,7 +150,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     return suggestBankMatches(pending, {
       invoices: openInvoices.map(({ invoice, remaining }) => ({ id: invoice.id, invoiceNumber: invoice.invoiceNumber, customerName: invoice.customerName, remaining })),
       receipts: openReceipts.map(receipt => ({ id: receipt.id, name: receipt.name, vendor: receipt.extractedData?.vendorName, gross: receipt.extractedData?.grossAmount, documentDate: receipt.extractedData?.documentDate, documentNumber: receipt.extractedData?.documentNumber })),
-      entries: entries.filter(entry => (entry.status || 'active') === 'active').map(entry => ({ entryType: entry.entryType, entryDate: String(entry.entryDate).slice(0, 10), amount: Number(entry.amount) })),
+      entries: entries.filter(entry => (entry.status || 'active') === 'active' && !openReceipts.some(receipt => receipt.linkedEuerEntryId === entry.id)).map(entry => ({ entryType: entry.entryType, entryDate: String(entry.entryDate).slice(0, 10), amount: Number(entry.amount) })),
     });
   }, [entries, openInvoices, openReceipts, state, yearTransactions]);
 
@@ -158,12 +173,16 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         const result = parseBankStatement(parsed);
         incoming.push(...result.transactions);
         names.push(file.name);
-        warnings.push(...result.warnings.map(warning => `${file.name}: ${warning}`));
+        warnings.push(...[...parsed.warnings, ...result.warnings].map(warning => `${file.name}: ${warning}`));
       }
       await minimumLoader;
       const current = stateRef.current;
       const known = new Set((current?.transactions ?? []).map(transaction => transaction.id));
-      const added = incoming.filter(transaction => !known.has(transaction.id));
+      const added = incoming.filter(transaction => {
+        if (known.has(transaction.id)) return false;
+        known.add(transaction.id);
+        return true;
+      });
       const merged = [...(current?.transactions ?? []), ...added].sort((left, right) => left.date.localeCompare(right.date));
       setState({
         year: current?.year ?? year, step: 1, startedAt: current?.startedAt ?? new Date().toISOString(), completedAt: undefined,
@@ -171,7 +190,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         transactions: merged, decisions: current?.decisions ?? {},
       });
       const skippedKnown = incoming.length - added.length;
-      setReadInfo([skippedKnown ? `${skippedKnown} schon bekannte ${skippedKnown === 1 ? 'Umsatz' : 'Umsätze'} übersprungen.` : '', ...warnings].filter(Boolean).join(' '));
+      setReadInfo([skippedKnown ? `${skippedKnown} möglicherweise schon bekannte ${skippedKnown === 1 ? 'Umsatz' : 'Umsätze'} übersprungen. Bitte prüfen: Identische Umsätze verschiedener Konten können nicht sicher unterschieden werden.` : '', ...warnings].filter(Boolean).join(' '));
     } catch (readError) {
       await minimumLoader;
       setError(readError instanceof Error ? readError.message : 'Die Datei konnte nicht gelesen werden.');
@@ -202,15 +221,36 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     setState({ ...current, decisions: { ...current.decisions, [transaction.id]: decision } });
   };
 
+  const rememberEntry = (entry: EuerEntry) => {
+    const next = [...entriesRef.current.filter(item => item.id !== entry.id), entry];
+    entriesRef.current = next;
+    setEntries(next);
+  };
+
   /** Bucht einen Umsatz; gibt true zurück, wenn er erledigt ist. */
   const book = async (transaction: BankTransaction, choice: string): Promise<boolean> => {
     if (choice === 'ignore') { record(transaction, { kind: 'ignored' }); return true; }
     const booked = suggestions.get(transaction.id);
     if (booked?.kind === 'booked' && !choice) { record(transaction, { kind: 'booked' }); return true; }
+    const possible = possibleDuplicates(transaction, entriesRef.current);
+    if (choice && possible.length > 0) {
+      const descriptions = possible.slice(0, 3).map(entry => `„${entry.description}“`).join(', ');
+      const more = possible.length > 3 ? ` und ${possible.length - 3} weitere` : '';
+      const accepted = await confirm({
+        title: 'Möglicherweise bereits gebucht',
+        message: `Für ${formatDate(transaction.date, locale, 'DD.MM.YYYY')} und ${money(Math.abs(transaction.amount))} gibt es bereits ${possible.length === 1 ? 'eine Buchung' : `${possible.length} Buchungen`}: ${descriptions}${more}. Gleicher Betrag und Tag können auch verschiedene Umsätze sein. Bitte prüfen, ob dieser Umsatz schon erfasst wurde.`,
+        confirmText: choice.startsWith('rec:') ? 'Trotzdem zuordnen' : 'Trotzdem buchen',
+        cancelText: 'Zurück',
+      });
+      if (!accepted) return false;
+    }
     if (choice.startsWith('inv:')) {
       const target = openInvoices.find(item => item.invoice.id === choice.slice(4));
       if (!target) throw new Error('Die Rechnung ist nicht mehr offen.');
-      const amount = Math.min(transaction.amount, target.remaining);
+      if (Math.round(transaction.amount * 100) > Math.round(target.remaining * 100)) {
+        throw new Error('Der Umsatz ist höher als der offene Rechnungsbetrag. Bitte die Überzahlung getrennt erfassen; der Umsatz bleibt bis zur Klärung offen.');
+      }
+      const amount = transaction.amount;
       if (target.invoice.status === 'paid') {
         // Als „bezahlt“ markiert, aber ohne Zahlungsbuchung: wie „Zahlung nachtragen“ in der EÜR direkt als Zahlungseingang erfassen.
         const subtotal = Number(target.invoice.subtotal || 0);
@@ -220,10 +260,10 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
           category: 'operating_income', amount, taxRate: smallBusiness ? 0 : taxRate, notes: bankPaymentNote(transaction),
           sourceType: 'invoice_payment', sourceId: target.invoice.id,
         });
-        setEntries(current => [...current, payment]);
+        rememberEntry(payment);
       } else {
         const result = await apiService.recordInvoicePayment(target.invoice.id, { amount, entryDate: transaction.date, notes: bankPaymentNote(transaction) });
-        setEntries(current => [...current, result.payment]);
+        rememberEntry(result.payment);
       }
       record(transaction, { kind: 'invoice', ref: target.invoice.id, label: `Rechnung ${target.invoice.invoiceNumber}` });
       return true;
@@ -231,12 +271,26 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     if (choice.startsWith('rec:')) {
       const receipt = openReceipts.find(item => item.id === choice.slice(4));
       if (!receipt) throw new Error('Der Beleg ist nicht mehr offen.');
-      const { payload, error: payloadError } = buildReceiptPaymentPayload(receipt, transaction, { smallBusiness });
-      if (!payload) throw new Error(payloadError || 'Die Buchung konnte nicht vorbereitet werden.');
-      const result = await apiService.createEuerEntryFromReceipt(receipt.id, payload);
-      setEntries(current => [...current, result.entry]);
-      setReceipts(current => current.map(item => item.id === result.receipt.id ? result.receipt : item));
-      record(transaction, { kind: 'receipt', ref: receipt.id, label: payload.description });
+      if (Object.values(stateRef.current?.decisions ?? {}).some(decision => decision.kind === 'receipt' && decision.ref === receipt.id)) {
+        throw new Error('Der Beleg wurde bereits einem anderen Umsatz zugeordnet.');
+      }
+      if (receipt.linkedEuerEntryId) {
+        const existing = entries.find(entry => entry.id === receipt.linkedEuerEntryId && (entry.status || 'active') === 'active');
+        if (!existing || existing.entryType !== 'expense') throw new Error('Die verknüpfte aktive Ausgabe wurde nicht gefunden. Bitte den Beleg prüfen.');
+        if (Math.abs(Math.round(Number(existing.amount) * 100) - Math.round(Math.abs(transaction.amount) * 100)) > 1) {
+          throw new Error('Der Betrag der bestehenden Ausgabe stimmt nicht mit dem Umsatz überein. Bitte die Buchung prüfen.');
+        }
+        const updated = await apiService.updateEuerEntry(existing.id, { entryDate: transaction.date });
+        rememberEntry(updated);
+        record(transaction, { kind: 'receipt', ref: receipt.id, label: existing.description });
+      } else {
+        const { payload, error: payloadError } = buildReceiptPaymentPayload(receipt, transaction, { smallBusiness });
+        if (!payload) throw new Error(payloadError || 'Die Buchung konnte nicht vorbereitet werden.');
+        const result = await apiService.createEuerEntryFromReceipt(receipt.id, payload);
+        rememberEntry(result.entry);
+        setReceipts(current => current.map(item => item.id === result.receipt.id ? result.receipt : item));
+        record(transaction, { kind: 'receipt', ref: receipt.id, label: payload.description });
+      }
       return true;
     }
     if (choice === 'manual') {
@@ -244,7 +298,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
       const { payload, error: payloadError } = buildManualBankPayload(transaction, { category, taxRate, smallBusiness });
       if (!payload) throw new Error(payloadError || 'Die Buchung konnte nicht vorbereitet werden.');
       const entry = await apiService.createEuerEntry(payload);
-      setEntries(current => [...current, entry]);
+      rememberEntry(entry);
       record(transaction, { kind: 'manual', ref: entry.id, label: payload.description });
       return true;
     }
@@ -252,30 +306,35 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   };
 
   const bookOne = async (transaction: BankTransaction) => {
+    if (operationRef.current) return;
+    operationRef.current = true;
     setBusyKey(transaction.id); setError(''); setNotice('');
     try {
       await book(transaction, choiceOf(transaction));
     } catch (bookError) {
       setError(`${transaction.counterparty || transaction.purpose || transaction.date}: ${bookError instanceof Error ? bookError.message : 'Die Buchung ist fehlgeschlagen.'}`);
     } finally {
+      operationRef.current = false;
       setBusyKey(null);
     }
   };
 
   const strongSuggestions = useMemo(() => yearTransactions.filter(transaction => {
-    if (state?.decisions[transaction.id] || choices[transaction.id] !== undefined) return false;
+    if (state?.decisions[transaction.id] || choices[transaction.id] !== undefined || possibleDuplicates(transaction, entries).length) return false;
     const suggestion = suggestions.get(transaction.id);
     return !!suggestion && suggestion.kind !== 'booked' && suggestion.confidence === 'high';
-  }), [choices, state, suggestions, yearTransactions]);
+  }), [choices, entries, state, suggestions, yearTransactions]);
   const alreadyBooked = useMemo(() => yearTransactions.filter(transaction => !state?.decisions[transaction.id] && suggestions.get(transaction.id)?.kind === 'booked'), [state, suggestions, yearTransactions]);
 
   const bookStrong = async () => {
+    if (operationRef.current) return;
+    operationRef.current = true;
     const accepted = await confirm({
       title: `${strongSuggestions.length} ${strongSuggestions.length === 1 ? 'Vorschlag' : 'Vorschläge'} buchen`,
       message: 'Gebucht werden nur Umsätze, bei denen Rechnungsnummer oder Betrag, Aussteller und Datum eindeutig passen. Rechnungen gelten danach als bezahlt, Belege als bestätigt. Alles Unklare bleibt offen.',
       confirmText: 'Buchen',
     });
-    if (!accepted) return;
+    if (!accepted) { operationRef.current = false; return; }
     setBulkBusy(true); setError(''); setNotice('');
     let done = 0;
     const problems: string[] = [];
@@ -286,6 +345,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         problems.push(`${transaction.counterparty || transaction.purpose}: ${bookError instanceof Error ? bookError.message : 'fehlgeschlagen'}`);
       }
     }
+    operationRef.current = false;
     setBulkBusy(false);
     if (done) setNotice(`${done} ${done === 1 ? 'Umsatz' : 'Umsätze'} gebucht.`);
     if (problems.length) setError(problems.join(' '));
@@ -335,7 +395,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   const finish = () => {
     const current = stateRef.current;
     if (!current) return;
-    setState({ ...current, step: 3, completedAt: new Date().toISOString() });
+    setState({ ...current, step: 3, completedAt: euerStartProgress(current).open === 0 ? new Date().toISOString() : undefined });
     onNavigate('euer');
   };
   const restart = async () => {
@@ -365,12 +425,12 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         onChange={event => setChoices(current => ({ ...current, [transaction.id]: event.target.value }))}
         className="form-input form-input-compact w-auto min-w-[9rem] max-w-full [field-sizing:content] max-sm:min-w-0 max-sm:flex-1"
         aria-label={`Zuordnung für ${transaction.counterparty || transaction.purpose || 'Umsatz'}`}
-        disabled={!canWrite || busyKey === transaction.id || bulkBusy}
+        disabled={!canWrite || busyKey !== null || bulkBusy}
       >
         <option value="">Zuordnen …</option>
         {income
           ? <optgroup label="Offene Rechnungen">{openInvoices.map(({ invoice, remaining }) => <option key={invoice.id} value={`inv:${invoice.id}`}>{invoice.invoiceNumber} · {invoice.customerName} · {money(remaining)}</option>)}</optgroup>
-          : <optgroup label="Belege ohne Zahlung">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receipt.extractedData?.vendorName || receipt.name} · {money(Number(receipt.extractedData?.grossAmount))}</option>)}</optgroup>}
+          : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receipt.extractedData?.vendorName || receipt.name} · {money(Number(receipt.extractedData?.grossAmount))}</option>)}</optgroup>}
         <option value="manual">Ohne Beleg buchen …</option>
         <option value="ignore">Nicht buchen (privat)</option>
       </select>
@@ -434,6 +494,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         </div>
       )}
 
+      {storageFailed && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Der Entwurf konnte im Browser nicht gespeichert werden. Bereits gebuchte Umsätze bleiben erhalten; beim Neuladen können Zuordnungen verloren gehen. Bitte Browserspeicher freigeben.</p>}
       <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
         {step === 1 && (
           <div className="space-y-5">
@@ -538,8 +599,8 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                 <p className="mt-1 text-sm text-gray-600">{progress.done} von {progress.total} Umsätzen aus {state.year} erledigt. Eingänge gehören zu Rechnungen, Abgänge zu Belegen.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {alreadyBooked.length > 0 && <button type="button" onClick={acceptBooked} disabled={!canWrite} className="action-button !min-h-8 !py-1 text-xs" title="Umsätze, die schon als EÜR-Buchung vorhanden sind, als erledigt markieren"><Check className="h-4 w-4" />{alreadyBooked.length} schon gebucht</button>}
-                {strongSuggestions.length > 0 && <button type="button" onClick={() => void bookStrong()} disabled={!canWrite || bulkBusy} className="btn-primary inline-flex min-h-8 items-center gap-2 rounded-lg px-3 py-1 text-xs font-medium text-white hover:brightness-90">{bulkBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}Sichere Vorschläge buchen ({strongSuggestions.length})</button>}
+                {alreadyBooked.length > 0 && <button type="button" onClick={acceptBooked} disabled={!canWrite || busyKey !== null || bulkBusy} className="action-button !min-h-8 !py-1 text-xs" title="Umsätze, die schon als EÜR-Buchung vorhanden sind, als erledigt markieren"><Check className="h-4 w-4" />{alreadyBooked.length} schon gebucht</button>}
+                {strongSuggestions.length > 0 && <button type="button" onClick={() => void bookStrong()} disabled={!canWrite || busyKey !== null || bulkBusy} className="btn-primary inline-flex min-h-8 items-center gap-2 rounded-lg px-3 py-1 text-xs font-medium text-white hover:brightness-90">{bulkBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}Sichere Vorschläge buchen ({strongSuggestions.length})</button>}
               </div>
             </div>
 
@@ -563,9 +624,10 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                   const value = choiceOf(transaction);
                   const rowBusy = busyKey === transaction.id;
                   const manualChoice = manualOf(transaction);
+                  const duplicates = possibleDuplicates(transaction, entries);
                   const categories = transaction.amount > 0 ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
                   const alreadyInEuer = suggestion?.kind === 'booked' && choices[transaction.id] === undefined;
-                  const canBook = canWrite && !rowBusy && !bulkBusy && (value !== '' || alreadyInEuer);
+                  const canBook = canWrite && busyKey === null && !bulkBusy && (value !== '' || alreadyInEuer);
                   const shortDate = formatDate(transaction.date, locale, 'DD.MM.YYYY');
                   const groupKey = sortMode === 'group' ? similarityKey(transaction) : '';
                   const group = groupKey && (index === 0 || similarityKey(visibleTransactions[index - 1]) !== groupKey) ? groupTotals.get(groupKey) : undefined;
@@ -618,6 +680,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                               )}
                             </div>
                           )}
+                          {duplicates.length > 0 && <p className="text-xs text-amber-700">Möglicherweise bereits gebucht: {duplicates.slice(0, 3).map(entry => entry.description).join(', ')}{duplicates.length > 3 ? ` und ${duplicates.length - 3} weitere` : ''}. Bitte prüfen.</p>}
                           {label && value !== 'manual' && suggestion?.kind !== 'booked' && <p className={`truncate text-xs ${label.tone}`} title={label.text}>{label.text}</p>}
                         </div>
                       )}

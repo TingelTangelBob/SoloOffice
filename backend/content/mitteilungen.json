@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.6",
+      "version": "1.0.0-beta.1.6",
+      "title": "Neu in Version 1.0.0-beta.1.6",
+      "body": "- Bestätigte Belege lassen sich Kontoumsätzen zuordnen, ohne eine zweite Ausgabe anzulegen. Mehrdeutige Vorschläge und Überzahlungen bleiben zur Prüfung offen.\n- Ungeklärte Umsatzsteuerangaben werden in der EÜR als vorläufig gekennzeichnet und können bei Rechnungszahlungen ergänzt werden.\n- Steuerberater-Exporte enthalten zusätzliche Angaben. Steuerpflichtige Gegenbuchungen erfolgen vorerst über Storno und Neuanlage.",
+      "released_at": "2026-12-03T21:14:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.5",
       "version": "1.0.0-beta.1.5",
       "title": "Neu in Version 1.0.0-beta.1.5",

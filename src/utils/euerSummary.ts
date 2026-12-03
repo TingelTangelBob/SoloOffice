@@ -46,21 +46,35 @@ export interface EuerSummary {
 }
 
 const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-const NO_VAT_SPLIT = new Set(['exempt', 'no_vat', 'reverse_charge_eu', 'reverse_charge_domestic']);
 
-/** Netto/Umsatzsteuer einer Buchung; Netto + Umsatzsteuer ergibt immer den Bruttobetrag. */
+/** Kennzeichnet Beträge, deren steuerliche Aufteilung noch nicht sicher feststeht. */
+export function hasIncompleteEuerVat(entry: EuerSummaryEntry): boolean {
+  if (entry.category === 'vat_payment' || entry.category === 'vat_refund') return false;
+  if (!entry.vatTreatment) return true;
+  if (entry.vatTreatment === 'exempt' || entry.vatTreatment === 'no_vat') return false;
+  if (entry.entryType === 'expense' && entry.inputTaxDeductible == null) return true;
+  if (entry.vatTreatment === 'reverse_charge_eu' || entry.vatTreatment === 'reverse_charge_domestic') return false;
+  if (entry.vatTreatment !== 'taxable' || entry.netAmount == null || entry.vatAmount == null) return true;
+  const net = Number(entry.netAmount);
+  const vat = Number(entry.vatAmount);
+  return !Number.isFinite(net) || !Number.isFinite(vat) || net < 0 || vat < 0
+    || Math.abs(Math.round(net * 100) + Math.round(vat * 100) - Math.round(Number(entry.amount) * 100)) > 1;
+}
+
+/** Nur ausdrücklich erfasste und stimmige USt-Werte aufteilen. Ungeklärte Beträge bleiben vorläufig brutto. */
 export function splitEuerEntryVat(entry: EuerSummaryEntry): { net: number; vat: number } {
   const gross = cents(Number(entry.amount) || 0);
-  if (entry.vatTreatment && NO_VAT_SPLIT.has(entry.vatTreatment)) return { net: gross, vat: 0 };
-  let net: number | null = null;
-  if (entry.netAmount != null && entry.vatAmount != null && Number.isFinite(Number(entry.netAmount))) {
-    net = cents(Number(entry.netAmount));
-  } else {
-    const rate = Number(entry.taxRate);
-    if (Number.isFinite(rate) && rate > 0) net = cents(gross / (1 + rate / 100));
+  if (entry.vatTreatment !== 'taxable' || hasIncompleteEuerVat(entry)) {
+    return { net: gross, vat: 0 };
   }
-  if (net == null) return { net: gross, vat: 0 };
-  return { net, vat: cents(gross - net) };
+  if (entry.netAmount == null || entry.vatAmount == null) return { net: gross, vat: 0 };
+  const net = Number(entry.netAmount);
+  const vat = Number(entry.vatAmount);
+  if (!Number.isFinite(net) || !Number.isFinite(vat) || net < 0 || vat < 0
+    || Math.abs(Math.round(net * 100) + Math.round(vat * 100) - Math.round(gross * 100)) > 1) {
+    return { net: gross, vat: 0 };
+  }
+  return { net: cents(net), vat: cents(gross - cents(net)) };
 }
 
 export function summarizeEuer(entries: readonly EuerSummaryEntry[], options: { smallBusiness: boolean }): EuerSummary {

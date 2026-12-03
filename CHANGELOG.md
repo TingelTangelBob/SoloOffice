@@ -6,6 +6,14 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.0-beta.1.6 – EÜR-Zuordnung und Auswertung (3. Dezember 2026)
+
+- EÜR-Assistent: Bestätigte Belege lassen sich Kontoumsätzen zuordnen, ohne eine zweite Ausgabe anzulegen. Mehrdeutige Vorschläge werden nicht gesammelt gebucht; Überzahlungen bleiben zur Prüfung offen.
+- Kontoauszüge: Überschneidungen beim gleichzeitigen Einlesen werden erkannt. Bei unklarer Kontozuordnung ist eine Prüfung erforderlich.
+- Auswertung: Ungeklärte USt-Angaben werden nicht still ergänzt. Die Aufstellung kennzeichnet betroffene Beträge als vorläufig; Steuerangaben zu Rechnungszahlungen lassen sich ergänzen.
+- Steuerberater-Exporte enthalten weitere USt- und Belegangaben. Gebuchte Jahre bleiben in der Jahresauswahl erreichbar.
+- Steuerpflichtige Gegenbuchungen sind bis zu einer fachgerechten Umsetzung gesperrt; stattdessen Buchung stornieren und bei Bedarf neu erfassen.
+
 ## v1.0.0-beta.1.5 – EÜR starten und überarbeitete Belege (3. Dezember 2026)
 
 - Neu: EÜR → „EÜR starten“ führt in drei Schritten durch den Jahresbeginn. Kontoauszug oder Tabelle (Excel, CSV, TSV, JSON) einlesen, Umsätze Rechnungen und Belegen zuordnen, prüfen und abschließen. Sichere Vorschläge lassen sich gesammelt buchen, bereits gebuchte Umsätze werden erkannt. Umsätze lassen sich nach Datum, Name, gruppiert nach Name oder nach Betrag sortieren. Ein angefangener Stand bleibt als Entwurf in der Seitenleiste und kann dort fortgesetzt werden.

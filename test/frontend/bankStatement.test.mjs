@@ -87,12 +87,31 @@ test('Abgänge werden Belegen über Betrag, Aussteller und Datum zugeordnet, jed
   assert.equal(suggestions.has('b'), false);
 });
 
-test('bereits vorhandene EÜR-Buchungen werden als gebucht erkannt', () => {
+test('gleicher Tag und Betrag belegen keine bereits gebuchte Transaktion', () => {
   const suggestions = suggestBankMatches(
     [tx('a', '2026-11-05', -36.25, 'Hetzner', 'x')],
     { invoices: [], receipts: [], entries: [{ entryType: 'expense', entryDate: '2026-11-05', amount: 36.25 }] },
   );
-  assert.equal(suggestions.get('a').kind, 'booked');
+  assert.equal(suggestions.has('a'), false);
+  const exact = suggestBankMatches([tx('a', '2026-11-05', -36.25, 'Hetzner', 'x')], { invoices: [], receipts: [], entries: [{ entryType: 'expense', entryDate: '2026-11-05', amount: 36.25, bankTransactionId: 'a' }] });
+  assert.equal(exact.get('a').kind, 'booked');
+});
+
+test('Mehrdeutige Belege werden nicht als sicher für Sammelbuchungen markiert', () => {
+  const suggestions = suggestBankMatches([tx('a', '2026-11-05', -36.25, 'Hetzner Online GmbH', 'Lastschrift')], { invoices: [], entries: [], receipts: [
+    { id: 'r1', name: '1.pdf', vendor: 'Hetzner Online GmbH', gross: 36.25, documentDate: '2026-11-04' },
+    { id: 'r2', name: '2.pdf', vendor: 'Hetzner Online GmbH', gross: 36.25, documentDate: '2026-10-04' },
+  ] });
+  assert.equal(suggestions.get('a').confidence, 'medium');
+  assert.match(suggestions.get('a').reason, /Mehrere/);
+});
+
+test('Eindeutige eigene Kontospalten trennen sonst identische Umsätze', () => {
+  const row = { Datum: '05.11.2026', Betrag: '-36,25', 'Eigene IBAN': 'DE001', Name: 'Hetzner' };
+  const headers = ['Datum', 'Betrag', 'Eigene IBAN', 'Name'];
+  const first = parseBankStatement({ headers, rows: [row] }).transactions[0];
+  const second = parseBankStatement({ headers, rows: [{ ...row, 'Eigene IBAN': 'DE002' }] }).transactions[0];
+  assert.notEqual(first.id, second.id);
 });
 
 test('Teilzahlung mit Rechnungsnummer wird vorgeschlagen', () => {
