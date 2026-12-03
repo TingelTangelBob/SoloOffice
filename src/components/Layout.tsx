@@ -1,3 +1,4 @@
+import { EUER_START_EVENT, type EuerStartState, euerStartProgress, readEuerStart } from '../utils/euerStart';
 import { preloadPage } from '../utils/pageLoaders';
 import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Users, Settings, BarChart3, Building2, X, Briefcase, Calendar, Home, FileCheck, FileScan, Search, Copy, Calculator, ChevronDown, ChevronRight, CreditCard, ExternalLink, LifeBuoy, LogOut, MessageSquare, MoreHorizontal, Package, UserRound } from 'lucide-react';
@@ -28,6 +29,7 @@ import { useExtensions } from '../hooks/useExtensions';
 import { useAccountBillingStatus } from '../hooks/useAccountBilling';
 import { useSupportAvailability } from '../hooks/useSupportAvailability';
 import { searchCustomers } from '../utils/customerSearch';
+import { GlobalTooltip } from './GlobalTooltip';
 
 interface LayoutProps {
   children: ReactNode;
@@ -52,7 +54,7 @@ interface NavItem {
 }
 
 const invoiceSubPageIds = ['recurring-invoices', 'reminders', 'credit-notes'];
-const taxSubPageIds = ['euer', 'vat', 'fixed-costs', 'fixed-assets'];
+const taxSubPageIds = ['euer', 'euer-start', 'vat', 'fixed-costs', 'fixed-assets'];
 const SIDEBAR_DEFAULT_WIDTH = 256;
 const SIDEBAR_COMPACT_WIDTH = 72;
 const SIDEBAR_MIN_WIDTH = 72;
@@ -120,6 +122,7 @@ export function Layout({ children, currentPage, onPageChange }: LayoutProps) {
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [setupRequired, setSetupRequired] = useState(false);
+  const [euerStart, setEuerStart] = useState<EuerStartState | null>(() => readEuerStart(workspace?.id));
   const [setupStep, setSetupStep] = useState(1);
   const [setupStarted, setSetupStarted] = useState(true);
   const [takeoverOpen, setTakeoverOpen] = useState(false);
@@ -241,6 +244,14 @@ export function Layout({ children, currentPage, onPageChange }: LayoutProps) {
   const missingCompanyFieldsLabel = missingCompanyFields.join(', ');
   const setupLabel = setupStarted ? 'Ersteinrichtung fortsetzen' : 'Ersteinrichtung starten';
   const companySetupHint = `Firmendaten vervollständigen: ${missingCompanyFieldsLabel}`;
+
+  // Ein begonnener EÜR-Start steht in der Seitenleiste, bis er abgeschlossen ist.
+  useEffect(() => {
+    setEuerStart(readEuerStart(workspace?.id));
+    const onChanged = (event: Event) => setEuerStart((event as CustomEvent<EuerStartState | null>).detail ?? null);
+    window.addEventListener(EUER_START_EVENT, onChanged);
+    return () => window.removeEventListener(EUER_START_EVENT, onChanged);
+  }, [workspace?.id]);
 
   useEffect(() => {
     let active = true;
@@ -642,6 +653,7 @@ export function Layout({ children, currentPage, onPageChange }: LayoutProps) {
         data-theme={typeof document !== 'undefined' ? document.documentElement.dataset.theme : undefined}
         className="min-h-screen bg-gray-50"
       >
+        <GlobalTooltip />
         <div className="flex relative min-h-screen">
           {isMobileMenuOpen && (
             <div
@@ -793,6 +805,21 @@ export function Layout({ children, currentPage, onPageChange }: LayoutProps) {
                   <span className={`${isSidebarCompact ? 'hidden' : ''} sidebar-setup-copy`}>
                     <strong>{setupLabel}</strong>
                     <span>Schritt {setupStep} von 5</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+              {euerStart && !euerStart.completedAt && (
+                <button
+                  type="button"
+                  onClick={() => handlePageChange('euer-start')}
+                  className={`sidebar-setup-notice ${isSidebarCompact ? 'justify-center' : ''}`}
+                  aria-label={`EÜR ${euerStart.year} fortsetzen`}
+                  title={isSidebarCompact ? `EÜR ${euerStart.year} fortsetzen` : undefined}
+                >
+                  <span className={`${isSidebarCompact ? 'hidden' : ''} sidebar-setup-copy`}>
+                    <strong>EÜR {euerStart.year} fortsetzen</strong>
+                    <span>{(() => { const { total, done } = euerStartProgress(euerStart); return total > 0 ? `${done} von ${total} Umsätzen erledigt` : 'Kontoauszug einlesen'; })()}</span>
                   </span>
                   <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </button>

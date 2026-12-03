@@ -24,6 +24,8 @@ interface IncomingEInvoicesManagementProps {
 
 export interface IncomingEInvoicesManagementHandle {
   openUpload: () => void;
+  /** Übernimmt XML-Dateien, die per Drag and Drop abgelegt wurden. */
+  uploadFiles: (files: File[]) => Promise<void>;
 }
 
 function statusLabel(invoice: IncomingEInvoice) {
@@ -45,7 +47,11 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
   const [sortState, setSortState] = useState<SortState>({ key: 'date', direction: 'desc' });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const openUpload = useCallback(() => fileInputRef.current?.click(), []);
-  useImperativeHandle(ref, () => ({ openUpload }), [openUpload]);
+  const processFileRef = useRef<(file: File) => Promise<void>>(async () => undefined);
+  useImperativeHandle(ref, () => ({
+    openUpload,
+    uploadFiles: async files => { for (const file of files) await processFileRef.current(file); },
+  }), [openUpload]);
 
   const customerNames = useMemo(() => new Map(customers.map(customer => [customer.id, customer.name])), [customers]);
 
@@ -92,10 +98,7 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
     if (target) setSelected(target);
   }, [focusInvoiceId, invoices, loading]);
 
-  const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
+  const processFile = async (file: File) => {
     setError('');
     setNotice('');
     if (file.size > MAX_XML_SIZE) {
@@ -124,6 +127,13 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
     } finally {
       setUploading(false);
     }
+  };
+  processFileRef.current = processFile;
+
+  const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) await processFile(file);
   };
 
   const linkCustomer = async (customerId: string) => {
@@ -243,31 +253,53 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
           titleId="incoming-e-invoice-title"
           icon={FileCheck2}
           title={selected.filename}
-          description={selected.format}
+          simpleTitle
           onClose={() => setSelected(null)}
           size="lg"
           fitContent
+          fitMaxHeightClassName="sm:max-h-[calc(100dvh-2.5rem)]"
           zIndexClassName="z-[1100]"
-          footer={<button type="button" onClick={() => setSelected(null)} className="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Schließen</button>}
+          footer={(
+            <>
+              {/* Prüfstatus links unten, wie im Dialog „Beleg prüfen“. */}
+              <p role="status" className="mr-auto flex w-full items-center gap-2 text-sm text-gray-600 sm:w-auto" title={selected.validationError || 'Die Pflichtfelder sind vorhanden.'}>
+                {selected.validationStatus === 'validated'
+                  ? <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
+                  : <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" />}
+                {statusLabel(selected)}
+                <span className="text-gray-400" aria-hidden="true">·</span>
+                <span className="text-gray-500">Eingegangen am {formatDate(selected.receivedAt, 'de-DE', 'DD.MM.YYYY')}</span>
+              </p>
+              <button type="button" onClick={() => setSelected(null)} className="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Schließen</button>
+            </>
+          )}
         >
-          <div className="space-y-4 pb-2">
-            <section className={`rounded-xl border p-4 ${selected.validationStatus === 'validated' ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}>
-              <p className="font-semibold">{statusLabel(selected)}</p>
-              {selected.validationError && <p className="mt-1 text-sm">{selected.validationError}</p>}
-              <p className="mt-1 text-xs text-gray-600">Eingegangen am {formatDate(selected.receivedAt, 'de-DE', 'DD.MM.YYYY')}</p>
+          <div className="space-y-5">
+            {selected.validationError && (
+              <p role="alert" className="flex items-start gap-2 text-sm text-rose-700"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{selected.validationError}</p>
+            )}
+            <section>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <h3 className="text-base font-semibold text-gray-900">Erkannte Rechnungsdaten</h3>
+                <span className="text-xs text-gray-500">{selected.format}</span>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
+                <div><dt className="text-gray-500">Rechnungsnummer</dt><dd className="font-medium">{selected.invoiceNumber || 'Nicht erkannt'}</dd></div>
+                <div><dt className="text-gray-500">Rechnungsdatum</dt><dd className="font-medium">{selected.issueDate ? formatDate(selected.issueDate, 'de-DE', 'DD.MM.YYYY') : 'Nicht erkannt'}</dd></div>
+                <div><dt className="text-gray-500">Gesamtbetrag</dt><dd className="font-medium tabular-nums">{selected.grossAmount === undefined ? 'Nicht erkannt' : formatCurrency(selected.grossAmount, 'de-DE', 'european', selected.currency || 'EUR')}</dd></div>
+                <div><dt className="text-gray-500">Aussteller</dt><dd className="font-medium">{selected.supplierName || 'Nicht erkannt'}</dd></div>
+                <div><dt className="text-gray-500">Steuernummer</dt><dd className="font-medium">{selected.supplierTaxId || 'Nicht erkannt'}</dd></div>
+                <div><dt className="text-gray-500">BuyerReference</dt><dd className="font-medium">{selected.buyerReference || 'Nicht vorhanden'}</dd></div>
+              </dl>
             </section>
-            <section className="rounded-xl border border-gray-200 bg-white p-4">
-              <h3 className="font-semibold text-gray-900">Erkannte Rechnungsdaten</h3>
-              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-gray-500">Rechnungsnummer</dt><dd className="font-medium">{selected.invoiceNumber || 'Nicht erkannt'}</dd></div><div><dt className="text-gray-500">Rechnungsdatum</dt><dd className="font-medium">{selected.issueDate ? formatDate(selected.issueDate, 'de-DE', 'DD.MM.YYYY') : 'Nicht erkannt'}</dd></div><div><dt className="text-gray-500">Aussteller</dt><dd className="font-medium">{selected.supplierName || 'Nicht erkannt'}</dd></div><div><dt className="text-gray-500">Steuernummer</dt><dd className="font-medium">{selected.supplierTaxId || 'Nicht erkannt'}</dd></div><div><dt className="text-gray-500">BuyerReference</dt><dd className="font-medium">{selected.buyerReference || 'Nicht vorhanden'}</dd></div><div><dt className="text-gray-500">Gesamtbetrag</dt><dd className="font-medium">{selected.grossAmount === undefined ? 'Nicht erkannt' : formatCurrency(selected.grossAmount, 'de-DE', 'european', selected.currency || 'EUR')}</dd></div></dl>
-            </section>
-            <section className="rounded-xl border border-gray-200 bg-white p-4">
-              <h3 className="font-semibold text-gray-900">Kunde zuordnen</h3>
-              <p className="mt-1 text-sm text-gray-500">Die Originaldatei und die erkannten Werte bleiben unverändert.</p>
-              <label htmlFor="incoming-e-invoice-customer" className="mt-4 block text-sm font-medium text-gray-700">Kunde
+            <section className="border-t border-gray-200 pt-5">
+              <h3 className="text-base font-semibold text-gray-900">Kunde zuordnen</h3>
+              <label htmlFor="incoming-e-invoice-customer" className="mt-3 block text-sm font-medium text-gray-700">Kunde
                 <select id="incoming-e-invoice-customer" value={selected.linkedCustomerId || ''} onChange={event => void linkCustomer(event.target.value)} disabled={linking} className="form-input form-input-compact mt-1.5 w-full"><option value="">Bitte auswählen</option>{customers.map(customer => <option key={customer.id} value={customer.id}>{customer.customerNumber} · {customer.name}</option>)}</select>
               </label>
-              <p className="mt-2 text-xs text-gray-500">Die Auswahl wird sofort gespeichert.</p>
-              {linking && <p className="mt-2 flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" />Zuordnung wird gespeichert …</p>}
+              <p className="mt-2 flex items-center gap-2 text-xs text-gray-500">
+                {linking ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Zuordnung wird gespeichert …</> : 'Die Auswahl wird sofort gespeichert. Originaldatei und erkannte Werte bleiben unverändert.'}
+              </p>
             </section>
           </div>
         </DialogShell>

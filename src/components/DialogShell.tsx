@@ -17,6 +17,10 @@ interface DialogShellProps {
   size?: 'md' | 'lg' | 'wide' | 'xl';
   /** Kleine Dialoge wachsen mit dem Inhalt und scrollen erst am Maximalmaß. */
   fitContent?: boolean;
+  /** Linksbündiger Titel mit Symbol daneben, ohne Untertitel. */
+  simpleTitle?: boolean;
+  /** Maximalhöhe bei `fitContent` (Tailwind-Klassen), wenn 42rem für den Inhalt zu knapp ist. */
+  fitMaxHeightClassName?: string;
   zIndexClassName?: string;
   /**
    * Fragt bei Klick auf den Hintergrund, bei Esc und beim Schließen-Knopf nach,
@@ -65,6 +69,8 @@ export function DialogShell({
   onChange,
   size = 'lg',
   fitContent = false,
+  simpleTitle = false,
+  fitMaxHeightClassName = 'sm:max-h-[min(calc(100dvh-2.5rem),42rem)]',
   zIndexClassName = 'z-50',
   unsavedChangesGuard = false,
   isDirty = false,
@@ -168,7 +174,7 @@ export function DialogShell({
   }, [triggerElement]);
 
   const dialogHeightClass = fitContent
-    ? 'h-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[min(calc(100dvh-2.5rem),42rem)]'
+    ? `h-auto max-h-[calc(100dvh-1.5rem)] ${fitMaxHeightClassName}`
     : 'h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] sm:h-[calc(100dvh-2.5rem)] sm:max-h-[calc(100dvh-2.5rem)]';
   const dialogGridClass = fitContent
     ? 'grid-rows-[auto_minmax(0,1fr)_auto]'
@@ -184,7 +190,18 @@ export function DialogShell({
           headerActions ? 'flex-wrap' : 'flex-nowrap'
         }`}
       >
-        {compactHeader ? (
+        {simpleTitle ? (
+          <>
+            <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
+              {Icon && (
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-primary-light-custom text-primary-custom sm:h-12 sm:w-12">
+                  <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
+                </div>
+              )}
+              <h2 id={titleId} className="min-w-0 truncate text-xl font-semibold leading-tight text-gray-900 sm:text-2xl">{title}</h2>
+            </div>
+          </>
+        ) : compactHeader ? (
           /* Schmale Dialoge (max-w-md): Symbol links, Titel und Beschreibung in
              einer Spalte rechts davon. Die Beschreibung sitzt direkt unter dem
              Titel und beginnt auf dessen Linie. Titel und Symbol bleiben eine

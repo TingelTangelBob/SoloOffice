@@ -813,7 +813,7 @@
   html:has(#app-shell[data-theme="dark"]) .confirmation-dialog {
     border-color: #2f2f34;
     background: #141416;
-    color: #fafafa;
+    color: #e6e6ea;
   }
 
   html:has(#app-shell[data-theme="dark"]) .confirmation-dialog-header,
@@ -841,7 +841,7 @@
   }
 
   html:has(#app-shell[data-theme="dark"]) .confirmation-dialog-close:hover {
-    color: #fafafa;
+    color: #e6e6ea;
   }
 
   html:has(#app-shell[data-theme="dark"]) .confirmation-dialog-message {
@@ -1875,8 +1875,9 @@
     color: var(--ink-strong, #101012);
   }
 
+  /* Leiste plus der übliche Seitenrand (1,5 rem), damit der Inhalt nicht bündig an der Leiste endet. */
   .demo-bar-space.demo-bar-space {
-    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--demo-bar-height, 1.5625rem));
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--demo-bar-height, 1.5625rem) + 1.5rem);
   }
 
   .touch-target {
@@ -1966,7 +1967,7 @@
     --line-soft: #232326;
     --line-strong: #2f2f34;
     --ink-muted: #9a9aa2;
-    --ink-strong: #fafafa;
+    --ink-strong: #e6e6ea;
     /* Primäraktionen bleiben klar erkennbar, aber nicht mehr als weiße
        Leuchtflächen auf dem dunklen Grund. Der frühere Wert #29292e entsprach
        genau der Fläche der Sekundärknöpfe, sodass „Speichern“ und „Abbrechen“
@@ -2117,7 +2118,7 @@
 
   #app-shell[data-theme="dark"] .nav-row-muted:hover {
     background-color: var(--surface-hover);
-    color: #fafafa;
+    color: #e6e6ea;
   }
 }
 
@@ -3657,4 +3658,209 @@
 /* Auf der Einstellungsseite haben Eingaben und Dropdowns denselben Radius. */
 .settings-layout :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]), textarea, select) {
   border-radius: 0.5rem !important;
+}
+
+/* Globale Kurzinfo (GlobalTooltip): liegt über Dialogen und Meldungen. */
+.global-tooltip {
+  z-index: 3000;
+  max-width: min(22rem, calc(100vw - 1rem));
+  padding: 0.4rem 0.6rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Ablagefläche beim Darüberziehen von Dateien (FileDropZone). */
+.file-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  border: 2px dashed var(--primary-color, #2563eb);
+  border-radius: 0.75rem;
+  background-color: color-mix(in srgb, var(--surface-raised, #ffffff) 90%, transparent);
+  color: var(--primary-color, #2563eb);
+  text-align: center;
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+}
+
+/* Kompakter Hinweis (HintPanel): ruhige Fläche, Farbe nur am Symbol. */
+.hint-panel {
+  border: 1px solid var(--line-soft, #e7e7ea);
+  border-radius: 0.75rem;
+  background-color: var(--surface-raised, #ffffff);
+  color: var(--ink-muted, #6b6b73);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.hint-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.hint-panel-head-static {
+  align-items: flex-start;
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+}
+
+.hint-panel-stack {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hint-panel-stack .hint-panel-text {
+  margin-top: 0.125rem;
+}
+
+.hint-panel-toggle {
+  cursor: pointer;
+  list-style: none;
+  border-radius: 0.75rem;
+}
+
+.hint-panel-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.hint-panel-toggle:focus-visible {
+  outline: 2px solid var(--primary-color, #2563eb);
+  outline-offset: -2px;
+}
+
+.hint-panel-icon {
+  color: var(--ink-muted, #6b6b73);
+}
+
+.hint-panel[data-tone="warning"] .hint-panel-icon {
+  color: #b45309;
+}
+
+.hint-panel-title {
+  flex-shrink: 0;
+  color: var(--ink-strong, #18181b);
+  font-weight: 600;
+}
+
+.hint-panel-count {
+  flex-shrink: 0;
+  min-width: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background-color: var(--surface-sunken, #f4f4f5);
+  color: var(--ink-strong, #18181b);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.hint-panel-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint-panel-text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hint-panel-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  min-height: 0;
+  min-width: 0;
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-top: -0.25rem;
+  border-radius: 0.5rem;
+  color: var(--ink-muted, #6b6b73);
+}
+
+.hint-panel-dismiss:hover {
+  background-color: var(--surface-hover, #f4f4f5);
+  color: var(--ink-strong, #18181b);
+}
+
+.hint-panel-body {
+  border-top: 1px solid var(--line-soft, #e7e7ea);
+  padding: 0.25rem 0.75rem 0.5rem;
+}
+
+#app-shell[data-theme="dark"] .hint-panel[data-tone="warning"] .hint-panel-icon {
+  color: #d4a35a;
+}
+
+@media (max-width: 767px) {
+  .hint-panel-summary {
+    display: none;
+  }
+}
+
+/* Statusfilter über Listen (z. B. Belege): kompakte Auswahl statt großer Kacheln. */
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--line-soft, #e7e7ea);
+  border-radius: 999px;
+  background-color: var(--surface-raised, #ffffff);
+  color: var(--ink-muted, #6b6b73);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.filter-chip:hover {
+  background-color: var(--surface-hover, #ededef);
+  color: var(--ink-strong, #18181b);
+}
+
+.filter-chip:focus-visible {
+  outline: 2px solid var(--primary-color, #2563eb);
+  outline-offset: 2px;
+}
+
+.filter-chip[aria-pressed="true"] {
+  border-color: var(--primary-color, #2563eb);
+  background-color: var(--accent-tint, rgba(37, 99, 235, 0.1));
+  color: var(--ink-strong, #18181b);
+}
+
+.filter-chip-count {
+  min-width: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background-color: var(--surface-sunken, #f4f4f5);
+  color: var(--ink-strong, #18181b);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.filter-chip-warning .filter-chip-count {
+  background-color: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+}
+
+#app-shell[data-theme="dark"] .filter-chip-warning .filter-chip-count {
+  background-color: rgba(212, 163, 90, 0.18);
+  color: #d4a35a;
 }

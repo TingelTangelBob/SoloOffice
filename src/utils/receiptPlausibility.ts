@@ -13,6 +13,8 @@ export interface ReceiptIssue {
   fields: ReceiptCheckField[];
   severity: ReceiptIssueSeverity;
   message: string;
+  /** Erwarteter Wert für ein Feld, z. B. die Steuer aus Netto und Satz; die Prüfansicht zeigt ihn am Feld. */
+  expected?: { field: ReceiptCheckField; value: number };
 }
 
 export type ReceiptReviewState = 'failed' | 'processing' | 'check' | 'ready' | 'linked';
@@ -96,12 +98,15 @@ export function checkReceiptData(data: ReceiptExtractedData, today = new Date().
     }
     const amountsBroken = issues.some(issue => issue.severity === 'error' && (issue.fields.includes('netAmount') || issue.fields.includes('taxAmount')));
     if (!amountsBroken && net !== undefined && tax !== undefined && net !== 0) {
-      const expected = net * rate / 100;
-      if (Math.abs(expected - tax) > Math.max(0.05, Math.abs(net) * 0.01)) {
+      // Die EÜR verlangt, dass die Steuer centgenau zu Netto und Satz passt (1 Cent Rundung ist erlaubt).
+      const expectedTax = Math.round(net * rate) / 100;
+      const centsOff = Math.abs(Math.round(expectedTax * 100) - Math.round(tax * 100));
+      if (centsOff > 1) {
         issues.push({
           fields: ['taxRate', 'taxAmount'],
-          severity: 'warning',
-          message: `Die Steuer entspricht ${formatRate(Math.round((tax / net) * 1000) / 10 + 0)} vom Netto, angegeben sind ${formatRate(rate)}.`,
+          severity: 'error',
+          message: `Bei ${formatRate(rate)} auf ${formatPlain(net)} Netto wären ${formatPlain(expectedTax)} Steuer zu erwarten, angegeben sind ${formatPlain(tax)} (Differenz ${formatPlain(Math.abs(expectedTax - tax))}). Satz oder Steuer bitte korrigieren.`,
+          expected: { field: 'taxAmount', value: expectedTax },
         });
       }
     }

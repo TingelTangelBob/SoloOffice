@@ -5,6 +5,7 @@ import { financeApi } from '../services/financeApi';
 import { useAuth } from '../context/AuthContext';
 import { useCompany } from '../context/CompanyContext';
 import { formatCurrency, formatDate } from '../utils/formatters';
+import { HintPanel } from './HintPanel';
 
 interface Props {
   onBooked: () => void;
@@ -103,11 +104,16 @@ export function DueRecurringExpensesNotice({ onBooked, onSettled }: Props) {
     finally { if (activeWorkspace.current === targetWorkspace) setBusy(''); }
   };
   if (!dueRuns.length && !error && !generationError) return null;
-  return <section className="rounded-xl border border-amber-200 bg-amber-50 p-4" aria-labelledby="due-recurring-expenses-title">
-    <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" /><div className="min-w-0 flex-1"><h2 id="due-recurring-expenses-title" className="font-semibold text-amber-950">Fällige Fixkosten ({dueRuns.length})</h2><p className="mt-1 text-sm text-amber-900">Geplante betriebliche Zahlungen. Erst „Als bezahlt buchen“ übernimmt den Betrag als EÜR-Ausgabe.</p>
-      {generationError && <div className="mt-2 flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-800">{generationError}</p><button type="button" disabled={Boolean(busy)} onClick={() => void retryGeneration()} className="min-h-8 rounded-lg border border-amber-300 bg-white px-3 text-xs font-medium text-amber-950">Fälligkeiten aktualisieren</button></div>}
-      {error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}
-      <ul className="mt-3 divide-y divide-amber-200">{dueRuns.map(run => <li key={run.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-amber-950">{run.name || names.get(run.expenseId) || 'Fixkosten'}</p><p className="mt-1 text-xs text-amber-800">Fällig {formatDate(run.dueDate, locale, company?.dateFormat)} · {formatCurrency(run.amountGross, locale, company?.numberFormat, company?.currency || 'EUR')}</p></div>{canWrite && <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:shrink-0"><input type="date" aria-label="Zahlungsdatum" max={today()} value={paidDates[run.id] || today()} onChange={event => setPaidDates(current => ({ ...current, [run.id]: event.target.value }))} className="form-input form-input-compact min-h-9 w-36 text-xs" /><button type="button" disabled={Boolean(busy)} onClick={() => void setPaid(run)} className="min-h-9 whitespace-nowrap rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-950"><Check className="mr-1 inline h-4 w-4" />Als bezahlt buchen</button><button type="button" disabled={Boolean(busy)} onClick={() => void skip(run)} className="min-h-9 whitespace-nowrap rounded-lg border border-amber-300 bg-white px-3 text-xs font-medium text-amber-900"><SkipForward className="mr-1 inline h-4 w-4" />Überspringen</button></div>}</li>)}</ul>
-    </div></div>
-  </section>;
+  return <HintPanel icon={CalendarClock} tone="warning" title="Fällige Fixkosten" count={dueRuns.length} summary="Erst „Als bezahlt buchen“ übernimmt den Betrag als EÜR-Ausgabe.">
+    {generationError && <div className="flex flex-wrap items-center gap-2 py-2"><p role="alert" className="text-sm text-red-700">{generationError}</p><button type="button" disabled={Boolean(busy)} onClick={() => void retryGeneration()} className="action-button">Fälligkeiten aktualisieren</button></div>}
+    {error && <p role="alert" className="py-2 text-sm text-red-700">{error}</p>}
+    <ul className="divide-y divide-gray-200">{dueRuns.map(run => <li key={run.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+      <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-gray-900">{run.name || names.get(run.expenseId) || 'Fixkosten'}</p><p className="text-xs text-gray-500">Fällig {formatDate(run.dueDate, locale, company?.dateFormat)} · {formatCurrency(run.amountGross, locale, company?.numberFormat, company?.currency || 'EUR')}</p></div>
+      {canWrite && <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:shrink-0">
+        <input type="date" aria-label="Zahlungsdatum" max={today()} value={paidDates[run.id] || today()} onChange={event => setPaidDates(current => ({ ...current, [run.id]: event.target.value }))} className="form-input form-input-compact min-h-9 w-36 text-xs" />
+        <button type="button" disabled={Boolean(busy)} onClick={() => void setPaid(run)} className="action-button whitespace-nowrap"><Check className="h-4 w-4" />Als bezahlt buchen</button>
+        <button type="button" disabled={Boolean(busy)} onClick={() => void skip(run)} className="action-button whitespace-nowrap"><SkipForward className="h-4 w-4" />Überspringen</button>
+      </div>}
+    </li>)}</ul>
+  </HintPanel>;
 }

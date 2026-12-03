@@ -19,7 +19,7 @@ export const belegeAusgabenArticles: HelpArticle[] = [
           'Warten Sie, bis der Beleg den Status „Beleg erkannt“ hat. Davor steht er auf „Wartet auf Erkennung“ oder „Erkennung läuft“.',
           'Klicken Sie auf **Prüfen**. Kontrollieren Sie Aussteller, Belegdatum, Belegnummer, Netto, MwSt. Betrag, Brutto, MwSt.-Satz und Währung und korrigieren Sie Fehler.',
           'Wählen Sie bei **Kategorie-Vorschlag** die passende Kategorie.',
-          'Klicken Sie auf **Prüfung speichern**. Mit **Als EÜR-Ausgabe vorbereiten** übernehmen Sie den Beleg zusätzlich als Ausgabe.',
+          'Wählen Sie oben unter **Verwendung**, was mit dem Beleg geschehen soll (einmalige Ausgabe, Fixkosten oder Weiterberechnen), und klicken Sie auf die Schaltfläche unten rechts. Ihre Korrekturen werden dabei gespeichert.',
         ],
       },
       { type: 'note', tone: 'warning', text: 'Die Erkennung kann sich irren, besonders bei Fotos. Gleichen Sie Beträge und Datum immer mit dem Originalbeleg ab. Hat die Erkennung den Status „Erkennung fehlgeschlagen“, versuchen Sie es mit **Erkennung erneut ausführen**. Sie können die Angaben auch von Hand eintragen.' },

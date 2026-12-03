@@ -10,7 +10,7 @@ import type { HelpArticle, HelpBlock } from './types.js';
  */
 export const HELP_LINKABLE_PAGES: readonly string[] = [
   'dashboard', 'setup', 'customers', 'jobs', 'calendar', 'invoices', 'recurring-invoices', 'credit-notes',
-  'taxes', 'euer', 'vat', 'fixed-costs', 'fixed-assets', 'documents', 'quotes', 'reporting', 'reminders',
+  'taxes', 'euer', 'euer-start', 'vat', 'fixed-costs', 'fixed-assets', 'documents', 'quotes', 'reporting', 'reminders',
   'settings', 'profile', 'workspace', 'support', 'templates', 'positions', 'data-import', 'help',
 ];
 
