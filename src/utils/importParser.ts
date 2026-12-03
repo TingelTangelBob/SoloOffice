@@ -898,7 +898,7 @@ const SUMMARY_ROW = /^(summe|gesamt|gesamtsumme|zwischensumme|total|subtotal|sal
  * Wählt die Kopfzeile (erste Zeile mit mindestens zwei befüllten Zellen unter
  * den ersten 20 Zeilen), entfernt leere Spalten und erkennt Summenzeilen.
  */
-function tableFromMatrix(matrix: Array<{ rowNumber: number; cells: Array<ImportCellValue | null> }>, warnings: string[]) {
+function tableFromMatrix(matrix: Array<{ rowNumber: number; cells: Array<ImportCellValue | null> }>, warnings: string[], keepEmptyColumns = false) {
   const filled = (cells: Array<ImportCellValue | null>) => cells.filter(cell => cell !== null && cell !== undefined && String(cell).trim() !== '').length;
   let headerIndex = matrix.slice(0, 20).findIndex(row => filled(row.cells) >= 2);
   if (headerIndex < 0) headerIndex = 0;
@@ -920,7 +920,7 @@ function tableFromMatrix(matrix: Array<{ rowNumber: number; cells: Array<ImportC
   });
   const usableIndexes = headerRow.cells
     .map((header, index) => ({ header: String(header ?? '').replace(/^\ufeff/, '').trim(), index }))
-    .filter(({ header, index }) => header && hasValue(index))
+    .filter(({ header, index }) => header && (keepEmptyColumns || hasValue(index)))
     .map(({ index }) => index);
   if (usableIndexes.length === 0) throw new Error('Die Datei enthält keine benannten und befüllten Spalten.');
   const headers = uniqueHeaders(usableIndexes.map(index => String(headerRow.cells[index] ?? '')));
@@ -934,6 +934,12 @@ function tableFromMatrix(matrix: Array<{ rowNumber: number; cells: Array<ImportC
 export interface ParseImportOptions {
   /** Tabellenblatt einer Excel-Datei; ohne Angabe das erste mit Daten. */
   sheet?: string;
+  /**
+   * Benannte Spalten auch dann behalten, wenn sie in keiner Zeile befüllt sind.
+   * Nötig für feste Exportformate (z. B. Stripe), deren Erkennung alle Spalten
+   * der Kopfzeile verlangt – etwa „Refunded date (UTC)“ ohne Erstattungen.
+   */
+  keepEmptyColumns?: boolean;
 }
 
 export async function parseImportFile(file: File, options: ParseImportOptions = {}): Promise<ParsedImportFile> {
@@ -958,7 +964,7 @@ export async function parseImportFile(file: File, options: ParseImportOptions = 
     const withData = sheets.filter(sheet => sheet.rows.length > 1);
     const selected = sheets.find(sheet => sheet.name === options.sheet) || withData[0] || sheets[0];
     const warnings: string[] = [];
-    const table = tableFromMatrix(selected.rows.map(row => ({ rowNumber: row.rowNumber, cells: row.cells })), warnings);
+    const table = tableFromMatrix(selected.rows.map(row => ({ rowNumber: row.rowNumber, cells: row.cells })), warnings, options.keepEmptyColumns);
     return {
       fileName: file.name,
       format: 'xlsx',
@@ -988,7 +994,7 @@ export async function parseImportFile(file: File, options: ParseImportOptions = 
   if (matrix.length < 2) throw new Error('Die Datei benötigt eine Kopfzeile und mindestens eine Datenzeile.');
   const warnings = [...encodingWarnings];
   if (delimiter === '|') warnings.push('Das Trennzeichen „|“ wurde automatisch erkannt.');
-  const table = tableFromMatrix(matrix, warnings);
+  const table = tableFromMatrix(matrix, warnings, options.keepEmptyColumns);
   return {
     fileName: file.name,
     format: delimiter === '\t' ? 'tsv' : 'csv',

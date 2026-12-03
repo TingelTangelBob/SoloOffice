@@ -23,7 +23,8 @@ export function PaymentProviderImportDialog({ onClose, onImported }: { onClose: 
     if (!selected) return;
     setBusy(true);
     try {
-      const parsed = await parseImportFile(selected);
+      // Stripe verlangt alle Exportspalten; leere (z. B. ohne Erstattungen) nicht verwerfen.
+      const parsed = await parseImportFile(selected, { keepEmptyColumns: true });
       if (parsed.format !== 'csv') throw new Error('Bitte einen Stripe-Zahlungsexport im CSV-Format auswählen.');
       setFile(parsed);
     } catch (e) { setError(e instanceof Error ? e.message : 'Die Datei konnte nicht gelesen werden.'); }

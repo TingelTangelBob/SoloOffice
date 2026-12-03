@@ -185,6 +185,27 @@ test('Leere und unbenannte CSV-Spalten werden nicht als Quellspalten übernommen
   ]);
 });
 
+test('Stripe-Export ohne Erstattungen behält leere Pflichtspalten und wird vom Server erkannt', async () => {
+  const { detectPaymentProvider } = await import('../../backend/utils/paymentProviderImport.js');
+  const csv = [
+    'id,Created date (UTC),Amount,Amount Refunded,Currency,Captured,Converted Amount,Converted Amount Refunded,Converted Currency,Fee,Refunded date (UTC),Status,Taxes On Fee',
+    'ch_1,2026-11-02 10:15:00,119.00,0.00,eur,true,119.00,0.00,eur,1.92,,Paid,',
+    'ch_2,2026-11-03 09:00:00,59.50,0.00,eur,true,59.50,0.00,eur,1.08,,Paid,',
+  ].join('\n');
+  const file = () => new File([csv], 'stripe.csv', { type: 'text/csv' });
+
+  // Ohne Option fallen die überall leeren Spalten weg – so scheiterte der Import mit 400.
+  const plain = await parseImportFile(file());
+  assert.equal(plain.headers.includes('Refunded date (UTC)'), false);
+  assert.equal(detectPaymentProvider(Object.keys(plain.rows[0])), null);
+
+  const kept = await parseImportFile(file(), { keepEmptyColumns: true });
+  assert.ok(kept.headers.includes('Refunded date (UTC)'));
+  assert.ok(kept.headers.includes('Taxes On Fee'));
+  assert.equal(kept.rows[0]['Refunded date (UTC)'], '');
+  assert.equal(detectPaymentProvider(Object.keys(kept.rows[0])), 'stripe');
+});
+
 // ---------------------------------------------------------------------------
 // Datenübernahme: Zeichensatz, Excel-Arbeitsmappen und Spaltenformate
 // ---------------------------------------------------------------------------
