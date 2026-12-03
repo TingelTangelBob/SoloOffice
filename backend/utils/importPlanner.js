@@ -1025,12 +1025,20 @@ function euerIdentity(entryType, date, amountCents, description, customerKey) {
  * Kunde und Betrag), wird sie als Zahlung dieser Rechnung gebucht, sonst als
  * Einnahme ohne Rechnung. Dadurch zählt kein Geldeingang doppelt.
  */
+const PRIVATE_TRANSFER_KEYS = ['privatentnahme', 'privateinlage', 'eigenuebertrag', 'umbuchung'];
+const PAYMENT_PROVIDER_KEYS = ['stripe', 'paypal', 'sumup', 'mollie', 'klarna'];
+const PAYMENT_PROVIDER_LABELS = { stripe: 'Stripe', paypal: 'PayPal', sumup: 'SumUp', mollie: 'Mollie', klarna: 'Klarna' };
+
 function planEuerEntries(rows, context, options) {
   const entityLabel = context.entityLabel;
   const directory = createCustomerDirectory(context.customers, { createMissing: options.createMissingCustomers });
   const ledger = invoiceLedger(context);
   const matchOpenInvoices = options.matchOpenInvoices !== false;
   const activeEntries = (context.euerEntries || []).filter(item => (item.status || 'active') === 'active');
+  // Anbieter, deren Zahlungen schon über den Zahlungsdienstleister-Import gebucht sind (psp:v1:<anbieter>:…).
+  const pspProviders = new Set(activeEntries
+    .map(item => /^psp:v1:([a-z]+):/.exec(String(item.externalReference || ''))?.[1])
+    .filter(Boolean));
 
   const existingIdentities = new Map();
   const sameDayAmounts = new Map();
@@ -1178,6 +1186,23 @@ function planEuerEntries(rows, context, options) {
     if (description.length > 255) {
       entries.push(entry([currentRow], 'error', 'Die Beschreibung darf höchstens 255 Zeichen enthalten'));
       return;
+    }
+
+    // Durchlaufposten aus Kontoauszügen: Privatbuchungen und Umbuchungen sind
+    // keine Betriebseinnahmen oder -ausgaben.
+    const passThroughText = normaliseKey([description, ref.customerName, text(pick(row, ['notes', 'note', 'notizen', 'bemerkung']))].join(' '));
+    if (PRIVATE_TRANSFER_KEYS.some(key => passThroughText.includes(key))) {
+      entries.push(entry([currentRow], 'error', 'Privatentnahme, Privateinlage oder Umbuchung zwischen eigenen Konten ist keine Betriebseinnahme oder -ausgabe und wird nicht übernommen'));
+      return;
+    }
+    // Auszahlungen eines Zahlungsdienstleisters fassen bereits erfasste Einzelzahlungen zusammen.
+    const provider = entryType === 'income' ? PAYMENT_PROVIDER_KEYS.find(key => passThroughText.includes(key)) : null;
+    if (provider) {
+      if (pspProviders.has(provider)) {
+        entries.push(entry([currentRow], 'error', `Auszahlung von ${PAYMENT_PROVIDER_LABELS[provider]}: Die einzelnen Zahlungen sind bereits über den Zahlungsdienstleister-Import erfasst und würden doppelt zählen`));
+        return;
+      }
+      messages.push(`Sieht nach einer Auszahlung von ${PAYMENT_PROVIDER_LABELS[provider]} aus. Werden die Einzelzahlungen separat erfasst, diese Zeile nicht übernehmen`);
     }
 
     // Einnahmen zu Rechnungen werden als Zahlung der Rechnung gebucht.

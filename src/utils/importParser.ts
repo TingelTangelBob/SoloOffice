@@ -900,6 +900,8 @@ async function sha256(buffer: ArrayBuffer): Promise<string | null> {
 
 const SUMMARY_ROW = /^(summe|gesamt|gesamtsumme|zwischensumme|total|subtotal|saldo|übertrag|uebertrag)\s*:?\s*((q[1-4]|[1-4]\.?\s*quartal|quartal\s*[1-4]|h[12]|\d{4}|\d{1,2}\/\d{2,4}|\d{1,2}\.\d{4}|[a-zäöü]+\s+\d{4})(\s*[-–]\s*[a-zäöü0-9. ]+)?)?\s*:?$/i;
 
+const PENDING_BANK_ROW = /^umsatz\s+vorgemerkt$/i;
+
 /**
  * Wählt die Kopfzeile (erste Zeile mit mindestens zwei befüllten Zellen unter
  * den ersten 20 Zeilen), entfernt leere Spalten und erkennt Summenzeilen.
@@ -920,6 +922,14 @@ function tableFromMatrix(matrix: Array<{ rowNumber: number; cells: Array<ImportC
     sourceRows = sourceRows.filter(row => !summaryRows.includes(row));
     warnings.push(`${summaryRows.length === 1 ? 'Eine Summenzeile' : `${summaryRows.length} Summenzeilen`} (Zeile ${summaryRows.map(row => row.rowNumber).join(', ')}) ${summaryRows.length === 1 ? 'wird' : 'werden'} nicht importiert.`);
   }
+  // Kontoauszüge (z. B. Sparkasse, Spalte „Info“) enthalten noch nicht gebuchte
+  // Umsätze. Sie können sich noch ändern oder entfallen und werden nicht übernommen.
+  const pendingRows = sourceRows.filter(row => row.cells.some(cell => typeof cell === 'string' && PENDING_BANK_ROW.test(cell.trim())));
+  if (pendingRows.length > 0) {
+    sourceRows = sourceRows.filter(row => !pendingRows.includes(row));
+    warnings.push(`${pendingRows.length === 1 ? 'Ein vorgemerkter (noch nicht gebuchter) Umsatz' : `${pendingRows.length} vorgemerkte (noch nicht gebuchte) Umsätze`} (Zeile ${pendingRows.map(row => row.rowNumber).join(', ')}) ${pendingRows.length === 1 ? 'wird' : 'werden'} nicht importiert.`);
+  }
+  if (sourceRows.length === 0) throw new Error('Die Datei enthält keine gebuchten Umsätze.');
   const hasValue = (index: number) => sourceRows.some(row => {
     const cell = row.cells[index];
     return cell !== null && cell !== undefined && String(cell).trim() !== '';
