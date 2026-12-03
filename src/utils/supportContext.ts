@@ -19,7 +19,7 @@ export const SUPPORT_AREAS: readonly SupportArea[] = [
   { key: 'auftraege', label: 'Aufträge und Kalender', pages: ['jobs', 'calendar'] },
   { key: 'angebote', label: 'Angebote', pages: ['quotes', 'quote-editor'] },
   { key: 'rechnungen', label: 'Rechnungen und Mahnungen', pages: ['invoices', 'recurring-invoices', 'credit-notes', 'reminders'] },
-  { key: 'steuern', label: 'Steuern und EÜR', pages: ['taxes', 'tax-overview', 'euer', 'vat'] },
+  { key: 'steuern', label: 'Steuern und EÜR', pages: ['taxes', 'tax-overview', 'euer', 'euer-start', 'vat'] },
   { key: 'ausgaben', label: 'Belege, Fixkosten und Anlagen', pages: ['documents', 'receipts', 'incoming-e-invoices', 'fixed-costs', 'fixed-assets'] },
   { key: 'auswertungen', label: 'Auswertungen', pages: ['reporting'] },
   { key: 'vorlagen', label: 'Vorlagen und Positionen', pages: ['templates', 'positions'] },

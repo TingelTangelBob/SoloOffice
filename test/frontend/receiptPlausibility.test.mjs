@@ -31,14 +31,20 @@ test('Betrag aus Belegnummer wird als Fehler benannt', () => {
   assert.ok(issues.some(issue => issue.severity === 'error' && /Belegnummer/.test(issue.message)));
 });
 
-test('fehlende Netto/Steuer und abweichender Satz sind Warnungen', () => {
+test('fehlende Netto/Steuer sind Warnungen, abweichender Satz ein Fehler mit erwarteter Steuer', () => {
   const partial = issueSeverityByField(checkReceiptData({ grossAmount: 80 }, today));
   assert.equal(partial.netAmount, 'warning');
   assert.equal(partial.taxAmount, 'warning');
   assert.equal(partial.grossAmount, undefined);
 
-  const wrongRate = issueSeverityByField(checkReceiptData({ netAmount: 100, taxAmount: 7, grossAmount: 107, taxRate: 19 }, today));
-  assert.equal(wrongRate.taxRate, 'warning');
+  const wrongRateIssues = checkReceiptData({ netAmount: 100, taxAmount: 7, grossAmount: 107, taxRate: 19 }, today);
+  const wrongRate = issueSeverityByField(wrongRateIssues);
+  assert.equal(wrongRate.taxRate, 'error');
+  assert.equal(wrongRate.taxAmount, 'error');
+  assert.deepEqual(wrongRateIssues.find(issue => issue.expected)?.expected, { field: 'taxAmount', value: 19 });
+
+  // Ein Cent Rundungsabweichung bleibt zulässig.
+  assert.equal(checkReceiptData({ netAmount: 8.39, taxAmount: 1.59, grossAmount: 9.98, taxRate: 19 }, today).some(issue => issue.expected), false);
 });
 
 test('Status richtet sich nach Erkennung und Verknüpfung', () => {

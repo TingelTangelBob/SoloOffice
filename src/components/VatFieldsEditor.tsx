@@ -65,9 +65,9 @@ export function VatFieldsEditor({ entryType, amount, taxRate, entryDate, value, 
     onChange(next);
   };
 
-  return <section className={flat ? '' : 'rounded-xl border border-gray-200 bg-white p-5 sm:p-6'} aria-labelledby={flat ? undefined : 'vat-fields-title'}>
+  return <section className={flat ? '' : 'border-t border-gray-200 pt-5'} aria-labelledby={flat ? undefined : 'vat-fields-title'}>
     <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0">{!flat && <><h3 id="vat-fields-title" className="text-xl font-semibold text-gray-900">Umsatzsteuer</h3><p className="mt-1 text-xs leading-5 text-gray-500">Angaben zur Orientierung; bitte mit Rechnung oder Beleg abgleichen.</p></>}</div>
+      <div className="min-w-0">{!flat && <><h3 id="vat-fields-title" className="text-base font-semibold text-gray-900">Umsatzsteuer</h3><p className="mt-1 text-xs leading-5 text-gray-500">Angaben zur Orientierung; bitte mit Rechnung oder Beleg abgleichen.</p></>}</div>
       {isSmallBusiness && <button type="button" onClick={() => setExpanded(open => !open)} className="shrink-0 text-xs font-medium text-primary-custom">{expanded ? 'Einklappen' : 'Angaben anzeigen'}</button>}
     </div>
     {isSmallBusiness && <p className="mt-3 rounded-lg bg-gray-50 p-3 text-xs leading-5 text-gray-600">Bei § 19 werden keine Vorsteuerbeträge angesetzt. Reverse Charge kann besondere Umsatzsteuer auslösen.</p>}

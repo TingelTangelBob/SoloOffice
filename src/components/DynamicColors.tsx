@@ -587,7 +587,7 @@ export function DynamicColors() {
         #app-shell[data-theme="dark"] .text-gray-900,
         #app-shell[data-theme="dark"] .text-gray-800,
         #app-shell[data-theme="dark"] .text-gray-700 {
-          color: #fafafa !important;
+          color: #e6e6ea !important;
         }
         #app-shell[data-theme="dark"] .text-gray-600,
         #app-shell[data-theme="dark"] .text-gray-500,
@@ -958,7 +958,7 @@ export function DynamicColors() {
         #app-shell[data-theme="dark"] .hover\\:text-gray-700:hover,
         #app-shell[data-theme="dark"] .hover\\:text-gray-800:hover,
         #app-shell[data-theme="dark"] .hover\\:text-gray-900:hover {
-          color: #fafafa !important;
+          color: #e6e6ea !important;
         }
         #app-shell[data-theme="dark"] .hover\\:text-blue-700:hover,
         #app-shell[data-theme="dark"] .hover\\:text-blue-800:hover {
@@ -990,7 +990,7 @@ export function DynamicColors() {
         #app-shell[data-theme="dark"] textarea,
         #app-shell[data-theme="dark"] select {
           background-color: #141416 !important;
-          color: #fafafa !important;
+          color: #e6e6ea !important;
           border-color: #2f2f34 !important;
         }
         #app-shell[data-theme="dark"] .form-input {
@@ -1047,12 +1047,12 @@ export function DynamicColors() {
         #app-shell[data-theme="dark"] .action-menu-export-trigger:hover {
           background-color: #232326 !important;
           border-color: #2f2f34 !important;
-          color: #fafafa !important;
+          color: #e6e6ea !important;
         }
         #app-shell[data-theme="dark"] .action-menu {
           background-color: #141416 !important;
           border-color: #2f2f34 !important;
-          color: #fafafa !important;
+          color: #e6e6ea !important;
         }
         #app-shell[data-theme="dark"] .action-menu-item {
           color: #e5e7eb !important;
@@ -1065,12 +1065,12 @@ export function DynamicColors() {
         #app-shell[data-theme="dark"] .topbar-search-input {
           background-color: #0f0f11 !important;
           border-color: #2f2f34 !important;
-          color: #fafafa !important;
+          color: #e6e6ea !important;
         }
         #app-shell[data-theme="dark"] .sidebar-account-trigger {
           background-color: transparent !important;
           border-color: transparent !important;
-          color: #fafafa !important;
+          color: #e6e6ea !important;
         }
         #app-shell[data-theme="dark"] .sidebar-account-trigger:hover {
           background-color: #232326 !important;

@@ -45,6 +45,7 @@ const RecurringInvoiceManagement = lazy(pageLoaders.RecurringInvoiceManagement);
 const CreditNoteManagement = lazy(pageLoaders.CreditNoteManagement);
 const TaxOverview = lazy(pageLoaders.TaxOverview);
 const EuerManagement = lazy(pageLoaders.EuerManagement);
+const EuerStartWizard = lazy(pageLoaders.EuerStartWizard);
 const VatOverview = lazy(pageLoaders.VatOverview);
 const RecurringExpensesManagement = lazy(pageLoaders.RecurringExpensesManagement);
 const FixedAssetManagement = lazy(pageLoaders.FixedAssetManagement);
@@ -160,6 +161,8 @@ function AppContent({ currentPageState, onPageChange }: AppContentProps) {
         return <TaxOverview onNavigate={onPageChange} />;
       case 'euer':
         return <EuerManagement onNavigate={onPageChange} initialAction={currentPageState.filter} />;
+      case 'euer-start':
+        return <EuerStartWizard onNavigate={onPageChange} />;
       case 'vat':
         return <VatOverview onNavigate={onPageChange} />;
       case 'fixed-costs':

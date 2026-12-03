@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 're
 import { jsPDF } from 'jspdf';
 import {
   AlertTriangle,
+  ArrowRight,
   Calculator,
   CalendarClock,
   CheckCircle2,
@@ -48,6 +49,7 @@ import { needsVatData, suggestVatFromLegacy, validateVatAmounts } from '../utils
 import { PageHeader } from './PageHeader';
 import { dismissNotice, isNoticeDismissed } from '../utils/dismissedNoticeStorage';
 import { Notice } from './Notice';
+import { HintPanel } from './HintPanel';
 import { ActionMenu, ActionMenuItem } from './ActionMenu';
 import { DialogShell } from './DialogShell';
 import { EuerForecastDialog } from './EuerForecastDialog';
@@ -571,23 +573,31 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     setDocumentPreview({ isOpen: true, documents: createInvoiceAttachmentPreviewDocuments(invoice) });
   };
 
-  const checkHints = useMemo(() => {
-    const hints: string[] = [];
+  // Hinweise zu Buchungen und zu überzahlten Rechnungen. Fehlende Zahlungseingänge bezahlter Rechnungen
+  // stehen oben unter „Zahlung nachtragen“ (mit Schaltfläche) und tauchen deshalb in den Prüfhinweisen
+  // auf der Seite nicht noch einmal auf; die Exporte enthalten sie weiterhin.
+  const screenCheckHints = useMemo(() => {
+    const hints: Array<{ key: string; text: string; entry?: EuerEntry; invoiceId?: string }> = [];
     activeEntries.forEach(entry => {
-      if (!entry.notes?.trim() && entry.sourceType !== 'invoice_payment') hints.push(`„${entry.description}“ hat noch keinen Beleg- oder Notizhinweis.`);
-      if (entry.entryType === 'expense' && entry.category === 'other_expense') hints.push(`„${entry.description}“ nutzt noch die allgemeine Kategorie.`);
-      if (entry.sourceType === 'invoice_payment' && !entry.sourceId) hints.push(`„${entry.description}“ ist als Rechnungszahlung erfasst, aber keiner Rechnung zugeordnet.`);
+      if (!entry.notes?.trim() && entry.sourceType !== 'invoice_payment') hints.push({ key: `${entry.id}-notes`, entry, text: `„${entry.description}“ hat weder eine Notiz noch einen verknüpften Beleg. Ergänzen Sie einen Hinweis, damit die Buchung nachvollziehbar bleibt.` });
+      if (entry.entryType === 'expense' && entry.category === 'other_expense') hints.push({ key: `${entry.id}-category`, entry, text: `„${entry.description}“ steht noch in der allgemeinen Kategorie „Sonstige Betriebsausgaben“. Eine genauere Kategorie erleichtert die Auswertung und den Export.` });
+      if (entry.sourceType === 'invoice_payment' && !entry.sourceId) hints.push({ key: `${entry.id}-unlinked`, entry, text: `„${entry.description}“ ist als Rechnungszahlung erfasst, aber keiner Rechnung zugeordnet.` });
     });
     invoiceOptions.forEach(invoice => {
       const paidAmount = paymentTotals.get(invoice.id) || 0;
-      if (paidAmount > Number(invoice.total || 0) + 0.01) hints.push(`Rechnungszahlungen zu ${invoice.invoiceNumber} überschreiten den Rechnungsbetrag.`);
-      const remaining = getRemainingAmount(invoice);
-      if (invoice.status === 'paid' && remaining > 0.005) hints.push(`Bei ${invoice.invoiceNumber} fehlen noch ${formatAmount(remaining)} an erfassten Zahlungseingängen.`);
+      if (paidAmount > Number(invoice.total || 0) + 0.01) hints.push({ key: `${invoice.id}-overpaid`, invoiceId: invoice.id, text: `Rechnungszahlungen zu ${invoice.invoiceNumber} überschreiten den Rechnungsbetrag.` });
     });
     return hints;
-  }, [activeEntries, invoiceOptions, paymentTotals, formatAmount, getRemainingAmount]);
+  }, [activeEntries, invoiceOptions, paymentTotals]);
+  const checkHints = useMemo(() => {
+    const gapHints = invoiceOptions.flatMap(invoice => {
+      const remaining = getRemainingAmount(invoice);
+      return invoice.status === 'paid' && remaining > 0.005 ? [`Bei ${invoice.invoiceNumber} fehlen noch ${formatAmount(remaining)} an erfassten Zahlungseingängen.`] : [];
+    });
+    return [...screenCheckHints.map(hint => hint.text), ...gapHints];
+  }, [screenCheckHints, invoiceOptions, formatAmount, getRemainingAmount]);
   // Pauschalenhinweise stehen zuerst; sie beziehen auch Fixkosten und Planwerte ein.
-  const displayHints = useMemo(() => [...allowanceIssues.map(issue => issue.message), ...checkHints], [allowanceIssues, checkHints]);
+  const displayHints = useMemo(() => [...allowanceIssues.map((issue, index) => ({ key: `allowance-${index}-${issue.message}`, text: issue.message } as { key: string; text: string; entry?: EuerEntry; invoiceId?: string })), ...screenCheckHints], [allowanceIssues, screenCheckHints]);
 
   const openNew = () => { setQuickExpenseMonth(null); setDraft(emptyDraft()); setDialogEntry(null); setError(''); };
   const openExpenseForMonth = (month: number) => {
@@ -991,36 +1001,63 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     </div>}
 
     <div className={initialReady ? 'content-reveal space-y-6' : 'hidden'}>
-    {!infoNoticeDismissed && <section className="relative rounded-xl border border-blue-100 bg-blue-50 p-5 pr-14">
-      <button type="button" onClick={() => { dismissNotice(getEuerInfoNoticeId(year)); setInfoNoticeDismissed(true); }} className="absolute right-4 top-4 rounded-md p-1 text-blue-700 transition-colors hover:bg-blue-100" aria-label="Hinweis schließen"><X className="h-5 w-5" /></button>
-      <div className="flex items-start gap-3"><Info className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" /><div><h2 className="font-semibold text-blue-950">Ihre EÜR für {year}</h2><p className="mt-1 text-sm leading-5 text-blue-900 sm:leading-6">Erfasste Zahlungen, Belege und Geschäftsvorfälle bilden Ihre EÜR. Ein Rechnungsstatus allein erzeugt keine Einnahme; erfassen Sie Zahlungen mit dem tatsächlichen Zahlungsdatum.</p></div></div>
-    </section>}
+    {can('data.write') && (
+      <div className="dashboard-quick-actions grid gap-3" style={{ '--quick-cols-base': 2, '--quick-cols-sm': 3, '--quick-cols-lg': 5, '--quick-cols-xl': 5 } as React.CSSProperties}>
+        <button type="button" onClick={() => onNavigate?.('euer-start')} className="dashboard-quick-action group w-full flex-1" aria-label="EÜR starten: Kontoauszug oder Tabelle einlesen und zuordnen" title="Kontoauszug oder Tabelle mit Einnahmen und Ausgaben einlesen und Rechnungen und Belegen zuordnen">
+          <span className="dashboard-quick-action-icon"><Landmark className="h-7 w-7" /></span>EÜR starten
+        </button>
+        <button type="button" onClick={openNew} className="dashboard-quick-action group w-full flex-1" aria-label="Manuelle Buchung erfassen">
+          <span className="dashboard-quick-action-icon"><Plus className="h-7 w-7" /></span>Buchung erfassen
+        </button>
+        <button type="button" onClick={() => onNavigate?.('receipts')} className="dashboard-quick-action group w-full flex-1" aria-label="Beleg hochladen">
+          <span className="dashboard-quick-action-icon"><FileScan className="h-7 w-7" /></span>Beleg hochladen
+        </button>
+        <button type="button" disabled={!entriesReady} onClick={() => openPayment()} className="dashboard-quick-action group w-full flex-1 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Rechnungszahlung erfassen">
+          <span className="dashboard-quick-action-icon"><ReceiptText className="h-7 w-7" /></span>Rechnungszahlung
+        </button>
+        <button type="button" disabled={!entriesReady} onClick={() => { setAllowanceDialogKind('home_office_day'); setAllowanceDialogOpen(true); }} className="dashboard-quick-action group w-full flex-1 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Pauschale erfassen">
+          <span className="dashboard-quick-action-icon"><Calculator className="h-7 w-7" /></span>Pauschale erfassen
+        </button>
+      </div>
+    )}
+    {!infoNoticeDismissed && <HintPanel icon={Info} title={`Ihre EÜR für ${year}`} summary="Erfasste Zahlungen, Belege und Geschäftsvorfälle bilden Ihre EÜR. Ein Rechnungsstatus allein erzeugt keine Einnahme; erfassen Sie Zahlungen mit dem tatsächlichen Zahlungsdatum." onDismiss={() => { dismissNotice(getEuerInfoNoticeId(year)); setInfoNoticeDismissed(true); }} />}
 
-    {entriesReady && legacyPaidInvoices.length > 0 && <Notice variant="warning" title={`Zahlung nachtragen (${legacyPaidInvoices.length})`}>
-      <p>Bei diesen als bezahlt markierten Rechnungen fehlen Zahlungsbuchungen für den gesamten Betrag oder einen Restbetrag. Nur bereits erfasste Zahlungen sind in den EÜR-Summen enthalten. Tragen Sie den fehlenden Betrag mit dem tatsächlichen Zahlungsdatum nach.</p>
-      {can('data.write') && <ul className="mt-3 divide-y divide-amber-200">{legacyPaidInvoices.map(invoice => (
-        <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-          <span className="min-w-0 text-sm"><span className="font-medium">{invoice.invoiceNumber}</span> · {invoice.customerName} · fehlt {formatAmount(getRemainingAmount(invoice))}</span>
-          <button type="button" onClick={() => openPayment(invoice.id)} className="action-button">Zahlung nachtragen</button>
+    {entriesReady && legacyPaidInvoices.length > 0 && <HintPanel icon={AlertTriangle} tone="warning" title="Zahlung nachtragen" count={legacyPaidInvoices.length} summary="Als bezahlt markierte Rechnungen ohne vollständige Zahlungsbuchung. Nur erfasste Zahlungen zählen in der EÜR.">
+      <ul className="divide-y divide-gray-200">{legacyPaidInvoices.map(invoice => (
+        <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+          <span className="min-w-0 text-sm text-gray-700"><span className="font-medium text-gray-900">{invoice.invoiceNumber}</span> · {invoice.customerName} · fehlt {formatAmount(getRemainingAmount(invoice))}</span>
+          {can('data.write') && <button type="button" onClick={() => openPayment(invoice.id)} className="action-button">Zahlung nachtragen</button>}
         </li>
-      ))}</ul>}
-    </Notice>}
-    {entriesReady && legacyPaidCreditNotes.length > 0 && <Notice variant="warning" title={`Gutschriften prüfen (${legacyPaidCreditNotes.length})`}>
-      <p>Der Status „Bezahlt“ allein belegt keine Rückzahlung oder Verrechnung. Diese Gutschriften erzeugen hier keine automatische Buchung. Prüfen Sie den tatsächlichen Vorgang.</p>
-      <button type="button" onClick={() => onNavigate?.('credit-notes')} className="action-button mt-3">Gutschriften öffnen</button>
-    </Notice>}
+      ))}</ul>
+      <p className="pb-1 pt-2 text-xs text-gray-500">Tragen Sie den fehlenden Betrag mit dem tatsächlichen Zahlungsdatum nach.</p>
+    </HintPanel>}
+    {entriesReady && legacyPaidCreditNotes.length > 0 && <HintPanel icon={AlertTriangle} tone="warning" title="Gutschriften prüfen" count={legacyPaidCreditNotes.length} summary="Der Status „Bezahlt“ allein belegt keine Rückzahlung oder Verrechnung.">
+      <p className="py-2 text-sm text-gray-700">Diese Gutschriften erzeugen hier keine automatische Buchung. Prüfen Sie den tatsächlichen Vorgang.</p>
+      <button type="button" onClick={() => onNavigate?.('credit-notes')} className="action-button mb-1">Gutschriften öffnen</button>
+    </HintPanel>}
 
     {notice && <Notice variant="success" onDismiss={() => setNotice('')}>{notice}</Notice>}
     {error && <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"><span>{error}</span><button type="button" onClick={() => setError('')} aria-label="Fehler schließen"><X className="h-4 w-4" /></button></div>}
 
     <DueRecurringExpensesNotice onBooked={() => { void loadEntries(); }} onSettled={() => setDueNoticeSettled(true)} />
-    {entriesReady && dueAllowanceGroups.length > 0 && <Notice variant="info" title={`Monatsanteile von Pauschalen buchen (${dueAllowanceGroups.length})`}>
-      <p>Für diese zeitanteiligen Pauschalen sind Monate abgelaufen, aber noch nicht gebucht. Bis dahin zählen sie nur zur Prognose.</p>
-      <ul className="mt-3 divide-y divide-blue-100">{dueAllowanceGroups.map(group => <li key={group.seriesId} className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-        <span className="min-w-0 text-sm"><span className="font-medium">{group.description}</span> · {formatMonthSet(group.months)} · {formatAmount(group.amount)}</span>
+    {entriesReady && dueAllowanceGroups.length > 0 && <HintPanel icon={Info} title="Monatsanteile von Pauschalen buchen" count={dueAllowanceGroups.length} summary="Abgelaufene Monate zeitanteiliger Pauschalen, die noch nicht gebucht sind.">
+      <ul className="divide-y divide-gray-200">{dueAllowanceGroups.map(group => <li key={group.seriesId} className="flex flex-wrap items-center justify-between gap-3 py-2">
+        <span className="min-w-0 text-sm text-gray-700"><span className="font-medium text-gray-900">{group.description}</span> · {formatMonthSet(group.months)} · {formatAmount(group.amount)}</span>
         {can('data.write') && <button type="button" onClick={() => void bookAllowanceSeries(group.seriesId)} disabled={bookingSeriesId !== null} className="action-button">{bookingSeriesId === group.seriesId ? 'Wird gebucht …' : 'Jetzt buchen'}</button>}
       </li>)}</ul>
-    </Notice>}
+      <p className="pb-1 pt-2 text-xs text-gray-500">Bis zur Buchung zählen diese Pauschalen nur zur Prognose.</p>
+    </HintPanel>}
+
+    {displayHints.length > 0 && <HintPanel icon={AlertTriangle} tone="warning" title="Prüfhinweise" count={displayHints.length} summary="Diese Hinweise helfen bei der Vorbereitung und ersetzen keine steuerliche Prüfung.">
+      <ul className="divide-y divide-gray-200 text-sm text-gray-700">{displayHints.slice(0, 6 + allowanceIssues.length).map(hint => (
+        <li key={hint.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2">
+          <span className="min-w-0 flex-1 basis-64">{hint.text}</span>
+          {hint.entry && can('data.write') && hint.entry.sourceType !== 'vat_payment' && <button type="button" onClick={() => openEdit(hint.entry!)} className="action-icon-button shrink-0" aria-label="Buchung bearbeiten" title="Buchung bearbeiten"><Pencil className="h-4 w-4" /></button>}
+          {hint.invoiceId && <button type="button" onClick={() => onNavigate?.('invoices')} className="action-icon-button shrink-0" aria-label="Rechnungen öffnen" title="Rechnungen öffnen"><ArrowRight className="h-4 w-4" /></button>}
+        </li>
+      ))}</ul>
+      {screenCheckHints.length > 6 && <p className="pb-1 text-xs text-gray-500">Weitere Hinweise sind im Steuerberater-Export enthalten.</p>}
+    </HintPanel>}
 
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <article className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-sm text-gray-500"><TrendingUp className="h-4 w-4 text-emerald-600" />{isSmallBusiness ? 'Einnahmen' : 'Einnahmen (netto)'}</div><p className="mt-3 text-2xl font-semibold tabular-nums text-emerald-700">{formatAmount(summary.income)}</p>{!isSmallBusiness && <p className="mt-1 text-xs text-gray-500">ohne vereinnahmte Umsatzsteuer</p>}</article>
@@ -1073,19 +1110,28 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       onClose={() => { setForecastDialogOpen(false); setForecastFormOpen(false); setEditingForecastId(null); }}
     />}
 
-    {displayHints.length > 0 && <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm"><div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" /><div><h2 className="font-semibold text-amber-950">Prüfhinweise ({displayHints.length})</h2><p className="mt-1 text-sm text-amber-900">Diese Hinweise helfen bei der Vorbereitung und ersetzen keine steuerliche Prüfung.</p><ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900">{displayHints.slice(0, 6 + allowanceIssues.length).map(hint => <li key={hint}>{hint}</li>)}</ul>{checkHints.length > 6 && <p className="mt-2 text-xs text-amber-800">Weitere Hinweise sind im Steuerberater-Export enthalten.</p>}</div></div></section>}
-
     <section className="rounded-xl border border-gray-100 bg-white shadow-sm">
       <div className="p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold text-gray-900">Monatsübersicht</h2>{monthsWithForecast && <p className="mt-1 text-xs text-gray-500">Werte inkl. Prognose; der Prognoseanteil steht grau darunter. Exporte enthalten nur das Ist.</p>}{hasEuerYearShift && <p className="mt-1 text-xs text-gray-500">Monatswerte folgen dem Buchungsdatum. Einzelne Zahlungen können nach § 11 EStG einem anderen EÜR-Jahr zugeordnet sein.</p>}</div>
-          <button type="button" onClick={() => setForecastDialogOpen(true)} className="inline-flex h-8 shrink-0 items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700">Prognose</button>
-          <button type="button" aria-pressed={monthsWithForecast} onClick={() => setMonthsWithForecast(value => !value)} className={`min-h-10 shrink-0 rounded-lg border px-3 text-sm ${monthsWithForecast ? 'border-primary-custom bg-primary-light-custom text-gray-900' : 'border-gray-300 text-gray-700'}`}>Inkl. Prognose</button>
-          <ActionMenu ariaLabel="Steuerberater-Export öffnen" title="Steuerberater-Export" icon={<Download className="h-4 w-4" />} containerClassName="shrink-0" menuClassName="min-w-56">
-            <ActionMenuItem icon={<Download className="h-4 w-4" />} tone="blue" onClick={exportCsv}>CSV Steuerberater</ActionMenuItem>
-            <ActionMenuItem icon={<FileJson className="h-4 w-4" />} tone="indigo" onClick={exportJson}>JSON Steuerberater</ActionMenuItem>
-            <ActionMenuItem icon={<FileText className="h-4 w-4" />} tone="green" onClick={exportPdf}>PDF Steuerberater</ActionMenuItem>
-          </ActionMenu>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-3">
+          <div className="min-w-0 flex-1 basis-64">
+            <h2 className="text-lg font-semibold text-gray-900">Monatsübersicht</h2>
+            {/* Beide Texte liegen übereinander in einer Rasterzelle: Die Höhe richtet sich nach dem längeren,
+                der Wechsel von „Inkl. Prognose“ verschiebt deshalb nichts. */}
+            <div className="mt-1 grid text-xs text-gray-500">
+              <p className={`col-start-1 row-start-1 ${monthsWithForecast ? 'invisible' : ''}`} aria-hidden={monthsWithForecast}>Werte nach Ist-Buchungen. Mit „Inkl. Prognose“ kommen erwartete Beträge hinzu.</p>
+              <p className={`col-start-1 row-start-1 ${monthsWithForecast ? '' : 'invisible'}`} aria-hidden={!monthsWithForecast}>Werte inkl. Prognose; der Prognoseanteil steht grau darunter. Exporte enthalten nur das Ist.</p>
+            </div>
+            {hasEuerYearShift && <p className="mt-1 text-xs text-gray-500">Monatswerte folgen dem Buchungsdatum. Einzelne Zahlungen können nach § 11 EStG einem anderen EÜR-Jahr zugeordnet sein.</p>}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setForecastDialogOpen(true)} className="action-button h-9 justify-center">Prognose</button>
+            <button type="button" aria-pressed={monthsWithForecast} onClick={() => setMonthsWithForecast(value => !value)} className={`action-button h-9 justify-center ${monthsWithForecast ? '!border-primary-custom !bg-primary-light-custom !text-gray-900' : ''}`}>Inkl. Prognose</button>
+            <ActionMenu ariaLabel="Steuerberater-Export öffnen" title="Steuerberater-Export" icon={<><Download className="h-4 w-4" /><span>Steuerberater-Export</span></>} containerClassName="shrink-0" triggerClassName="action-menu-export-trigger !h-9 !min-h-0" menuClassName="min-w-56">
+              <ActionMenuItem icon={<Download className="h-4 w-4" />} tone="blue" onClick={exportCsv}>CSV Steuerberater</ActionMenuItem>
+              <ActionMenuItem icon={<FileJson className="h-4 w-4" />} tone="indigo" onClick={exportJson}>JSON Steuerberater</ActionMenuItem>
+              <ActionMenuItem icon={<FileText className="h-4 w-4" />} tone="green" onClick={exportPdf}>PDF Steuerberater</ActionMenuItem>
+            </ActionMenu>
+          </div>
         </div>
         <div className="mt-5 hidden overflow-x-auto lg:block">
           <table className="w-full min-w-[480px]">
@@ -1198,7 +1244,8 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         titleId="euer-entry-dialog-title"
         icon={dialogEntry ? Pencil : draft.sourceType === 'correction' ? RotateCcw : Plus}
         title={isQuickExpense ? 'Ausgabe erfassen' : dialogEntry ? 'EÜR-Buchung bearbeiten' : draft.sourceType === 'invoice_payment' ? 'Rechnungszahlung erfassen' : draft.sourceType === 'correction' ? 'Korrektur erfassen' : 'EÜR-Buchung erfassen'}
-        description={undefined}        onClose={closeDialog}
+        simpleTitle
+        onClose={closeDialog}
         onSubmit={submit}
         size="xl"
         footer={(
@@ -1209,9 +1256,9 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         )}
       >
         {error && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
-        <div className="space-y-3 pb-2">
-              <section className={isQuickExpense ? '' : 'rounded-xl border border-gray-200 bg-white p-5 sm:p-6'} aria-labelledby={isQuickExpense ? undefined : 'euer-entry-data-title'}>
-                {!isQuickExpense && <h3 id="euer-entry-data-title" className="mb-3 text-xl font-semibold text-gray-900">Buchungsdaten</h3>}
+        <div className={`${isQuickExpense ? 'space-y-3' : 'space-y-5'} pb-2`}>
+              <section aria-labelledby={isQuickExpense ? undefined : 'euer-entry-data-title'}>
+                {!isQuickExpense && <h3 id="euer-entry-data-title" className="mb-3 text-base font-semibold text-gray-900">Buchungsdaten</h3>}
                 <div className="grid gap-4 sm:grid-cols-2">
                   {!isQuickExpense && <label className="text-base font-medium text-gray-700">Art<select value={draft.entryType} onChange={event => { const entryType = event.target.value as EuerEntryType; setDraft(current => ({ ...current, entryType, category: entryType === 'income' ? 'other_income' : current.category === 'other_income' ? 'office' : current.category })); }} className="form-input mt-1 w-full"><option value="expense">Ausgabe</option><option value="income">Einnahme</option></select></label>}
                   <label className="text-base font-medium text-gray-700">{draft.sourceType === 'invoice_payment' ? 'Zahlungsdatum' : 'Datum'}<input required type="date" value={draft.entryDate} onChange={event => setDraft(current => ({ ...current, entryDate: event.target.value }))} className="form-input mt-1 w-full" /></label>
@@ -1230,13 +1277,13 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
                 </div>
               </section>
 
-              {draft.sourceType === 'invoice_payment' && <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6" aria-labelledby="euer-entry-source-title">
-                <div className="mb-3"><h3 id="euer-entry-source-title" className="text-xl font-semibold text-gray-900">Zuordnung</h3></div>
+              {draft.sourceType === 'invoice_payment' && <section className="border-t border-gray-200 pt-5" aria-labelledby="euer-entry-source-title">
+                <div className="mb-3"><h3 id="euer-entry-source-title" className="text-base font-semibold text-gray-900">Zuordnung</h3></div>
                 <label className="text-base font-medium text-gray-700">Rechnung<select required value={draft.sourceId} onChange={event => { const sourceId = event.target.value; const invoice = invoiceOptions.find(item => item.id === sourceId); const currentPaymentAmount = dialogEntry?.sourceType === 'invoice_payment' && dialogEntry.sourceId === sourceId ? Number(dialogEntry.amount || 0) : 0; const availableAmount = invoice ? getRemainingAmount(invoice) + currentPaymentAmount : 0; setDraft(current => ({ ...current, sourceId, amount: invoice ? String(availableAmount) : '', entryDate: invoice?.status === 'paid' && getRemainingAmount(invoice) > 0.005 ? '' : current.entryDate, description: invoice ? `Zahlung Rechnung ${invoice.invoiceNumber}` : current.description, taxRate: invoice && Number(invoice.subtotal) > 0 ? String(Number(((Number(invoice.taxAmount || 0) / Number(invoice.subtotal)) * 100).toFixed(2))) : current.taxRate })); }} className="form-input mt-1 w-full"><option value="">Rechnung auswählen</option>{invoiceOptions.filter(invoice => invoice.status !== 'draft' && (getRemainingAmount(invoice) > 0.01 || invoice.id === draft.sourceId)).map(invoice => <option key={invoice.id} value={invoice.id}>{invoice.invoiceNumber} · {invoice.customerName} · {invoice.status === 'paid' && getRemainingAmount(invoice) > 0.005 ? 'noch zu erfassen' : 'offen'} {formatAmount(getRemainingAmount(invoice))}</option>)}</select></label>
               </section>}
 
-              <section className={isQuickExpense ? '' : 'rounded-xl border border-gray-200 bg-white p-5 sm:p-6'} aria-labelledby={isQuickExpense ? undefined : 'euer-entry-amount-title'}>
-                {!isQuickExpense && <h3 id="euer-entry-amount-title" className="mb-3 text-xl font-semibold text-gray-900">Betrag</h3>}
+              <section className={isQuickExpense ? '' : 'border-t border-gray-200 pt-5'} aria-labelledby={isQuickExpense ? undefined : 'euer-entry-amount-title'}>
+                {!isQuickExpense && <h3 id="euer-entry-amount-title" className="mb-3 text-base font-semibold text-gray-900">Betrag</h3>}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="text-base font-medium text-gray-700">{draft.vatFields.vatTreatment === 'reverse_charge_eu' || draft.vatFields.vatTreatment === 'reverse_charge_domestic' ? 'Betrag (Netto)' : 'Betrag (Brutto)'}<span className="relative mt-1 block"><LocalizedNumberInput minimumFractionDigits={2} required min="0" step="0.01" placeholder="0,00" value={draft.amount} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => setDraft(current => ({ ...current, amount: value === '' ? '' : String(value) }))} className="form-input w-full pr-10" /><span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-gray-500">€</span></span></label>
                   <label className="text-base font-medium text-gray-700">MwSt.-Satz in %<LocalizedNumberInput required min="0" max="100" step="0.01" value={draft.taxRate} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => setDraft(current => ({ ...current, taxRate: value === '' ? '' : String(value) }))} className="form-input mt-1 w-full" /></label>
@@ -1245,8 +1292,8 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
 
               {draft.sourceType !== 'invoice_payment' && <VatFieldsEditor flat={isQuickExpense} entryType={draft.entryType} amount={draft.amount} taxRate={draft.taxRate} entryDate={draft.entryDate} value={draft.vatFields} locale={locale} dateFormat={company?.dateFormat} numberFormat={company?.numberFormat} isSmallBusiness={company?.isSmallBusiness} onChange={vatFields => setDraft(current => ({ ...current, vatFields }))} onTaxRateChange={value => setDraft(current => ({ ...current, taxRate: String(value) }))} onAmountChange={value => setDraft(current => ({ ...current, amount: String(value) }))} suggestionLabel={dialogEntry && !dialogEntry.vatTreatment && Number(dialogEntry.taxRate) > 0 ? `Vorschlag aus Steuersatz ${dialogEntry.taxRate} %` : undefined} onAcceptSuggestion={dialogEntry ? () => { const proposal = suggestVatFromLegacy(dialogEntry); if (proposal) setDraft(current => ({ ...current, vatFields: proposal })); } : undefined} />}
 
-              <section className={isQuickExpense ? '' : 'rounded-xl border border-gray-200 bg-white p-5 sm:p-6'} aria-labelledby={isQuickExpense ? undefined : 'euer-entry-notes-title'}>
-                {!isQuickExpense && <h3 id="euer-entry-notes-title" className="mb-3 text-xl font-semibold text-gray-900">Notizen</h3>}
+              <section className={isQuickExpense ? '' : 'border-t border-gray-200 pt-5'} aria-labelledby={isQuickExpense ? undefined : 'euer-entry-notes-title'}>
+                {!isQuickExpense && <h3 id="euer-entry-notes-title" className="mb-3 text-base font-semibold text-gray-900">Notizen</h3>}
                 <label className="text-base font-medium text-gray-700">Notiz / Beleghinweis<textarea value={draft.notes} onChange={event => setDraft(current => ({ ...current, notes: event.target.value }))} className="form-input mt-1 w-full" rows={3} placeholder="Optional: Belegnummer oder kurze Erläuterung" /></label>
                 {draft.sourceType === 'correction' && <label className="mt-4 block text-base font-medium text-gray-700">Korrekturgrund<textarea required value={draft.correctionReason} onChange={event => setDraft(current => ({ ...current, correctionReason: event.target.value }))} className="form-input mt-1 w-full" rows={2} placeholder="Warum wird dieser Geschäftsvorfall korrigiert?" /></label>}
               </section>

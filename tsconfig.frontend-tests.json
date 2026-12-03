@@ -57,6 +57,8 @@
     "src/utils/reportingRequests.ts",
     "src/utils/receiptCurrency.ts",
     "src/utils/receiptPlausibility.ts",
+    "src/utils/bankStatement.ts",
+    "src/utils/bankBooking.ts",
     "src/utils/sessionWriteBoundary.ts",
     "src/utils/terminology.ts",
     "src/help/types.ts",
