@@ -4,6 +4,7 @@ import { findAllInvoices, findInvoiceById } from '../queries/invoiceQueries.js';
 import { createInvoice, updateInvoice, deleteInvoice } from '../services/invoiceService.js';
 import { pool, query } from '../database.js';
 import { statesOf } from '../shared/stateMachines.js';
+import { assertDateOnly } from '../shared/recurrence.js';
 
 const router = express.Router();
 const INVOICE_STATUSES = new Set(statesOf('invoice'));
@@ -425,7 +426,7 @@ router.post('/:id/payments', async (req, res) => {
       payment: {
         id: row.id,
         entryType: row.entry_type,
-        entryDate: row.entry_date,
+        entryDate: assertDateOnly(row.entry_date),
         description: row.description,
         category: row.category,
         amount: Number(row.amount),

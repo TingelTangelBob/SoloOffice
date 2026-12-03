@@ -28,6 +28,7 @@ const AMOUNT_HEADERS = ['betrag', 'umsatz', 'amount', 'betrag eur', 'betrag in e
 const DEBIT_HEADERS = ['soll', 'belastung', 'ausgang', 'debit', 'ausgaben'];
 const CREDIT_HEADERS = ['haben', 'gutschrift', 'eingang', 'credit', 'einnahmen'];
 const COUNTERPARTY_HEADERS = ['name zahlungsbeteiligter', 'zahlungsbeteiligter', 'beguenstigter zahlungspflichtiger', 'beguenstigter', 'auftraggeber', 'empfaenger', 'gegenkonto', 'payee', 'counterparty', 'name', 'partnername'];
+const ACCOUNT_HEADERS = ['eigene iban', 'konto iban', 'kontoinhaber iban', 'kontonummer', 'eigene kontonummer', 'account iban', 'account number'];
 const TYPE_HEADERS = ['art', 'typ', 'buchungsart', 'einnahme ausgabe', 'einnahme oder ausgabe', 'richtung', 'type'];
 const PURPOSE_HEADERS = ['verwendungszweck', 'buchungstext', 'beschreibung', 'details', 'purpose', 'description', 'reference', 'text'];
 
@@ -128,7 +129,9 @@ export function parseBankStatement(parsed: Pick<ParsedImportFile, 'headers' | 'r
   if (!amountHeader && !debitHeader && !creditHeader) throw new Error('In der Datei wurde keine Betragsspalte gefunden (z. B. „Betrag“ oder „Soll“/„Haben“).');
   // Eine Tabelle „Einnahmen und Ausgaben“ (z. B. Barzahlungen) hat oft nur positive Beträge und eine Art-Spalte.
   const typeHeader = headers.find(header => TYPE_HEADERS.includes(fold(header)) && header !== dateHeader && header !== amountHeader);
-  const counterpartyHeader = findHeader(headers, COUNTERPARTY_HEADERS, [dateHeader, ...(typeHeader ? [typeHeader] : [])]);
+  // Nur explizit als eigenes Konto bezeichnete Spalten nutzen, niemals die IBAN der Gegenstelle.
+  const accountHeader = headers.find(header => ACCOUNT_HEADERS.includes(fold(header)));
+  const counterpartyHeader = findHeader(headers, COUNTERPARTY_HEADERS, [dateHeader, ...(typeHeader ? [typeHeader] : []), ...(accountHeader ? [accountHeader] : [])]);
   const purposeHeader = findHeader(headers, PURPOSE_HEADERS, [dateHeader, ...(typeHeader ? [typeHeader] : []), ...(counterpartyHeader ? [counterpartyHeader] : [])]);
 
   const warnings: string[] = [];
@@ -151,7 +154,8 @@ export function parseBankStatement(parsed: Pick<ParsedImportFile, 'headers' | 'r
     if (!date || amount === null || amount === 0) { skipped += 1; return; }
     const counterparty = counterpartyHeader ? String(row[counterpartyHeader] ?? '').trim() : '';
     const purpose = purposeHeader ? String(row[purposeHeader] ?? '').replace(/\s+/g, ' ').trim() : '';
-    const base = `${date}|${amount}|${counterparty}|${purpose}`;
+    const account = accountHeader ? String(row[accountHeader] ?? '').replace(/\s+/g, '').toUpperCase() : '';
+    const base = `${date}|${amount}|${counterparty}|${purpose}${account ? `|account:${account}` : ''}`;
     const occurrence = (seen.get(base) ?? 0) + 1;
     seen.set(base, occurrence);
     transactions.push({ id: hashText(`${base}|${occurrence}`), date, amount, counterparty, purpose });
@@ -168,7 +172,7 @@ export function parseBankStatement(parsed: Pick<ParsedImportFile, 'headers' | 'r
 
 export interface MatchInvoice { id: string; invoiceNumber: string; customerName: string; remaining: number }
 export interface MatchReceipt { id: string; vendor?: string; name: string; gross?: number; documentDate?: string; documentNumber?: string }
-export interface MatchEntry { entryType: 'income' | 'expense'; entryDate: string; amount: number }
+export interface MatchEntry { entryType: 'income' | 'expense'; entryDate: string; amount: number; bankTransactionId?: string }
 
 export type MatchConfidence = 'high' | 'medium' | 'low';
 
@@ -195,8 +199,8 @@ function mentionsName(name: string | undefined, haystack: string) {
 
 /**
  * Schlägt für jeden Umsatz eine Rechnung (Eingang) oder einen Beleg (Abgang) vor. Jede Rechnung
- * und jeder Beleg wird höchstens einmal vorgeschlagen, die besten Treffer zuerst. Bereits als
- * EÜR-Buchung vorhandene Umsätze (gleicher Tag, Betrag und Art) werden als „gebucht“ erkannt.
+ * und jeder Beleg wird höchstens einmal vorgeschlagen, die besten Treffer zuerst. Eine Buchung
+ * gilt nur mit ausdrücklicher Umsatzreferenz als bereits gebucht; Datum und Betrag belegen keine Identität.
  */
 export function suggestBankMatches(
   transactions: BankTransaction[],
@@ -207,7 +211,7 @@ export function suggestBankMatches(
   const unusedEntries = context.entries.slice();
   transactions.forEach(transaction => {
     const type = transaction.amount > 0 ? 'income' : 'expense';
-    const index = unusedEntries.findIndex(entry => entry.entryType === type
+    const index = unusedEntries.findIndex(entry => entry.bankTransactionId === transaction.id && entry.entryType === type
       && entry.entryDate.slice(0, 10) === transaction.date && sameMoney(Math.abs(entry.amount), Math.abs(transaction.amount)));
     if (index >= 0) {
       unusedEntries.splice(index, 1);
@@ -263,7 +267,14 @@ export function suggestBankMatches(
   candidates.forEach(candidate => {
     if (usedKeys.has(candidate.key) || result.has(candidate.transactionId)) return;
     usedKeys.add(candidate.key);
-    result.set(candidate.transactionId, candidate.suggestion);
+    // Bei konkurrierenden gleich guten oder besseren Treffern ist keine automatische
+    // Sammelbuchung sicher, selbst wenn der Punktwert für sich genommen hoch ist.
+    const ambiguous = candidates.some(other => other !== candidate && other.score >= candidate.score
+      && (other.transactionId === candidate.transactionId || other.key === candidate.key));
+    const suggestion = candidate.suggestion;
+    if (ambiguous && suggestion.kind !== 'booked' && suggestion.confidence === 'high') {
+      result.set(candidate.transactionId, { ...suggestion, confidence: 'medium', reason: `${suggestion.reason} · Mehrere mögliche Zuordnungen` });
+    } else result.set(candidate.transactionId, suggestion);
   });
   return result;
 }
