@@ -8,6 +8,7 @@ import {
   mapImportRows,
   mapImportCandidateRows,
   parseImportFile,
+  suggestEnumValue,
 } from '../../.test-dist/utils/importParser.js';
 
 test('Jede Importfunktion beschreibt ihre Pflichtspalten und Suchbegriffe', () => {
@@ -183,6 +184,41 @@ test('Leere und unbenannte CSV-Spalten werden nicht als Quellspalten übernommen
     { Name: 'Muster GmbH' },
     { Name: 'Noch eine GmbH' },
   ]);
+});
+
+const SPARKASSE_HEADERS = ['Auftragskonto', 'Buchungstag', 'Valutadatum', 'Buchungstext', 'Verwendungszweck', 'Glaeubiger ID', 'Mandatsreferenz', 'Kundenreferenz (End-to-End)', 'Sammlerreferenz', 'Lastschrift Ursprungsbetrag', 'Auslagenersatz Ruecklastschrift', 'Beguenstigter/Zahlungspflichtiger', 'Kontonummer/IBAN', 'BIC (SWIFT-Code)', 'Betrag', 'Waehrung', 'Info'];
+const VOLKSBANK_HEADERS = ['Buchungstag', 'Valuta', 'Auftraggeber/Zahlungsempfänger', 'Empfänger/Zahlungspflichtiger', 'Konto-Nr.', 'IBAN', 'BLZ', 'BIC', 'Vorgang/Verwendungszweck', 'Kundenreferenz', 'Währung', 'Umsatz', 'Soll/Haben'];
+
+test('Sparkassen-Kontoauszug: Gegenpartei als Kunde, eigene IBAN und Referenzen nicht zugeordnet', () => {
+  const euer = analyseHeaderMapping(SPARKASSE_HEADERS, getImportDefinition('euerEntries')).mapping;
+  assert.equal(euer.entryDate, 'Buchungstag');
+  assert.equal(euer.amount, 'Betrag');
+  assert.equal(euer.description, 'Verwendungszweck');
+  assert.equal(euer.customerName, 'Beguenstigter/Zahlungspflichtiger');
+  assert.equal(euer.category, undefined, 'Auftragskonto ist keine Kategorie');
+  assert.equal(euer.customerNumber, undefined);
+
+  const payments = analyseHeaderMapping(SPARKASSE_HEADERS, getImportDefinition('invoicePayments')).mapping;
+  assert.equal(payments.customerName, 'Beguenstigter/Zahlungspflichtiger');
+  assert.equal(payments.customerNumber, undefined, 'Kontonummer/IBAN ist keine Kundennummer');
+  assert.equal(payments.amount, 'Betrag');
+  assert.equal(payments.entryDate, 'Buchungstag');
+});
+
+test('Volksbank-Kontoauszug: Umsatz als Betrag, Soll/Haben als Art', () => {
+  const euer = analyseHeaderMapping(VOLKSBANK_HEADERS, getImportDefinition('euerEntries')).mapping;
+  assert.equal(euer.amount, 'Umsatz');
+  assert.equal(euer.unitPrice, undefined, 'Umsatz ist kein Einzelpreis');
+  assert.equal(euer.entryType, 'Soll/Haben');
+  assert.equal(euer.entryDate, 'Buchungstag');
+  assert.equal(euer.customerName, 'Auftraggeber/Zahlungsempfänger');
+  assert.equal(euer.description, 'Vorgang/Verwendungszweck');
+  assert.equal(suggestEnumValue('euerEntries', 'entryType', 'S'), 'expense');
+  assert.equal(suggestEnumValue('euerEntries', 'entryType', 'H'), 'income');
+
+  const payments = analyseHeaderMapping(VOLKSBANK_HEADERS, getImportDefinition('invoicePayments')).mapping;
+  assert.equal(payments.amount, 'Umsatz');
+  assert.equal(payments.customerName, 'Auftraggeber/Zahlungsempfänger');
 });
 
 test('Stripe-Export ohne Erstattungen behält leere Pflichtspalten und wird vom Server erkannt', async () => {
