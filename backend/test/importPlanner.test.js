@@ -546,3 +546,32 @@ test('Regelbesteuerung: Zahlung zu einer Rechnung übernimmt den Steuersatz der 
   assert.equal(plan.entries[0].data.kind, 'payment');
   assert.equal(plan.entries[0].data.taxRate, 19);
 });
+
+test('Kontoauszug: Privatbuchungen und Umbuchungen werden nicht als Betriebseinnahme oder -ausgabe übernommen', () => {
+  const rows = [
+    { _rowNumber: 2, entryDate: '2026-12-05', amount: '-500,00', description: 'Privatentnahme', taxRate: '0' },
+    { _rowNumber: 3, entryDate: '2026-12-06', amount: '300,00', description: 'Privateinlage', taxRate: '0' },
+    { _rowNumber: 4, entryDate: '2026-12-07', amount: '-200,00', description: 'Umbuchung Tagesgeld', taxRate: '0' },
+    { _rowNumber: 5, entryDate: '2026-12-08', amount: '-39,95', description: 'Telekom', taxRate: '19' },
+  ];
+  const plan = planImport('euerEntries', rows, context(), {});
+  assert.deepEqual(plan.entries.map(item => item.status), ['error', 'error', 'error', 'warning']);
+  assert.match(plan.entries[0].message, /Privatentnahme/);
+});
+
+test('Stripe-Auszahlung auf dem Konto: gesperrt nach Stripe-Import, sonst Warnung', () => {
+  const rows = [
+    { _rowNumber: 2, entryDate: '2026-12-04', amount: '1.000,00', description: 'Auszahlung', customerName: 'STRIPE', taxRate: '19' },
+    { _rowNumber: 3, entryDate: '2026-12-05', amount: '-5,00', description: 'Kontoführung', taxRate: '0' },
+  ];
+  const withPsp = planImport('euerEntries', rows, context({
+    euerEntries: [{ id: 1, entryType: 'income', entryDate: '2026-11-02', amount: 119, description: 'Stripe', sourceType: 'manual', externalReference: 'psp:v1:stripe:ch_1:income', status: 'active' }],
+  }), {});
+  assert.equal(withPsp.entries[0].status, 'error');
+  assert.match(withPsp.entries[0].message, /doppelt/);
+
+  const without = planImport('euerEntries', rows, context(), {});
+  assert.equal(without.entries[0].status, 'warning');
+  assert.match(without.entries[0].message, /Auszahlung von Stripe/);
+  assert.equal(without.entries[0].data.amount, 1000);
+});

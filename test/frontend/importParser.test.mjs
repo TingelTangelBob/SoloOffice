@@ -221,6 +221,19 @@ test('Volksbank-Kontoauszug: Umsatz als Betrag, Soll/Haben als Art', () => {
   assert.equal(payments.customerName, 'Auftraggeber/Zahlungsempfänger');
 });
 
+test('Vorgemerkte Umsätze aus dem Kontoauszug werden mit Hinweis nicht eingelesen', async () => {
+  const csv = [
+    '"Buchungstag";"Verwendungszweck";"Betrag";"Info"',
+    '"02.12.26";"RE-2026-0042";"119,00";"Umsatz gebucht"',
+    '"04.12.26";"Stripe Auszahlung";"1.000,00";"Umsatz vorgemerkt"',
+  ].join('\n');
+  const result = await parseImportFile(new File([csv], 'sparkasse.csv', { type: 'text/csv' }));
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].Verwendungszweck, 'RE-2026-0042');
+  assert.deepEqual(result.rowNumbers, [2]);
+  assert.ok(result.warnings.some(warning => /vorgemerkter.*Zeile 3/.test(warning)));
+});
+
 test('Stripe-Export ohne Erstattungen behält leere Pflichtspalten und wird vom Server erkannt', async () => {
   const { detectPaymentProvider } = await import('../../backend/utils/paymentProviderImport.js');
   const csv = [
