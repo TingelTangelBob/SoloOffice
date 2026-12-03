@@ -1327,7 +1327,8 @@ router.post('/payment-providers', async (req, res) => {
       if (open.rows.length) throw httpError(409, 'Während einer Umzugssitzung ist dieser Import nicht möglich.');
     }
     const existing = await loadEuerEntries(client);
-    const references = await client.query("SELECT external_reference, entry_date, amount, tax_rate, status FROM euer_entries WHERE external_reference LIKE 'psp:v1:%'");
+    // Stornierte Buchungen (Rückgängig/Storno) sperren einen erneuten Import nicht.
+    const references = await client.query("SELECT external_reference, entry_date, amount, tax_rate, status FROM euer_entries WHERE external_reference LIKE 'psp:v1:%' AND status = 'active'");
     const existingByRef = new Map(references.rows.map(e => [e.external_reference, { entryDate: isoDate(e.entry_date), amount: Number(e.amount), taxRate: Number(e.tax_rate), status: e.status }]));
     const planned = parsed.rows.map(row => {
       const parts = row.occurredAt ? Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(row.occurredAt)).map(part => [part.type, part.value])) : null;
