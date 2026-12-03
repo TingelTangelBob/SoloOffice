@@ -1246,7 +1246,15 @@ function planEuerEntries(rows, context, options) {
       if (!rawCategory) messages.push('Kategorie wird als sonstige Betriebsausgabe übernommen');
       else if (!normaliseEuerCategory(rawCategory)) messages.push(`Kategorie „${rawCategory}“ ist unbekannt und wird als sonstige Betriebsausgabe übernommen`);
     }
-    if (rawTaxRate === undefined) messages.push('MwSt.-Satz wird mit 0 % übernommen');
+    if (rawTaxRate === undefined) {
+      // Bei Regelbesteuerung würde 0 % Umsatzsteuer bzw. Vorsteuer still
+      // unterschlagen. Ohne Angabe im Steuerprofil bleibt der bisherige Hinweis.
+      if (context.isSmallBusiness === false) {
+        entries.push(entry([currentRow], 'error', 'MwSt.-Satz fehlt. Bei Regelbesteuerung bitte eine Steuersatz-Spalte zuordnen oder einen festen Satz für alle Zeilen wählen (auch 0 %, wenn keine Umsatzsteuer anfällt)'));
+        return;
+      }
+      if (context.isSmallBusiness !== true) messages.push('MwSt.-Satz wird mit 0 % übernommen');
+    }
 
     const identityCustomer = customerId || (customerKey ? `new:${customerKey}` : '');
     const identity = euerIdentity(entryType, date.value, amountCents, description, identityCustomer);

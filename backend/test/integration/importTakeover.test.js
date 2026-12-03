@@ -62,6 +62,8 @@ const warningRows = [{
   entryDate: '2099-02-01',
   entryType: 'expense',
   amount: 12.5,
+  // Ohne Steuersatz würde die Zeile bei Regelbesteuerung gesperrt; die fehlende Kategorie bleibt die Warnung.
+  taxRate: 0,
   description: 'Warnungsimport',
 }];
 const jobWarningRows = [{

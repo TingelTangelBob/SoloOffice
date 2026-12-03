@@ -96,7 +96,7 @@ const isoDate = value => {
 
 async function loadCompany(client) {
   const result = await client.query(`
-    SELECT id, terminology_profile, import_cutover_date, default_payment_days, invoice_templates, time_zone
+    SELECT id, terminology_profile, import_cutover_date, default_payment_days, invoice_templates, time_zone, is_small_business
     FROM company WHERE ${workspaceCondition} LIMIT 1
   `);
   return result.rows[0] || {};
@@ -190,6 +190,8 @@ async function loadContext(client, resource) {
     cutoverDate: isoDate(company.import_cutover_date),
     defaultPaymentDays: Number.isInteger(company.default_payment_days) ? company.default_payment_days : 14,
     timeZone: company.time_zone || 'Europe/Berlin',
+    // Steuerprofil: Ohne Steuersatz-Spalte ist 0 % nur bei Kleinunternehmern richtig.
+    isSmallBusiness: company.is_small_business === true,
   };
   if (!SETTINGS_IMPORT_RESOURCES.includes(resource)) context.customers = await loadCustomers(client);
   if (resource === 'jobs') {
