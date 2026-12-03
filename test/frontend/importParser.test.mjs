@@ -234,6 +234,21 @@ test('Vorgemerkte Umsätze aus dem Kontoauszug werden mit Hinweis nicht eingeles
   assert.ok(result.warnings.some(warning => /vorgemerkter.*Zeile 3/.test(warning)));
 });
 
+test('Kontoauszug mit Abbuchungen schlägt zuerst Einnahmen und Ausgaben vor', async () => {
+  const csv = [
+    'Buchungstag;Verwendungszweck;Beguenstigter/Zahlungspflichtiger;Betrag',
+    '02.12.26;RE-2026-0042;Anna Müller;119,00',
+    '03.12.26;Telekom 11/2026;Telekom;-39,95',
+  ].join('\n');
+  const candidates = detectImportResources(await parseImportFile(new File([csv], 'konto.csv', { type: 'text/csv' })));
+  assert.equal(candidates[0].resource, 'euerEntries');
+  const payments = candidates.find(item => item.resource === 'invoicePayments');
+  if (payments) {
+    assert.ok(payments.score < candidates[0].score);
+    assert.match(payments.reason, /Abbuchungen/);
+  }
+});
+
 test('Stripe-Export ohne Erstattungen behält leere Pflichtspalten und wird vom Server erkannt', async () => {
   const { detectPaymentProvider } = await import('../../backend/utils/paymentProviderImport.js');
   const csv = [

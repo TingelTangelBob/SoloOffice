@@ -1419,6 +1419,12 @@ router.post('/:resource', async (req, res) => {
       // wäre ein separates SET TRANSACTION nicht mehr zulässig.
       await client.query(takeover?.phase === 'execute' ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN');
     }
+    // Übernahmen außerhalb einer Umzugssitzung nacheinander ausführen: Die zweite
+    // Übernahme derselben Datei sieht so die Buchungen der ersten und erkennt sie
+    // als Duplikate, statt doppelt zu buchen (Umzugssitzungen sperren selbst).
+    if (!dryRun && !takeover) {
+      await workspaceLock(client, 'data-import');
+    }
     if (!dryRun && resource === 'invoices' && options.createInvoiceCourses) {
       await workspaceLock(client, 'imported-invoice-courses');
     }

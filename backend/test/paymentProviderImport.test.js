@@ -40,3 +40,15 @@ describe('payment provider import', () => {
     assert.ok(normalizePaymentProviderRows('unknown', [payment()]).errors.length);
   });
 });
+
+describe('payment provider row numbers', () => {
+  it('übernimmt die Zeilennummer aus der Datei und fällt sonst auf die Position zurück', () => {
+    const rows = normalizePaymentProviderRows('stripe', [
+      payment({ id: 'py_a1', _rowNumber: '3' }),
+      payment({ id: 'py_b2', _rowNumber: '5' }),
+      payment({ id: 'py_c3' }),
+      payment({ id: 'py_d4', _rowNumber: 'x' }),
+    ]).rows;
+    assert.deepEqual(rows.map(row => row.rowNumber), [3, 5, 4, 5]);
+  });
+});
