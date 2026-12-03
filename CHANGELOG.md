@@ -4,8 +4,10 @@ Alle relevanten Änderungen an SoloOffice werden hier versioniert dokumentiert.
 
 ## Unreleased
 
+## v1.0.2-beta.2 – Zahlungsdienstleister-Import (3. Dezember 2026)
+
 - Neu: EÜR → „Zahlungsdienstleister importieren“ liest den Stripe-Zahlungsexport (CSV) mit Vorschau. Pro Zahlung entstehen eine Einnahme und eine getrennte Gebührenausgabe; wiederholte Importe erkennen bereits übernommene Zahlungen. Erstattungen, Fremdwährungen und Rechnungsbezüge werden nicht automatisch übernommen.
-- Datenbank: Migration 070 (eindeutige Zahlungsreferenz je Workspace).
+- Datenbank: Migration 070 (eindeutige Zahlungsreferenz je Workspace). Vor dem Update ein Backup anlegen.
 
 ## v1.0.1-beta.2 – Import, Belegerkennung und EÜR-Ausgabe (3. Dezember 2026)
 
