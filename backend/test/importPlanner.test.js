@@ -518,3 +518,31 @@ test('das Protokoll eines abgeschlossenen Imports steht in der Vergangenheit, di
   assert.match(reportRows(invoices)[0].message, /wird übernommen/);
   assert.match(reportRows(invoices, true)[0].message, /wurde übernommen/);
 });
+
+test('Bankzeilen ohne Steuersatz: Regelbesteuerung sperrt, Kleinunternehmer bucht 0 % ohne Hinweis', () => {
+  const rows = [
+    { _rowNumber: 2, entryDate: '2026-12-03', amount: '-39,95', description: 'Telekom' },
+    { _rowNumber: 3, entryDate: '2026-12-04', amount: '-20,00', description: 'Porto', taxRate: '19' },
+  ];
+  const regular = planImport('euerEntries', rows, context({ isSmallBusiness: false }), {});
+  assert.equal(regular.entries[0].status, 'error');
+  assert.match(regular.entries[0].message, /MwSt\.-Satz fehlt/);
+  assert.equal(regular.entries[1].status, 'warning');
+  assert.equal(regular.entries[1].data.taxRate, 19);
+
+  const small = planImport('euerEntries', rows.slice(0, 1), context({ isSmallBusiness: true }), {});
+  assert.equal(small.entries[0].data.taxRate, 0);
+  assert.doesNotMatch(small.entries[0].message, /MwSt/);
+
+  // Ohne Angabe zum Steuerprofil bleibt der bisherige Hinweis.
+  const unknown = planImport('euerEntries', rows.slice(0, 1), context(), {});
+  assert.match(unknown.entries[0].message, /MwSt\.-Satz wird mit 0 % übernommen/);
+});
+
+test('Regelbesteuerung: Zahlung zu einer Rechnung übernimmt den Steuersatz der Rechnung auch ohne Spalte', () => {
+  const customers = [{ id: 'c1', name: 'Anna Müller' }];
+  const invoices = [{ id: '11111111-1111-4111-8111-111111111111', invoiceNumber: 'RE-2026-0042', customerId: 'c1', customerName: 'Anna Müller', issueDate: '2026-11-30', status: 'sent', total: 119, taxAmount: 19, itemTaxRates: [19] }];
+  const plan = planImport('euerEntries', [{ _rowNumber: 2, entryDate: '2026-12-02', amount: '119,00', customerName: 'Anna Müller' }, { _rowNumber: 3, entryDate: '2026-12-03', amount: '-5,00', description: 'Kontoführung', taxRate: '0' }], context({ customers, invoices, isSmallBusiness: false }), {});
+  assert.equal(plan.entries[0].data.kind, 'payment');
+  assert.equal(plan.entries[0].data.taxRate, 19);
+});
