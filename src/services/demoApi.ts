@@ -188,6 +188,11 @@ const demoCompanyTaxDefaults = {
   legalForm: 'sole_proprietorship' as const,
 };
 
+// Tätigkeitsprofil → Betriebsart, zum Vergleich mit dem Demo-Unternehmen.
+const businessKindToTaxBusinessType: Record<string, string> = {
+  teacher: 'freelance', freelance: 'freelance', artist: 'freelance',
+  commercial: 'commercial', craft_a: 'commercial', craft_b: 'commercial',
+};
 const DEMO_FINANCE_SEED_VERSION = 4;
 
 /**
@@ -2724,6 +2729,12 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       previousEntries: entries.filter(entry => (entry.euerYear ?? Number(entry.entryDate.slice(0, 4))) === year - 1),
       fixedAssets: (state.fixedAssets || []) as never,
       vat: { ...vat, payments: (state.vatPayments || []) as never }, now: new Date() }) as ForecastResult as unknown as T;
+    const companyBusiness = state.company.taxBusinessType;
+    const profileKind = profile.businessKind as string | null | undefined;
+    if (companyBusiness && businessKindToTaxBusinessType[profileKind ?? ''] !== companyBusiness && forecast && typeof forecast === 'object'
+      && 'warnings' in forecast && Array.isArray(forecast.warnings)) {
+      forecast.warnings.push('Das Demo-Unternehmensprofil und das gewählte Tätigkeitsprofil stimmen nicht überein. Die Prognose ist ein Beispiel.');
+    }
     const paidLegacyInvoiceIds = new Set(state.euerEntries.filter(entry => entry.sourceType === 'invoice_payment' && entry.status !== 'voided')
       .map(entry => String(entry.sourceId)));
     const hasUnbookedPaidInvoice = state.invoices.some(invoice => invoice.status === 'paid'
