@@ -188,11 +188,6 @@ const demoCompanyTaxDefaults = {
   legalForm: 'sole_proprietorship' as const,
 };
 
-// Tätigkeitsprofil → Betriebsart, zum Vergleich mit dem Demo-Unternehmen.
-const businessKindToTaxBusinessType: Record<string, string> = {
-  teacher: 'freelance', freelance: 'freelance', artist: 'freelance',
-  commercial: 'commercial', craft_a: 'commercial', craft_b: 'commercial',
-};
 const DEMO_FINANCE_SEED_VERSION = 4;
 
 /**
@@ -982,6 +977,17 @@ function saveState(state: DemoState) {
 // Auftragstag als Kalendertag (lokaler Tag bei Zeitstempeln, siehe toJobDayValue).
 function jobDay(value: unknown): string {
   return toJobDayValue(value as Date | string) || dateOnly(value);
+}
+
+/** Spiegelt die Prüfung der Kaufbuchung aus backend/routes/fixedAssets.js für den Demo-Modus. */
+function assertDemoPurchaseEntry(state: DemoState, assets: DemoRecord[], entryId: unknown, assetId: string | null): void {
+  if (!entryId) return;
+  const entry = state.euerEntries.find(item => item.id === entryId);
+  if (!entry) throw new Error('Die gewählte Kaufbuchung existiert nicht.');
+  if (entry.entryType !== 'expense') throw new Error('Als Kaufbuchung kommt nur eine Ausgabe in Frage.');
+  if (entry.status === 'voided') throw new Error('Die gewählte Kaufbuchung ist storniert.');
+  if (['vat_payment', 'vat_refund', 'allowance'].includes(String(entry.category))) throw new Error('Umsatzsteuerzahlungen, Erstattungen und Pauschalen können keine Kaufbuchung einer Anlage sein.');
+  if (assets.some(asset => asset.id !== assetId && asset.purchaseEuerEntryId === entryId)) throw new Error('Diese Buchung ist bereits mit einer anderen Anlage verknüpft.');
 }
 
 function dateOnly(value: unknown): string {
@@ -2689,8 +2695,11 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     const profile = (state.taxProfiles || []).find(item => item.year === year) || demoDefaultTaxProfile(year);
     const extensionAcceptedAt = state.extensions?.find(extension => extension.id === 'taxes')?.acceptedAt;
     if (!profile.disclaimerAcceptedAt && !extensionAcceptedAt) throw new Error('Bitte bestätigen Sie zuerst den Hinweis zur Steuerschätzung.');
-    const entries = state.euerEntries.map(entry => ({ entryType: entry.entryType === 'expense' ? 'expense' as const : 'income' as const,
+    const entries = state.euerEntries.map(entry => ({ id: String(entry.id || ''), entryType: entry.entryType === 'expense' ? 'expense' as const : 'income' as const,
       entryDate: String(entry.entryDate || ''), amount: Number(entry.amount || 0), taxRate: Number(entry.taxRate || 0),
+      vatTreatment: (entry.vatTreatment ?? null) as string | null, netAmount: entry.netAmount == null ? null : Number(entry.netAmount),
+      vatAmount: entry.vatAmount == null ? null : Number(entry.vatAmount),
+      inputTaxDeductible: typeof entry.inputTaxDeductible === 'boolean' ? entry.inputTaxDeductible : null,
       euerYear: entry.euerYear == null ? null : Number(entry.euerYear),
       sourceType: typeof entry.sourceType === 'string' ? entry.sourceType : undefined,
       status: typeof entry.status === 'string' ? entry.status : undefined,
@@ -2710,16 +2719,11 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         .map(invoice => ({ ...invoice, items: (Array.isArray(invoice.items) ? invoice.items : []) as unknown as MoneyItem[] })) as never,
       payments: (state.vatPayments || []).filter(payment => Number(payment.taxYear) >= year - 1 && Number(payment.taxYear) <= year + 1) as never,
       now: todayLocal() });
-    const forecast = buildForecast({ year, profile: profile as Partial<TaxProfile> & Record<string, unknown>, entries, expenses: state.recurringExpenses || [],
+    const forecast = buildForecast({ year, profile: { ...profile, legalForm: state.company.legalForm ?? null, businessType: state.company.taxBusinessType ?? null } as Partial<TaxProfile> & Record<string, unknown>, entries, expenses: state.recurringExpenses || [],
       runs: state.recurringExpenseRuns || [], levyPayments: state.levyPayments || [],
       previousEntries: entries.filter(entry => (entry.euerYear ?? Number(entry.entryDate.slice(0, 4))) === year - 1),
+      fixedAssets: (state.fixedAssets || []) as never,
       vat: { ...vat, payments: (state.vatPayments || []) as never }, now: new Date() }) as ForecastResult as unknown as T;
-    const companyBusiness = state.company.taxBusinessType;
-    const profileKind = profile.businessKind as string | null | undefined;
-    if (companyBusiness && businessKindToTaxBusinessType[profileKind ?? ''] !== companyBusiness && forecast && typeof forecast === 'object'
-      && 'warnings' in forecast && Array.isArray(forecast.warnings)) {
-      forecast.warnings.push('Das Demo-Unternehmensprofil und das gewählte Tätigkeitsprofil stimmen nicht überein. Die Prognose ist ein Beispiel.');
-    }
     const paidLegacyInvoiceIds = new Set(state.euerEntries.filter(entry => entry.sourceType === 'invoice_payment' && entry.status !== 'voided')
       .map(entry => String(entry.sourceId)));
     const hasUnbookedPaidInvoice = state.invoices.some(invoice => invoice.status === 'paid'
@@ -3866,6 +3870,8 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         acquisitionDate: dateOnly(data.acquisitionDate || isoDate()),
         acquisitionCost: Number(data.acquisitionCost || 0),
         usefulLifeYears: Number(data.usefulLifeYears || 1),
+        depreciationMethod: data.depreciationMethod || 'linear',
+        purchaseEuerEntryId: data.purchaseEuerEntryId || null,
         status: data.status || 'active',
         disposalDate: data.disposalDate ? dateOnly(data.disposalDate) : undefined,
         notes: data.notes || '',
@@ -3873,6 +3879,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         updatedAt: isoDate(),
       };
       if (!record.name || !record.category || Number(record.acquisitionCost) < 0 || Number(record.usefulLifeYears) <= 0) throw new Error('Bitte die Anlagendaten prüfen.');
+      assertDemoPurchaseEntry(state, assets, record.purchaseEuerEntryId, null);
       assets.push(record);
       saveState(state);
       return record as unknown as T;
@@ -3883,6 +3890,8 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       if (method === 'GET') return assets[index] as unknown as T;
       if (method === 'PUT') {
         const updated: DemoRecord = { ...assets[index], ...data, id, updatedAt: isoDate() };
+        updated.purchaseEuerEntryId = updated.purchaseEuerEntryId || null;
+        if (updated.purchaseEuerEntryId !== (assets[index].purchaseEuerEntryId || null)) assertDemoPurchaseEntry(state, assets, updated.purchaseEuerEntryId, id);
         if (updated.acquisitionDate) updated.acquisitionDate = dateOnly(updated.acquisitionDate);
         if (updated.disposalDate) updated.disposalDate = dateOnly(updated.disposalDate);
         assets[index] = updated;

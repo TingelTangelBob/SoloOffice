@@ -6,6 +6,13 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- EÜR: Korrektur aus v1.0.0-beta.1.7 – der Überschuss bei Regelbesteuerung enthält wieder vereinnahmte Umsatzsteuer und Vorsteuer (Zufluss minus Abfluss, § 4 Abs. 3 EStG). Vorher wurde die gezahlte Zahllast abgezogen, die vereinnahmte Umsatzsteuer aber nicht angesetzt; der Überschuss war dadurch zu niedrig.
+- Anlagen: Abschreibungsmethode wählbar (lineare AfA, GWG-Sofortabschreibung bis 800 €, Sammelposten über 250 € bis 1.000 €, digitales Wirtschaftsgut). Bei Abgang im Anschaffungsjahr zählt der Abgangsmonat, der Restbuchwert wird im Abgangsjahr angesetzt.
+- EÜR und Steuerprognose: Die AfA des Jahres fließt in den Überschuss und in die Gewinnschätzung ein.
+- EÜR: Ausgaben, die nach Betrag und Datum zu einer Anlage passen, werden als möglicher Anlagenkauf gemeldet und lassen sich mit der Anlage verknüpfen. Eine verknüpfte Kaufbuchung zählt nur noch über die AfA; abziehbare Vorsteuer bleibt Betriebsausgabe im Zahlungsjahr. So wird ein Kauf nicht doppelt abgezogen.
+- Steuerprognose: Die Betriebsart aus den Firmendaten wird berücksichtigt. Widerspruch zum Tätigkeitsprofil wird gemeldet, gemeinnützige Organisationen werden nicht als Einzelunternehmer geschätzt, Land- und Forstwirtschaft ohne Gewerbesteuer und mit Hinweis, „Sonstige“ mit Hinweis. Ein Hebesatz unter 200 % wird auf den Mindesthebesatz angehoben.
+- EÜR-PDF: Betriebsart und Rechtsform stehen mit deutschem Namen statt Kürzel.
+
 ## v1.0.0-beta.1.7 – Einnahmequellen, Belege und Darstellung (4. Dezember 2026)
 
 - Neu: Einnahmequellen lassen sich unter Einstellungen → Steuern anlegen und umbenennen. In der EÜR lässt sich eine Einnahme optional einer Quelle zuordnen.

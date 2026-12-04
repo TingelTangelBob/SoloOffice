@@ -85,6 +85,7 @@ function marginalRateAt(taxableIncome, assessment, params) {
 }
 
 function isCommercial(profile) {
+  if (profile?.businessType === 'agriculture') return false;
   return ['commercial', 'craft_a', 'craft_b'].includes(profile?.businessKind);
 }
 
@@ -137,10 +138,14 @@ export function calculateTaxes(profitAnnual, profile = {}, social = {}, params) 
   }
   const multiplierMissing = commercial && (!Number.isFinite(profile.tradeMultiplier) || profile.tradeMultiplier <= 0);
   if (multiplierMissing) warnings.push('Hebesatz fehlt oder ist null; für die Gewerbesteuer-Schätzung wird der Richtwert verwendet.');
+  const minimumMultiplier = params?.tradeTax?.minimumMultiplierPercent ?? 200;
+  const belowMinimum = commercial && Number.isFinite(profile.tradeMultiplier) && profile.tradeMultiplier > 0 && profile.tradeMultiplier < minimumMultiplier;
+  if (belowMinimum) warnings.push(`Hebesatz unter dem gesetzlichen Mindesthebesatz von ${minimumMultiplier} % (§ 16 Abs. 4 GewStG); es wird mit ${minimumMultiplier} % gerechnet.`);
+  const effectiveMultiplier = belowMinimum ? minimumMultiplier : profile.tradeMultiplier;
   const shareDenominator = Math.max(0, incomeBeforeDeductions);
   const commercialShare = commercial && shareDenominator > 0 ? Math.min(1, Math.max(0, profit) / shareDenominator) : 0;
   const trade = commercial
-    ? tradeTax(profit, profile.tradeMultiplier, taxBeforeCredit, commercialShare, params)
+    ? tradeTax(profit, effectiveMultiplier, taxBeforeCredit, commercialShare, params)
     : { tradeTax: 0, tradeAssessment: 0, tradeCredit: 0 };
   const incomeTaxAfterCredit = Math.max(0, taxBeforeCredit - trade.tradeCredit);
 
