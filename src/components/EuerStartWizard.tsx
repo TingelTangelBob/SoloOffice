@@ -7,13 +7,12 @@ import { apiService } from '../services/api';
 import type { EuerEntry, EuerEntryCategory, Invoice, Receipt } from '../types';
 import { buildManualBankPayload, buildReceiptPaymentPayload, bankPaymentNote } from '../utils/bankBooking';
 import { type BankTransaction, parseBankStatement, suggestBankMatches, type BankSuggestion } from '../utils/bankStatement';
-import { EUER_START_STEPS, type EuerStartDecision, type EuerStartState, euerStartProgress, readEuerStart, writeEuerStart } from '../utils/euerStart';
+import { EUER_START_STEPS, type EuerStartDecision, type EuerStartState, euerStartProgress, readEuerStart, readEuerStartView, writeEuerStart, writeEuerStartView } from '../utils/euerStart';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { parseImportFile } from '../utils/importParser';
 import { FileDropZone } from './FileDropZone';
 import { ImportStepIllustration, type ImportIllustrationStep } from './ImportStepIllustration';
 import { PageHeader } from './PageHeader';
-import { registerNavigationGuard } from '../utils/navigationGuard';
 
 interface EuerStartWizardProps {
   onNavigate: (page: string, filter?: string, searchTerm?: string, invoiceId?: string) => void;
@@ -24,14 +23,20 @@ type SortMode = 'date' | 'name' | 'group' | 'amount';
 
 const SORT_LABELS: Array<[SortMode, string]> = [['date', 'Nach Datum'], ['name', 'Nach Name'], ['group', 'Nach Name gruppiert'], ['amount', 'Nach Betrag']];
 
-/** Schlüssel, unter dem ähnliche Abbuchungen zusammenfallen: Gegenstelle ohne Ziffern und Satzzeichen, sonst Anfang des Verwendungszwecks. */
+/**
+ * Schlüssel, unter dem ähnliche Abbuchungen zusammenfallen: Gegenstelle ohne Kennungen und Satzzeichen, sonst Anfang des Verwendungszwecks.
+ * Kennungen wie „8GX47w“ oder „ADS9413689596“ werden ab der ersten Ziffer abgeschnitten, sodass „Google CLOUD 8GX47w“ und
+ * „Google CLOUD 6Qz45v“ zu „google cloud“ werden.
+ */
 function similarityKey(transaction: BankTransaction): string {
   const source = transaction.counterparty.trim() || transaction.purpose.trim().split(/\s+/).slice(0, 2).join(' ');
-  return source.toLowerCase().replace(/[\d.,;:/\\*#_()-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'ohne angabe';
+  return source.toLowerCase().split(/\s+/)
+    .map(word => word.replace(/\d.*$/, '').replace(/[.,;:/\\*#_()-]+/g, ' '))
+    .join(' ').replace(/\s+/g, ' ').trim() || 'ohne angabe';
 }
 
 const EXPENSE_CATEGORIES: Array<[EuerEntryCategory, string]> = [
-  ['materials', 'Material und Waren'], ['office', 'Bürobedarf'], ['software', 'Software und Lizenzen'], ['telecommunications', 'Telefon und Internet'],
+  ['materials', 'Material und Waren'], ['office', 'Bürobedarf'], ['software', 'Software, Hosting und Lizenzen'], ['telecommunications', 'Telefon und Internet'],
   ['travel', 'Reisekosten'], ['vehicle', 'Fahrzeugkosten'], ['marketing', 'Werbung und Marketing'], ['professional_services', 'Fremdleistungen'],
   ['insurance', 'Versicherungen'], ['bank_fees', 'Bankgebühren'], ['rent', 'Miete und Raumkosten'], ['memberships', 'Kammern und Verbände'], ['other_expense', 'Sonstige Betriebsausgaben'],
 ];
@@ -72,10 +77,16 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   const [notice, setNotice] = useState('');
   const [readInfo, setReadInfo] = useState('');
   const [storageFailed, setStorageFailed] = useState(false);
-  const [filter, setFilter] = useState<Filter>('open');
-  const [sortMode, setSortMode] = useState<SortMode>('date');
+  const [filter, setFilter] = useState<Filter>(() => readEuerStartView(workspaceId).filter);
+  const [sortMode, setSortMode] = useState<SortMode>(() => readEuerStartView(workspaceId).sortMode);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [manual, setManual] = useState<Record<string, ManualChoice>>({});
+  /** Markierte Umsätze für Sammelaktionen (SO-79, SO-83). */
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkTarget, setBulkTarget] = useState('');
+  const [bulkCategory, setBulkCategory] = useState<EuerEntryCategory | ''>('');
+  const [bulkTaxRate, setBulkTaxRate] = useState(() => (company.isSmallBusiness === true ? 0 : 19));
+  useEffect(() => { writeEuerStartView(workspaceId, { filter, sortMode }); }, [filter, sortMode, workspaceId]);
   const operationRef = useRef(false);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
@@ -88,31 +99,8 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     setStorageFailed(!writeEuerStart(workspaceId, next));
   }, [workspaceId]);
 
-  // Beim Verlassen mit offenem Entwurf: behalten (steht dann in der Seitenleiste) oder verwerfen.
-  useEffect(() => registerNavigationGuard({
-    id: 'euer-start-draft',
-    isBlocking: () => !!stateRef.current && !stateRef.current.completedAt,
-    confirm: async () => {
-      const keep = await confirm({
-        title: 'EÜR-Assistent verlassen',
-        message: 'Ihr Stand wird als Entwurf gespeichert. Sie können jederzeit über die Seitenleiste fortsetzen.',
-        confirmText: 'Als Entwurf speichern',
-        cancelText: 'Verwerfen …',
-      });
-      if (keep) return true;
-      const discard = await confirm({
-        title: 'Entwurf verwerfen',
-        message: 'Der gemerkte Kontoauszug und die Zuordnungen des Assistenten gehen verloren. Bereits angelegte EÜR-Buchungen bleiben bestehen.',
-        confirmText: 'Verwerfen',
-        cancelText: 'Zurück',
-        isDestructive: true,
-      });
-      if (!discard) return false;
-      stateRef.current = null;
-      writeEuerStart(workspaceId, null);
-      return true;
-    },
-  }), [confirm, workspaceId]);
+  // Der Entwurf wird bei jeder Änderung automatisch gespeichert (setState). Beim Verlassen gibt es deshalb keine Speicherabfrage mehr;
+  // verworfen wird nur ausdrücklich über „Assistent zurücksetzen“.
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -227,9 +215,34 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     setEntries(next);
   };
 
+  // Eine bestehende Buchung darf nicht mehrere voneinander unabhängige Umsätze abdecken.
+  const entryAssignedElsewhere = (entry: EuerEntry, transactionId: string): boolean => {
+    const current = stateRef.current;
+    if (!current) return false;
+    return Object.entries(current.decisions).some(([id, decision]) => {
+      if (id === transactionId || !decision.ref) return false;
+      if ((decision.kind === 'booked' || decision.kind === 'manual') && decision.ref === entry.id) return true;
+      if (decision.kind === 'receipt') return receipts.some(receipt => receipt.id === decision.ref && receipt.linkedEuerEntryId === entry.id);
+      if (decision.kind === 'invoice' && entry.sourceType === 'invoice_payment' && entry.sourceId === decision.ref) {
+        const assignedTransaction = current.transactions.find(item => item.id === id);
+        return !!assignedTransaction && String(entry.entryDate).slice(0, 10) === assignedTransaction.date
+          && Math.round(Math.abs(Number(entry.amount)) * 100) === Math.round(Math.abs(assignedTransaction.amount) * 100);
+      }
+      return false;
+    });
+  };
+
   /** Bucht einen Umsatz; gibt true zurück, wenn er erledigt ist. */
-  const book = async (transaction: BankTransaction, choice: string): Promise<boolean> => {
+  const book = async (transaction: BankTransaction, choice: string, manualOverride?: ManualChoice): Promise<boolean> => {
     if (choice === 'ignore') { record(transaction, { kind: 'ignored' }); return true; }
+    if (choice.startsWith('dup:')) {
+      // Die Buchung steht bereits in der EÜR: nur bestätigen, nichts neu anlegen.
+      const existing = entriesRef.current.find(entry => entry.id === choice.slice(4));
+      if (!existing || !possibleDuplicates(transaction, [existing]).length) throw new Error('Die passende aktive Buchung wurde nicht gefunden.');
+      if (entryAssignedElsewhere(existing, transaction.id)) throw new Error('Diese EÜR-Buchung ist bereits einem anderen Umsatz zugeordnet.');
+      record(transaction, { kind: 'booked', ref: existing.id, label: existing.description });
+      return true;
+    }
     const booked = suggestions.get(transaction.id);
     if (booked?.kind === 'booked' && !choice) { record(transaction, { kind: 'booked' }); return true; }
     const possible = possibleDuplicates(transaction, entriesRef.current);
@@ -294,7 +307,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
       return true;
     }
     if (choice === 'manual') {
-      const { category, taxRate } = manualOf(transaction);
+      const { category, taxRate } = manualOverride ?? manualOf(transaction);
       const { payload, error: payloadError } = buildManualBankPayload(transaction, { category, taxRate, smallBusiness });
       if (!payload) throw new Error(payloadError || 'Die Buchung konnte nicht vorbereitet werden.');
       const entry = await apiService.createEuerEntry(payload);
@@ -392,6 +405,88 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     return totals;
   }, [sortMode, visibleTransactions]);
 
+  /* ---------------- Mehrfachauswahl: Sammelzuordnung und Sammelkategorie (SO-79, SO-83) ---------------- */
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const selectedTransactions = useMemo(() => yearTransactions
+    .filter(transaction => selectedSet.has(transaction.id) && !state?.decisions[transaction.id])
+    .sort((left, right) => left.date.localeCompare(right.date) || left.id.localeCompare(right.id)), [selectedSet, state, yearTransactions]);
+  const selectedCents = selectedTransactions.reduce((sum, transaction) => sum + Math.round(transaction.amount * 100), 0);
+  const selectedIsIncome = selectedTransactions.length > 0 && selectedTransactions[0].amount > 0;
+  const mixedSelection = selectedTransactions.some(transaction => (transaction.amount > 0) !== selectedIsIncome);
+  const defaultBulkCategory: EuerEntryCategory = selectedIsIncome ? 'other_income' : 'other_expense';
+  const bulkTargetInvoice = bulkTarget.startsWith('inv:') ? openInvoices.find(item => item.invoice.id === bulkTarget.slice(4)) : undefined;
+  const bulkTargetReceipt = bulkTarget.startsWith('rec:') ? openReceipts.find(item => item.id === bulkTarget.slice(4)) : undefined;
+  /** Prüft, ob die markierten Umsätze zusammen zum Ziel passen; null bedeutet passend. */
+  const togetherError = ((): string | null => {
+    if (selectedTransactions.some(transaction => transaction.date !== selectedTransactions[0]?.date)) {
+      return 'Umsätze mit unterschiedlichen Zahlungsdaten bitte einzeln zuordnen, damit jedes Datum erhalten bleibt.';
+    }
+    const total = Math.abs(selectedCents);
+    if (bulkTargetInvoice) {
+      return total > Math.round(bulkTargetInvoice.remaining * 100) + 0.5
+        ? `Die Summe ${money(total / 100)} ist höher als der offene Betrag ${money(bulkTargetInvoice.remaining)}.`
+        : null;
+    }
+    if (bulkTargetReceipt) {
+      const gross = Math.round(Math.abs(Number(bulkTargetReceipt.extractedData?.grossAmount)) * 100);
+      return Math.abs(total - gross) > 1
+        ? `Die Summe ${money(total / 100)} passt nicht zum Belegbetrag ${money(gross / 100)}.`
+        : null;
+    }
+    return null;
+  })();
+
+  const toggleSelected = (ids: string[], on: boolean) => setSelected(current => on
+    ? Array.from(new Set([...current, ...ids]))
+    : current.filter(id => !ids.includes(id)));
+
+  /** Jeden markierten Umsatz einzeln ohne Beleg buchen, mit der gewählten Kategorie und dem Steuersatz. */
+  const bookSeparately = async () => {
+    if (operationRef.current || mixedSelection || selectedTransactions.length === 0) return;
+    operationRef.current = true;
+    setBulkBusy(true); setError(''); setNotice('');
+    const override: ManualChoice = { category: bulkCategory || defaultBulkCategory, taxRate: bulkTaxRate };
+    let done = 0;
+    const problems: string[] = [];
+    for (const transaction of selectedTransactions) {
+      try {
+        if (await book(transaction, 'manual', override)) done += 1;
+      } catch (bookError) {
+        problems.push(`${transaction.counterparty || transaction.purpose || transaction.date}: ${bookError instanceof Error ? bookError.message : 'fehlgeschlagen'}`);
+      }
+    }
+    operationRef.current = false;
+    setBulkBusy(false);
+    setSelected(current => current.filter(id => !stateRef.current?.decisions[id]));
+    if (done) setNotice(`${done} ${done === 1 ? 'Umsatz' : 'Umsätze'} ohne Beleg gebucht.`);
+    if (problems.length) setError(problems.join(' '));
+  };
+
+  /** Mehrere Umsätze gemeinsam als eine Buchung auf eine Rechnung oder einen Beleg setzen; danach gelten alle als erledigt. */
+  const bookTogether = async () => {
+    if (operationRef.current || mixedSelection || togetherError || selectedTransactions.length === 0 || !bulkTarget) return;
+    operationRef.current = true;
+    setBulkBusy(true); setError(''); setNotice('');
+    try {
+      const members = selectedTransactions;
+      const head = members[0];
+      const combined: BankTransaction = { ...head, amount: selectedCents / 100, date: members[members.length - 1].date };
+      const done = await book(combined, bulkTarget);
+      const decision = stateRef.current?.decisions[head.id];
+      if (done && decision) members.slice(1).forEach(member => record(member, decision));
+      if (done) {
+        setSelected(current => current.filter(id => !members.some(member => member.id === id)));
+        setBulkTarget('');
+        setNotice(`${members.length} Umsätze als eine Buchung zugeordnet.`);
+      }
+    } catch (bookError) {
+      setError(bookError instanceof Error ? bookError.message : 'Die Zuordnung ist fehlgeschlagen.');
+    } finally {
+      operationRef.current = false;
+      setBulkBusy(false);
+    }
+  };
+
   const finish = () => {
     const current = stateRef.current;
     if (!current) return;
@@ -418,6 +513,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
 
   const rowSelect = (transaction: BankTransaction) => {
     const income = transaction.amount > 0;
+    const duplicateEntries = possibleDuplicates(transaction, entries).filter(entry => !entryAssignedElsewhere(entry, transaction.id));
     const value = choiceOf(transaction);
     return (
       <select
@@ -428,6 +524,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         disabled={!canWrite || busyKey !== null || bulkBusy}
       >
         <option value="">Zuordnen …</option>
+        {duplicateEntries.length > 0 && <optgroup label="Schon in der EÜR erfasst">{duplicateEntries.map(entry => <option key={entry.id} value={`dup:${entry.id}`}>{entry.description} · {money(Math.abs(Number(entry.amount)))}</option>)}</optgroup>}
         {income
           ? <optgroup label="Offene Rechnungen">{openInvoices.map(({ invoice, remaining }) => <option key={invoice.id} value={`inv:${invoice.id}`}>{invoice.invoiceNumber} · {invoice.customerName} · {money(remaining)}</option>)}</optgroup>
           : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receipt.extractedData?.vendorName || receipt.name} · {money(Number(receipt.extractedData?.grossAmount))}</option>)}</optgroup>}
@@ -613,6 +710,42 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
               </select>
             </div>
 
+            {selectedTransactions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary-custom bg-primary-light-custom p-3 text-sm">
+                <span className="font-medium text-gray-900">{selectedTransactions.length} {selectedTransactions.length === 1 ? 'Umsatz' : 'Umsätze'} markiert · {money(selectedCents / 100)}</span>
+                {mixedSelection ? <span className="text-amber-800">Eingänge und Abgänge bitte getrennt markieren.</span> : (
+                  <>
+                    <select aria-label="Zuordnung für Auswahl" value={bulkTarget} onChange={event => setBulkTarget(event.target.value)} disabled={!canWrite || bulkBusy} className="form-input form-input-compact w-auto min-w-0 max-w-full [field-sizing:content]">
+                      <option value="">Zuordnen …</option>
+                      {selectedIsIncome
+                        ? <optgroup label="Offene Rechnungen">{openInvoices.map(({ invoice, remaining }) => <option key={invoice.id} value={`inv:${invoice.id}`}>{invoice.invoiceNumber} · {invoice.customerName} · {money(remaining)}</option>)}</optgroup>
+                        : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receipt.extractedData?.vendorName || receipt.name} · {money(Number(receipt.extractedData?.grossAmount))}</option>)}</optgroup>}
+                      <option value="manual">Ohne Beleg buchen …</option>
+                    </select>
+                    {bulkTarget === 'manual' && (
+                      <>
+                        <select aria-label="Kategorie für Auswahl" value={bulkCategory || defaultBulkCategory} onChange={event => setBulkCategory(event.target.value as EuerEntryCategory)} className="form-input form-input-compact w-auto min-w-0 max-w-full [field-sizing:content]">
+                          {(selectedIsIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                        </select>
+                        {!smallBusiness && (
+                          <select aria-label="Steuersatz für Auswahl" value={bulkTaxRate} onChange={event => setBulkTaxRate(Number(event.target.value))} className="form-input form-input-compact w-24">
+                            {[0, 7, 19].map(rate => <option key={rate} value={rate}>{rate} %</option>)}
+                          </select>
+                        )}
+                        <button type="button" onClick={() => void bookSeparately()} disabled={!canWrite || busyKey !== null || bulkBusy} className="btn-primary inline-flex min-h-8 items-center rounded-lg px-3 py-1 text-xs font-medium text-white hover:brightness-90">{selectedTransactions.length} einzeln buchen</button>
+                      </>
+                    )}
+                    {(bulkTargetInvoice || bulkTargetReceipt) && (
+                      <>
+                        {togetherError && <span className="text-xs text-amber-800">{togetherError}</span>}
+                        <button type="button" onClick={() => void bookTogether()} disabled={!canWrite || busyKey !== null || bulkBusy || !!togetherError} className="btn-primary inline-flex min-h-8 items-center rounded-lg px-3 py-1 text-xs font-medium text-white hover:brightness-90">Als eine Buchung zuordnen</button>
+                      </>
+                    )}
+                  </>
+                )}
+                <button type="button" onClick={() => { setSelected([]); setBulkTarget(''); }} className="ml-auto text-xs text-primary-custom underline">Auswahl aufheben</button>
+              </div>
+            )}
             {loading ? <p className="flex items-center gap-2 text-sm text-gray-600"><Loader2 className="h-4 w-4 animate-spin" />Rechnungen und Belege werden geladen …</p> : visibleTransactions.length === 0 ? (
               <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center text-sm text-gray-600">{filter === 'open' ? 'Alle Umsätze sind erledigt. Weiter zum Abschluss.' : 'Keine Umsätze in dieser Ansicht.'}</p>
             ) : (
@@ -635,17 +768,27 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                     <Fragment key={transaction.id}>
                     {group && (
                       <li className="flex items-center justify-between gap-3 bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-600 sm:px-4">
-                        <span className="min-w-0 truncate">{group.name}</span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          {canWrite && (() => {
+                            const members = visibleTransactions.filter(item => similarityKey(item) === groupKey && !state.decisions[item.id]);
+                            const allSelected = members.length > 0 && members.every(item => selectedSet.has(item.id));
+                            return members.length ? <input type="checkbox" checked={allSelected} onChange={() => toggleSelected(members.map(item => item.id), !allSelected)} aria-label={`Gruppe ${group.name} auswählen`} className="h-4 w-4 shrink-0 rounded border-gray-300 text-primary-custom focus:ring-primary-custom" /> : null;
+                          })()}
+                          <span className="min-w-0 truncate">{group.name}</span>
+                        </span>
                         <span className="shrink-0 tabular-nums">{group.count} {group.count === 1 ? 'Umsatz' : 'Umsätze'} · {money(group.sum)}</span>
                       </li>
                     )}
                     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-3 py-2.5 sm:grid-cols-[5.5rem_minmax(0,1fr)_auto] sm:px-4 2xl:grid-cols-[6rem_minmax(0,1fr)_7.5rem_minmax(0,26rem)]">
                       <span className="hidden text-sm tabular-nums text-gray-600 sm:block">{shortDate}</span>
-                      <div className="min-w-0">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {canWrite && !decision && <input type="checkbox" checked={selectedSet.has(transaction.id)} onChange={() => toggleSelected([transaction.id], !selectedSet.has(transaction.id))} aria-label={`${transaction.counterparty || transaction.purpose || 'Umsatz'} auswählen`} className="h-4 w-4 shrink-0 rounded border-gray-300 text-primary-custom focus:ring-primary-custom" />}
+                        <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-gray-900" title={transaction.counterparty || transaction.purpose}>{transaction.counterparty || transaction.purpose || 'Ohne Angabe'}</p>
                         <p className={`truncate text-xs tabular-nums text-gray-500 ${transaction.counterparty ? '' : 'sm:hidden'}`} title={transaction.purpose}>
                           <span className="sm:hidden">{shortDate}{transaction.counterparty ? ' · ' : ''}</span>{transaction.counterparty ? (transaction.purpose || '—') : ''}
                         </p>
+                        </div>
                       </div>
                       <span className={`text-right text-sm font-medium tabular-nums ${transaction.amount > 0 ? 'text-emerald-700' : 'text-gray-900'}`}>{money(transaction.amount)}</span>
                       {decision ? (

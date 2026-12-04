@@ -36,7 +36,7 @@ const JSONB_COLUMNS = {
 };
 
 const BACKUP_TABLES = [
-  'workspace_extensions', 'tax_profiles', 'recurring_expenses', 'recurring_expense_runs', 'levy_payments', 'vat_payments', 'euer_forecasts', 'euer_allowance_series', 'income_tax_items',
+  'workspace_extensions', 'tax_profiles', 'recurring_expenses', 'recurring_expense_runs', 'levy_payments', 'vat_payments', 'euer_forecasts', 'euer_allowance_series', 'income_tax_items', 'income_sources',
   'customers',
   'customer_emails',
   'recurring_invoices',
@@ -86,7 +86,7 @@ const RESTORE_CLEAR_TABLES = [
   'quote_attachments', 'quote_items',
   'invoice_attachments', 'invoice_original_documents', 'invoice_items', 'invoice_job_sources', 'calendar_events', 'work_location_days', 'job_entries', 'job_recurrences', 'invoices', 'quotes',
   'hourly_rates', 'material_templates', 'customers', 'company',
-  'yearly_invoice_start_numbers', 'receipts', 'fixed_assets', 'euer_entries', 'incoming_e_invoices'
+  'yearly_invoice_start_numbers', 'receipts', 'fixed_assets', 'euer_entries', 'income_sources', 'incoming_e_invoices'
 ];
 
 const RESTORE_ORDER = [
@@ -94,6 +94,7 @@ const RESTORE_ORDER = [
   'customers',
   'yearly_invoice_start_numbers',
   'workspace_extensions', 'tax_profiles', 'recurring_expenses', 'recurring_expense_runs', 'euer_forecasts', 'euer_allowance_series', 'income_tax_items',
+  'income_sources',
   'euer_entries',
   'euer_entry_history',
   'fixed_assets',
@@ -144,7 +145,7 @@ async function setAuditSuppressed(client, suppressed) {
 }
 
 const WORKSPACE_SCOPED_TABLES = new Set([
-  'workspace_extensions', 'tax_profiles', 'recurring_expenses', 'recurring_expense_runs', 'levy_payments', 'vat_payments', 'euer_forecasts', 'euer_allowance_series', 'income_tax_items',
+  'workspace_extensions', 'tax_profiles', 'recurring_expenses', 'recurring_expense_runs', 'levy_payments', 'vat_payments', 'euer_forecasts', 'euer_allowance_series', 'income_tax_items', 'income_sources',
   'customers', 'customer_emails', 'recurring_invoices', 'recurring_invoice_runs', 'invoices', 'invoice_items', 'invoice_attachments', 'invoice_original_documents', 'invoice_job_sources',
   'quotes', 'quote_items', 'quote_attachments', 'job_recurrences', 'job_entries', 'job_attachments',
   'calendar_events', 'work_location_days', 'job_time_entries', 'company', 'hourly_rates', 'material_templates',

@@ -9,7 +9,7 @@ import { parseLocalizedNumber } from '../utils/formatters';
 import { useCompany } from '../context/CompanyContext';
 
 const businessCategories: Array<[EuerEntryCategory, string]> = [
-  ['rent', 'Miete und Raumkosten'], ['insurance', 'Versicherungen'], ['software', 'Software und Lizenzen'],
+  ['rent', 'Miete und Raumkosten'], ['insurance', 'Versicherungen'], ['software', 'Software, Hosting und Lizenzen'],
   ['telecommunications', 'Telefon und Internet'], ['memberships', 'Kammern und Verbände'], ['office', 'Bürobedarf'],
   ['bank_fees', 'Bankgebühren'], ['materials', 'Material'], ['vehicle', 'Fahrzeug'], ['travel', 'Reisekosten'],
   ['marketing', 'Marketing'], ['professional_services', 'Beratungsleistungen'], ['other_expense', 'Sonstige Betriebsausgaben'],

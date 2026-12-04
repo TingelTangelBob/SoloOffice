@@ -2,6 +2,7 @@ import { useLayoutEffect } from 'react';
 import { useCompany } from '../context/CompanyContext';
 import { useLoading } from '../context/LoadingContext';
 import { terminologyProfiles } from '../utils/terminology';
+import { isUsableAccentColor } from '../utils/accentColor';
 
 const THEME_PREPAINT_STORAGE_KEY = 'solooffice-theme-prepaint-v1';
 
@@ -15,12 +16,17 @@ export function DynamicColors() {
   // Default colors if not set
   const terminologyProfile = terminologyProfiles.find(profile => profile.id === company.terminologyProfile) || terminologyProfiles[0];
   const useTerminologyColors = (company.terminologyColorSource || 'profile') === 'profile';
+  // Eigene Farben, die als Akzent zu dunkel sind (z. B. alte Einstellungen), fallen
+  // auf den Standard zurück, damit sie die Hell- und Dunkelfläche nicht bestimmen.
+  const customAccent = (color: string | undefined, fallback: string) => (
+    color && isUsableAccentColor(color) ? color : fallback
+  );
   const primaryColor = useTerminologyColors
     ? terminologyProfile.preview.accent
-    : company.primaryColor || '#2563eb';
+    : customAccent(company.primaryColor, '#2563eb');
   const secondaryColor = useTerminologyColors
     ? terminologyProfile.preview.secondary
-    : company.secondaryColor || '#64748b';
+    : customAccent(company.secondaryColor, '#64748b');
 
   // Function to calculate luminance of a color
   const getLuminance = (color: string) => {

@@ -35,7 +35,7 @@ export const belegeAusgabenArticles: HelpArticle[] = [
     summary: 'Betriebliche Ausgaben tragen Sie in der EÜR ein und ordnen sie einer Kategorie zu.',
     keywords: ['ausgabe', 'ausgabe erfassen', 'betriebsausgabe', 'kategorie', 'buchung', 'manuelle buchung', 'vorsteuer', 'bürobedarf', 'software', 'reisekosten', 'material'],
     blocks: [
-      { type: 'paragraph', text: 'Jede Betriebsausgabe gehört in die EÜR, damit sie Ihren Gewinn mindert. Die Kategorie sortiert die Ausgabe, etwa „Bürobedarf“ oder „Software und Lizenzen“. Gebucht wird mit dem Tag, an dem Sie bezahlt haben.' },
+      { type: 'paragraph', text: 'Jede Betriebsausgabe gehört in die EÜR, damit sie Ihren Gewinn mindert. Die Kategorie sortiert die Ausgabe, etwa „Bürobedarf“ oder „Software, Hosting und Lizenzen“. Gebucht wird mit dem Tag, an dem Sie bezahlt haben.' },
       {
         type: 'steps',
         items: [

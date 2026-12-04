@@ -12,9 +12,9 @@ import type { CompanySettingsAreaProps } from './settingsAreaProps';
 
 const colorPresets = [
   { name: 'Klassisch Blau', primary: '#2563eb', secondary: '#64748b' },
-  { name: 'Waldgrün', primary: '#15803d', secondary: '#475569' },
+  { name: 'Waldgrün', primary: '#15803d', secondary: '#64748b' },
   { name: 'Violett', primary: '#7c3aed', secondary: '#64748b' },
-  { name: 'Koralle', primary: '#ea580c', secondary: '#475569' },
+  { name: 'Koralle', primary: '#ea580c', secondary: '#64748b' },
 ] as const;
 
 const themeModes = [

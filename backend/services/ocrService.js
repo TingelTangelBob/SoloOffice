@@ -224,20 +224,55 @@ function parseDateCandidate(match) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-function extractDocumentDate(lines) {
+const germanMonths = { januar: 1, februar: 2, märz: 3, maerz: 3, april: 4, mai: 5, juni: 6, juli: 7, august: 8, september: 9, oktober: 10, november: 11, dezember: 12 };
+const writtenDatePattern = /\b(\d{1,2})\.\s*(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+(20\d{2})\b/gi;
+
+/** Ordnet nebeneinander gedruckte Kopfspalten nur bei eindeutig gleicher Spaltenzahl zu. */
+function extractInvoiceTableFields(rawLines) {
+  for (let index = 0; index < rawLines.length - 1; index += 1) {
+    const headers = rawLines[index].trim().split(/\s{2,}/).map(value => value.trim());
+    const dateColumn = headers.findIndex(value => /^(?:rechnungsdatum|belegdatum|ausstellungsdatum)$/i.test(value));
+    const numberColumn = headers.findIndex(value => /^(?:rechnungsnummer|belegnummer)$/i.test(value));
+    if (dateColumn < 0 && numberColumn < 0) continue;
+    if (headers.length < 2) continue;
+    const cells = rawLines[index + 1].trim().split(/\s{2,}/).map(value => value.trim());
+    if (cells.length !== headers.length) continue;
+    const result = {};
+    if (dateColumn >= 0) {
+      const matches = [...cells[dateColumn].matchAll(datePattern)];
+      if (matches.length === 1) result.date = parseDateCandidate(matches[0]);
+    }
+    if (numberColumn >= 0 && /^[a-z0-9][a-z0-9./_-]{2,}$/i.test(cells[numberColumn]) && /\d/.test(cells[numberColumn])) result.number = cells[numberColumn];
+    if (result.date || result.number) return result;
+  }
+  return {};
+}
+
+function extractDocumentDate(lines, tableFields) {
+  if (tableFields.date) return tableFields.date;
   const candidates = [];
   lines.forEach((line, lineIndex) => {
+    // Ein Tabellenkopf mit mehreren Datumsarten darf seine Wertezeile nicht als Belegdatum ausgeben.
+    if (lineIndex > 0 && /rechnungsdatum/i.test(lines[lineIndex - 1]) && /(?:zahlungsziel|fällig|leistungszeitraum)/i.test(lines[lineIndex - 1])) return;
+    // Zahlungs-, Zahlungsziel- und Fälligkeitsdaten sind kein Belegdatum.
+    if (/(?:bezahlt\s+am|zahlungsdatum|zahlungsziel|zahlungsfrist|zahlbar\s+bis|fällig(?:keit|\s+am)?)/i.test(line) && !/(?:rechnungsdatum|belegdatum|ausstellungsdatum)/i.test(line)) return;
     for (const match of line.matchAll(datePattern)) {
       const date = parseDateCandidate(match);
       if (date) {
-        const labelScore = /(rechnungsdatum|belegdatum|leistungsdatum|ausstellungsdatum)/i.test(line)
+        const labelScore = /(rechnungsdatum|belegdatum|ausstellungsdatum)/i.test(line)
           ? 20
           : /datum/i.test(line) ? 10 : 0;
         candidates.push({ date, score: labelScore, lineIndex });
       }
     }
+    for (const match of line.matchAll(writtenDatePattern)) {
+      const date = parseDateCandidate([match[0], match[1], String(germanMonths[match[2].toLowerCase()]), match[3]]);
+      if (date) candidates.push({ date, score: /(?:rechnungsdatum|belegdatum|ausstellungsdatum)/i.test(line) ? 20 : /(?:bezahlt am|zahlungsdatum|datum)/i.test(line) ? 10 : 0, lineIndex });
+    }
   });
 
+  // Wenn nur Zahlungsdaten genannt sind, nicht eine unbeschriftete Tabellenzeile als Belegdatum ausgeben.
+  if (lines.some(line => /(?:bezahlt\s+am|zahlungsdatum)/i.test(line)) && !candidates.some(candidate => candidate.score >= 20)) return undefined;
   candidates.sort((left, right) => right.score - left.score || left.lineIndex - right.lineIndex);
   return candidates[0]?.date;
 }
@@ -431,64 +466,100 @@ export function extractAmounts(rawLines) {
   return { netAmount: undefined, taxAmount: undefined, grossAmount, taxRate, amountCheck: 'partial', warnings };
 }
 
-function extractDocumentNumber(lines) {
+function extractDocumentNumber(lines, tableFields) {
+  if (tableFields.number) return tableFields.number;
+  // „Ihre Rechnung #…“ ist eine klare Kopfzeile, kein Fließtext mit dem Wort Rechnungsnummer.
   for (const line of lines) {
-    const match = line.match(/(?:rechnungsnummer|rechnungs-nr\.?|rechnung\s*nr\.?|belegnummer|beleg\s*nr\.?|invoice\s*(?:no|number))\s*[:#-]?\s*([a-z0-9][a-z0-9./_-]{2,})/i);
-    if (match?.[1]) return match[1].trim();
+    const match = line.match(/\brechnung\s*#\s*([a-z0-9][a-z0-9./_-]{2,})/i);
+    if (match?.[1] && /\d/.test(match[1])) return match[1].trim();
+  }
+  for (const line of lines) {
+    // Ein Zahlungsziel („Zahlungsziel 14 Tage“) ist keine Belegnummer.
+    const withoutPaymentTerms = line.replace(/\bzahlungs(?:ziel|frist)\b.*$/i, '');
+    const match = withoutPaymentTerms.match(/(?:rechnungsnummer|rechnungs-nr\.?|rechnung\s*nr\.?|belegnummer|beleg\s*nr\.?|invoice\s*(?:no|number))\s*[:#-]?\s*([a-z0-9][a-z0-9./_-]{2,})/i);
+    if (match?.[1] && /\d/.test(match[1])) return match[1].trim();
+  }
+  // Bei Mahnschreiben kann die Rechnungsnummer in einer Tabelle ohne Doppelpunkt stehen.
+  const tableIndex = lines.findIndex(line => /^rechnung\b.*\bdatum\b.*\bfällig\b/i.test(line));
+  if (tableIndex >= 0) {
+    const numbers = [];
+    for (const line of lines.slice(tableIndex + 1)) {
+      const match = line.match(/^([a-z0-9]+(?:[-/][a-z0-9]+)+)\s+\d+\s+\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/i);
+      if (match) numbers.push(match[1]);
+      else if (numbers.length) break;
+    }
+    if (new Set(numbers).size === 1) return numbers[0];
   }
   return undefined;
 }
 
 function extractVendorName(lines) {
-  const ignored = /^(rechnung|invoice|beleg|gutschrift|datum|rechnungsnummer|belegnummer|seite|tel\.?|telefon|e-?mail|www\.)/i;
-  for (const line of lines.slice(0, 8)) {
-    // Absenderzeilen wie „Firma GmbH | Straße 1 | 12345 Ort“ auf den Namen kürzen.
-    const candidate = line.replace(/^[|•*]+|[|•*]+$/g, '').split(/\s[|•·]\s/)[0].trim();
-    if (candidate.length < 2 || candidate.length > 120 || ignored.test(candidate)) continue;
-    if (/^[-+]?\d[\d\s.,€$]*$/.test(candidate) || dateHintPattern.test(candidate)) continue;
-    if (/^(?:netto|brutto|mwst\.?|ust\.?|gesamt|summe|total|betrag)\b/i.test(candidate)) continue;
-    return candidate;
-  }
-  return undefined;
+  const ignored = /^(?:rechnung|invoice|beleg|zahlungsbeleg|quittung|mahnung|mahnschreiben|gutschrift|datum|rechnungsnummer|belegnummer|seite|tel\.?|telefon|e-?mail|www\.|the global language of business)\b/i;
+  const candidates = lines.slice(0, 15).map(line => line
+    .replace(/^[|•*]+|[|•*]+$/g, '')
+    .split(/\s[|•·]\s/)[0]
+    .split(/\s{2,}/)[0]
+    .split(/,\s*(?:postfach|\d)/i)[0]
+    .replace(/\s+rechnungsempfänger\b.*$/i, '')
+    .trim())
+    .filter(candidate => candidate.length >= 2 && candidate.length <= 120 && !ignored.test(candidate)
+      && !/^[-+]?\d[\d\s.,€$]*$/.test(candidate) && !dateHintPattern.test(candidate) && !candidate.match(writtenDatePattern)
+      && !/^(?:netto|brutto|mwst\.?|ust\.?|gesamt|summe|total|betrag)\b/i.test(candidate));
+  // Den ersten plausiblen Absender verwenden; spätere Firmennamen können Empfänger sein.
+  return candidates[0];
 }
 
 function suggestCategory(text) {
   const rules = [
-    ['software', /software|cloud|hosting|lizenz|saas/i],
+    ['software', /software|cloud|hosting|webspace|lizenz|saas|\b(?:ai|ki)\b/i],
     ['telecommunications', /telefon|internet|mobilfunk|telekommunikation/i],
-    ['office', /büro|papier|drucker|schreibwaren|toner/i],
+    ['office', /\bbüro(?:bedarf|material|artikel)?\b|papier|drucker|schreibwaren|toner/i],
     ['materials', /material|ware|rohstoff|ersatzteil/i],
     ['travel', /bahn|hotel|reise|flug|taxi|übernacht/i],
-    ['vehicle', /tank|diesel|benzin|park|fahrzeug|kfz/i],
+    ['vehicle', /\btank(?:stelle|en|karte)?\b|diesel|benzin|\bparkgebühr|\bparkplatz|\bparkhaus|\bparkticket|fahrzeug|\bkfz\b/i],
     ['marketing', /werbung|anzeige|marketing|druck/i],
     ['professional_services', /beratung|steuerberater|anwalt|fremdleistung/i],
     ['insurance', /versicherung|beitrag/i],
-    ['bank_fees', /bank|gebühr|konto|transaktion/i],
+    ['bank_fees', /bankgebühr|bankentgelt|kontoführungsgebühr|kontoführung|transaktionsgebühr/i],
   ];
   return rules.find(([, pattern]) => pattern.test(text))?.[0] || 'other_expense';
 }
 
 export function parseExtractedData(text) {
-  const lines = text
-    .split(/\r?\n/)
+  const rawLines = text.split(/\r?\n/);
+  const tableFields = extractInvoiceTableFields(rawLines);
+  const lines = rawLines
     .map(line => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
   const normalizedText = lines.join('\n');
 
-  const amounts = extractAmounts(lines);
+  let amounts = extractAmounts(lines);
+  // Eine Forderungsübersicht mit Mahngebühren ist keine einzelne steuerliche Rechnung.
+  const collectionHeader = lines.findIndex(line => /restforderung/i.test(line) && /mahngebühr/i.test(line) && /gesamtforderung/i.test(line));
+  if (collectionHeader >= 0 && lines[collectionHeader + 1]) {
+    const values = analyzeLine(lines[collectionHeader + 1]).amounts;
+    if (values.length === 3 && nearlyEqual(values[0] + values[1], values[2])) {
+      amounts = { grossAmount: values[2], netAmount: undefined, taxAmount: undefined, taxRate: undefined, amountCheck: 'partial', warnings: ['Die Gesamtforderung enthält Mahngebühren. Rechnungsbetrag und Gebühren bitte getrennt prüfen.'] };
+    }
+  }
+  const hasUsd = /\bUSD\b|(?:\$\s*\d|\d\s*\$)/i.test(normalizedText);
+  const hasEur = /€|\bEUR\b/i.test(normalizedText);
+  if (hasUsd && hasEur) {
+    amounts = { ...amounts, netAmount: undefined, taxAmount: undefined, grossAmount: undefined, taxRate: undefined, amountCheck: 'missing', warnings: [...amounts.warnings, 'Mehrere Währungen erkannt. Betrag und Währung bitte anhand des Belegs und der Zahlung prüfen.'] };
+  }
 
   return {
     vendorName: extractVendorName(lines),
-    documentDate: extractDocumentDate(lines),
-    documentNumber: extractDocumentNumber(lines),
+    documentDate: extractDocumentDate(lines, tableFields),
+    documentNumber: extractDocumentNumber(lines, tableFields),
     netAmount: amounts.netAmount,
     taxAmount: amounts.taxAmount,
     grossAmount: amounts.grossAmount,
     taxRate: amounts.taxRate,
     amountCheck: amounts.amountCheck,
     warnings: amounts.warnings.length ? amounts.warnings : undefined,
-    suggestedCategory: suggestCategory(normalizedText),
-    currency: /€|\beur\b/i.test(normalizedText) ? 'EUR' : undefined,
+    suggestedCategory: suggestCategory(lines.filter(line => !/^(?:telefon|tel\.?|fax|e-?mail|www\.|kontakt)\b/i.test(line) && !/\b(?:iban|bic|volksbank|sparkasse)\b/i.test(line) && !/\b(?:telefon|tel\.?|fax)\s*[:.]?\s*(?:\+|0)\d/i.test(line)).join('\n')),
+    currency: hasUsd && !hasEur ? 'USD' : hasEur && !hasUsd ? 'EUR' : undefined,
   };
 }
 

@@ -115,7 +115,7 @@ const entryTypeOptions: ImportFieldOption[] = [
 const expenseCategoryLabels: Record<string, string> = {
   materials: 'Material und Waren',
   office: 'Bürobedarf',
-  software: 'Software und Lizenzen',
+  software: 'Software, Hosting und Lizenzen',
   telecommunications: 'Telefon und Internet',
   travel: 'Reisekosten',
   vehicle: 'Fahrzeugkosten',

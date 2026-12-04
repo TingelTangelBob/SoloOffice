@@ -1044,6 +1044,16 @@ export interface EuerEntry extends Timestamps, EuerVatFields {
   /** Monatsanteil einer zeitanteiligen Pauschale. */
   allowanceSeriesId?: UUID | null;
   allowanceDetails?: EuerAllowanceDetails | null;
+  /** Einkommensquelle einer Einnahme (SO-82); leer bei Ausgaben und älteren Posten. */
+  incomeSourceId?: UUID | null;
+}
+
+/** Vom Nutzer gepflegte Einkommensquelle, z. B. „Website-Verkauf“. */
+export interface IncomeSource {
+  id: UUID;
+  name: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type EuerAllowanceKind = 'home_office_day' | 'work_room_flat' | 'commute' | 'business_trip_km' | 'meals' | 'custom';
@@ -1114,6 +1124,7 @@ export interface EuerEntryPayload extends EuerVatFields {
   allowanceKind?: EuerAllowanceKind | null;
   allowanceMethod?: EuerAllowanceMethod | null;
   allowanceDetails?: EuerAllowanceDetails | null;
+  incomeSourceId?: UUID | null;
 }
 
 export interface InvoicePaymentPayload {

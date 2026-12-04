@@ -7,9 +7,9 @@ import {
   CalendarClock,
   CheckCircle2,
   ChevronDown,
-  Download,
   Eye,
   FileJson,
+  FileOutput,
   FileScan,
   FileText,
   History,
@@ -39,6 +39,7 @@ import type {
   EuerEntrySourceType,
   EuerEntryType,
   EuerVatFields,
+  IncomeSource,
   Receipt,
 } from '../types';
 import { formatCurrency, formatDate, parseLocalizedNumber } from '../utils/formatters';
@@ -110,6 +111,8 @@ type EntryDraft = {
   correctionReason: string;
   /** Kundenbezug einer Einnahme ohne Rechnung. */
   customerId: string;
+  /** Einkommensquelle einer manuellen Einnahme (SO-82). */
+  incomeSourceId: string;
   vatFields: EuerVatFields;
 };
 
@@ -133,7 +136,7 @@ const categoryLabels: Record<EuerEntryCategory, string> = {
   other_income: 'Sonstige Einnahmen',
   materials: 'Material und Waren',
   office: 'Bürobedarf',
-  software: 'Software und Lizenzen',
+  software: 'Software, Hosting und Lizenzen',
   telecommunications: 'Telefon und Internet',
   travel: 'Reisekosten',
   vehicle: 'Fahrzeugkosten',
@@ -193,6 +196,7 @@ const emptyDraft = (sourceType: EuerEntrySourceType = 'manual'): EntryDraft => (
   sourceId: '',
   correctionReason: '',
   customerId: '',
+  incomeSourceId: '',
   vatFields: { vatTreatment: null, netAmount: null, vatAmount: null, inputTaxDeductible: null, documentDate: null },
 });
 
@@ -261,6 +265,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const [quickExpenseMonth, setQuickExpenseMonth] = useState<number | null>(null);
   const isQuickExpense = quickExpenseMonth !== null && !dialogEntry;
   const [draft, setDraft] = useState<EntryDraft>(emptyDraft());
+  const [incomeSources, setIncomeSources] = useState<IncomeSource[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const isEntryDialogOpen = dialogEntry !== undefined;
   useEffect(() => {
@@ -283,6 +288,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const templateWorkspace = useRef(workspace?.id ?? null);
   const entryRequestVersion = useRef(0);
   const historyRequestVersion = useRef(0);
+  const handledLinkedEntry = useRef<string | null>(null);
   templateWorkspace.current = workspace?.id ?? null;
   const currentEntriesScope = `${workspaceId ?? ''}:${year}`;
   const entriesReady = !loading && entriesLoadedScope === currentEntriesScope;
@@ -326,7 +332,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     try {
       // Fixkosten und private Steuerposten sind für die Prognose bzw. den getrennten
       // ESt-Bereich ergänzend; fehlende Rechte dürfen die EÜR nicht blockieren.
-      const [entryData, creditNoteData, forecasts, seriesData, expenseData, runData, taxItemData] = await Promise.all([
+      const [entryData, creditNoteData, forecasts, seriesData, expenseData, runData, taxItemData, sourceData] = await Promise.all([
         apiService.getEuerEntries(undefined, true),
         apiService.getCreditNotes(),
         financeApi.getEuerForecasts(year),
@@ -334,6 +340,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         financeApi.getExpenses().catch(() => [] as RecurringExpense[]),
         financeApi.getRuns(year).catch(() => [] as RecurringExpenseRun[]),
         can('workspace.settings') ? financeApi.getIncomeTaxItems(year).catch(() => [] as IncomeTaxItem[]) : Promise.resolve([] as IncomeTaxItem[]),
+        apiService.getIncomeSources().catch(() => [] as IncomeSource[]),
       ]);
       if (entryRequestVersion.current !== request || templateWorkspace.current !== targetWorkspace) return;
       setEntries(entryData);
@@ -343,6 +350,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       setRecurringExpenses(expenseData);
       setRecurringRuns(runData);
       setIncomeTaxItems(taxItemData);
+      setIncomeSources(sourceData);
       setEntriesLoadedScope(`${targetWorkspace ?? ''}:${year}`);
     } catch (loadError) {
       if (entryRequestVersion.current === request && templateWorkspace.current === targetWorkspace) setError(loadError instanceof Error ? loadError.message : 'EÜR-Buchungen konnten nicht geladen werden.');
@@ -695,12 +703,13 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       sourceId: entry.id,
       correctionReason: '',
       customerId: '',
+      incomeSourceId: '',
       vatFields: { vatTreatment: entry.vatTreatment ?? null, netAmount: entry.netAmount ?? null, vatAmount: entry.vatAmount ?? null, inputTaxDeductible: correctionType === 'expense' ? entry.inputTaxDeductible ?? null : null, documentDate: entry.documentDate ?? null },
     });
     setDialogEntry(null);
     setError('');
   };
-  const openEdit = (entry: EuerEntry) => {
+  const openEdit = useCallback((entry: EuerEntry) => {
     if (entry.sourceType === 'vat_payment' || !isActiveEuerEntry(entry)) return;
     setQuickExpenseMonth(null);
     setDraft({
@@ -715,11 +724,39 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       sourceId: entry.sourceId || '',
       correctionReason: entry.correctionReason || '',
       customerId: entry.customerId || '',
+      incomeSourceId: entry.incomeSourceId || '',
       vatFields: { vatTreatment: entry.vatTreatment ?? null, netAmount: entry.netAmount ?? null, vatAmount: entry.vatAmount ?? null, inputTaxDeductible: entry.inputTaxDeductible ?? null, documentDate: entry.documentDate ?? null },
     });
     setDialogEntry(entry);
     setError('');
-  };
+  }, []);
+
+  // Aus der Belegprüfung direkt zu der vorhandenen Buchung wechseln, ohne sie zu lösen.
+  useEffect(() => {
+    if (!initialAction?.startsWith('edit:') || !entriesReady) return;
+    const id = initialAction.slice(5);
+    const requestKey = `${workspaceId ?? ''}:${id}`;
+    if (handledLinkedEntry.current === requestKey) return;
+    if (!can('data.write')) {
+      handledLinkedEntry.current = requestKey;
+      setError('Für das Bearbeiten der EÜR-Buchung sind Schreibrechte erforderlich.');
+      return;
+    }
+    const entry = allEntries.find(item => item.id === id);
+    if (!entry || !isActiveEuerEntry(entry) || entry.sourceType === 'vat_payment') {
+      handledLinkedEntry.current = requestKey;
+      setError('Die verknüpfte aktive EÜR-Buchung wurde nicht gefunden oder kann hier nicht bearbeitet werden.');
+      return;
+    }
+    const entryYear = Number(entry.euerYear ?? dateKey(entry.entryDate).slice(0, 4));
+    if (Number.isInteger(entryYear) && entryYear !== year) {
+      setYear(entryYear);
+      return;
+    }
+    handledLinkedEntry.current = requestKey;
+    openEdit(entry);
+  }, [initialAction, entriesReady, workspaceId, allEntries, year, can, openEdit]);
+
   const closeDialog = () => { setDialogEntry(undefined); setQuickExpenseMonth(null); };
 
   const submit = async (event: FormEvent) => {
@@ -763,6 +800,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       sourceId: draft.sourceId || undefined,
       correctionReason: draft.correctionReason.trim() || undefined,
       customerId: draft.entryType === 'income' && draft.sourceType === 'manual' ? (draft.customerId || null) : null,
+      incomeSourceId: draft.entryType === 'income' && draft.sourceType === 'manual' ? (draft.incomeSourceId || null) : null,
       documentDate: draft.vatFields.documentDate || null,
       vatTreatment: draft.vatFields.vatTreatment || null,
       netAmount: draft.vatFields.netAmount ?? null,
@@ -954,10 +992,8 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       doc.setFontSize(8);
       checkHints.slice(0, 8).forEach(hint => { doc.text(`• ${doc.splitTextToSize(hint, pageWidth - 30)[0]}`, 16, cursor); cursor += 4; });
     }
-    doc.setFontSize(8);
-    doc.text('Arbeitsstand, kein amtlicher ELSTER-Datensatz. Vor Abgabe steuerlich prüfen.', 14, 202);
-    doc.save(`euer_${year}_steuerberater.pdf`);
-    setNotice('PDF-Export für den Steuerberater wurde erstellt.');
+    doc.save(`euer_${year}.pdf`);
+    setNotice('PDF der Einnahmenüberschussrechnung wurde erstellt.');
   };
 
   return <div className="page-root space-y-6">
@@ -1151,10 +1187,10 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button type="button" onClick={() => setForecastDialogOpen(true)} className="action-button h-9 justify-center">Prognose</button>
             <button type="button" aria-pressed={monthsWithForecast} onClick={() => setMonthsWithForecast(value => !value)} className={`action-button h-9 justify-center ${monthsWithForecast ? '!border-primary-custom !bg-primary-light-custom !text-gray-900' : ''}`}>Inkl. Prognose</button>
-            <ActionMenu ariaLabel="Steuerberater-Export öffnen" title="Steuerberater-Export" icon={<><Download className="h-4 w-4" /><span>Steuerberater-Export</span></>} containerClassName="shrink-0" triggerClassName="action-menu-export-trigger !h-9 !min-h-0" menuClassName="min-w-56">
-              <ActionMenuItem icon={<Download className="h-4 w-4" />} tone="blue" onClick={exportCsv}>CSV Steuerberater</ActionMenuItem>
-              <ActionMenuItem icon={<FileJson className="h-4 w-4" />} tone="indigo" onClick={exportJson}>JSON Steuerberater</ActionMenuItem>
-              <ActionMenuItem icon={<FileText className="h-4 w-4" />} tone="green" onClick={exportPdf}>PDF Steuerberater</ActionMenuItem>
+            <ActionMenu ariaLabel="Export öffnen" title="Export" icon={<FileOutput className="h-4 w-4" />} containerClassName="shrink-0" triggerClassName="action-menu-export-trigger !h-9 !min-h-0" menuClassName="min-w-56">
+              <ActionMenuItem icon={<FileText className="h-4 w-4" />} tone="blue" onClick={exportCsv}>Steuerberater-Export (CSV)</ActionMenuItem>
+              <ActionMenuItem icon={<FileJson className="h-4 w-4" />} tone="indigo" onClick={exportJson}>Steuerberater-Export (JSON)</ActionMenuItem>
+              <ActionMenuItem icon={<FileOutput className="h-4 w-4" />} tone="green" onClick={exportPdf}>PDF</ActionMenuItem>
             </ActionMenu>
           </div>
         </div>
@@ -1298,6 +1334,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
                     }} className="form-input mt-1 w-full"><option value="">Ohne Beleg</option>{receiptOptions.map(receipt => <option key={receipt.id} value={receipt.id}>{receipt.extractedData.vendorName || receipt.name}{receipt.extractedData.grossAmount != null ? ` · ${formatAmount(receipt.extractedData.grossAmount)}` : ''}</option>)}</select></label>
                   )}
                   {draft.entryType === 'income' && draft.sourceType === 'manual' && <label className="text-base font-medium text-gray-700 sm:col-span-2">{terminology.entity.singular} (optional)<select value={draft.customerId} onChange={event => setDraft(current => ({ ...current, customerId: event.target.value }))} className="form-input mt-1 w-full"><option value="">Ohne Zuordnung</option>{customers.filter(customer => customer.isActive !== false || customer.id === draft.customerId).map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>}
+                  {draft.entryType === 'income' && draft.sourceType === 'manual' && <label className="text-base font-medium text-gray-700 sm:col-span-2">Einnahmequelle (optional)<select value={draft.incomeSourceId} onChange={event => setDraft(current => ({ ...current, incomeSourceId: event.target.value }))} className="form-input mt-1 w-full"><option value="">Ohne Einnahmequelle</option>{incomeSources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</select>{incomeSources.length === 0 && <span className="mt-1 block text-xs text-gray-500">Einnahmequellen legen Sie unter Einstellungen → Steuern &amp; Abgaben an.</span>}</label>}
                   {!isQuickExpense && <label className="text-base font-medium text-gray-700">Buchungsart<select disabled={dialogEntry?.sourceType === 'invoice_payment'} value={draft.sourceType} onChange={event => { const sourceType = event.target.value as EuerEntrySourceType; setDraft(current => ({ ...current, sourceType, sourceId: sourceType === 'invoice_payment' ? current.sourceId : '', entryType: sourceType === 'invoice_payment' ? 'income' : current.entryType, category: sourceType === 'invoice_payment' ? 'operating_income' : current.category === 'operating_income' ? 'other_income' : current.category })); }} className="form-input mt-1 w-full"><option value="manual">Manuelle Buchung</option><option value="invoice_payment">Zahlung zu einer Rechnung</option><option value="correction">Korrektur / Gegenbuchung</option>{draft.sourceType === 'receipt' && <option value="receipt">Mit Beleg verknüpft</option>}</select></label>}
                 </div>
               </section>

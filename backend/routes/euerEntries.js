@@ -57,6 +57,7 @@ function toEntry(row) {
     allowanceMethod: row.allowance_method || null,
     allowanceSeriesId: row.allowance_series_id || null,
     allowanceDetails: row.allowance_details || null,
+    incomeSourceId: row.income_source_id || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -217,10 +218,20 @@ async function validateSource(data, currentId = null, executor = query) {
   return null;
 }
 
+// Einnahmequelle (optional, nur für Einnahmen). Bei Ausgaben oder ohne Angabe entfällt sie.
+// Eine unbekannte oder fremde Quelle wird abgelehnt; die Zugriffsprüfung übernimmt die Workspace-RLS.
+async function resolveIncomeSource(data, executor) {
+  if (data.entryType !== 'income' || !data.incomeSourceId) return { incomeSourceId: null };
+  if (!/^[0-9a-f-]{36}$/i.test(String(data.incomeSourceId))) return { error: 'Die Einnahmequelle wurde nicht gefunden.' };
+  const result = await executor('SELECT id FROM income_sources WHERE id = $1', [data.incomeSourceId]);
+  if (!result.rows[0]) return { error: 'Die Einnahmequelle wurde nicht gefunden.' };
+  return { incomeSourceId: result.rows[0].id };
+}
+
 const entryColumns = `id, entry_type, entry_date, document_date, description, category, amount, tax_rate,
   vat_treatment, net_amount, vat_amount, input_tax_deductible, euer_year, notes,
   source_type, source_id, external_reference, customer_id, status, correction_reason,
-  allowance_kind, allowance_method, allowance_series_id, allowance_details, created_at, updated_at`;
+  allowance_kind, allowance_method, allowance_series_id, allowance_details, income_source_id, created_at, updated_at`;
 
 // Ein Kundenbezug gilt nur für Einnahmen ohne Rechnung; Zahlungen zu
 // Rechnungen erhalten den Kunden über die Rechnung.
@@ -310,18 +321,24 @@ router.post('/', async (req, res, next) => {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: customer.error });
     }
+    const incomeSource = await resolveIncomeSource(req.body, client.query.bind(client));
+    if (incomeSource.error) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: incomeSource.error });
+    }
     const result = await client.query(`
       INSERT INTO euer_entries
         (entry_type, entry_date, description, category, amount, tax_rate, notes, source_type, source_id, external_reference, correction_reason, customer_id,
          document_date, vat_treatment, net_amount, vat_amount, input_tax_deductible,
-         allowance_kind, allowance_method, allowance_details)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+         allowance_kind, allowance_method, allowance_details, income_source_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
       RETURNING ${entryColumns}
     `, [
       entryType, entryDate, String(description).trim(), category, Number(amount), Number(taxRate),
       notes || null, sourceType, sourceId || null, externalReference || null, correctionReason || null, customer.customerId,
       documentDate || null, vatTreatment || null, netAmount ?? null, vatAmount ?? null, inputTaxDeductible ?? null,
       allowance?.kind ?? null, allowance?.method ?? null, allowance?.details == null ? null : JSON.stringify(allowance.details),
+      incomeSource.incomeSourceId,
     ]);
     if (sourceType === 'receipt') {
       const receiptResult = await client.query(`
@@ -414,6 +431,11 @@ router.put('/:id', async (req, res, next) => {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: customer.error });
     }
+    const incomeSource = await resolveIncomeSource(merged, client.query.bind(client));
+    if (incomeSource.error) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: incomeSource.error });
+    }
 
     const result = await client.query(`
       UPDATE euer_entries
@@ -421,7 +443,7 @@ router.put('/:id', async (req, res, next) => {
           tax_rate = $6, notes = $7, source_type = $8, source_id = $9,
           external_reference = $10, correction_reason = $11, customer_id = $12,
           document_date = $13, vat_treatment = $14, net_amount = $15, vat_amount = $16,
-          input_tax_deductible = $17, allowance_kind = $19, allowance_method = $20, allowance_details = $21, updated_at = NOW()
+          input_tax_deductible = $17, allowance_kind = $19, allowance_method = $20, allowance_details = $21, income_source_id = $22, updated_at = NOW()
       WHERE id = $18 AND status = 'active'
       RETURNING ${entryColumns}
     `, [
@@ -432,6 +454,7 @@ router.put('/:id', async (req, res, next) => {
       merged.vatAmount ?? null, merged.inputTaxDeductible ?? null, req.params.id,
       merged.allowanceKind ?? null, merged.allowanceMethod ?? null,
       merged.allowanceDetails == null ? null : JSON.stringify(merged.allowanceDetails),
+      incomeSource.incomeSourceId,
     ]);
     if (result.rows.length === 0) {
       await client.query('ROLLBACK');

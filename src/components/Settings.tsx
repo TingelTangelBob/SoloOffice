@@ -15,6 +15,7 @@ import { trackTelemetry } from '../services/telemetry';
 import { updateFavicon } from '../utils/faviconUtils';
 import { ExtensionsSettings } from './ExtensionsSettings';
 import { TaxProfileSettings } from './TaxProfileSettings';
+import { IncomeSourcesSettings } from './IncomeSourcesSettings';
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 import { COMPANY_SETTINGS_GUARD_ID } from '../utils/navigationGuard';
 import {
@@ -325,6 +326,7 @@ export function Settings({ initialTab = 'general', settingsTab, section, embedde
               {activeArea === 'system' && <SystemArea isDemoMode={isDemoMode} onNavigate={navigateTo} />}
               {activeArea === 'extensions' && <ExtensionsSettings />}
               {activeArea === 'taxes' && <TaxProfileSettings onNavigate={onNavigate} />}
+              {activeArea === 'taxes' && <IncomeSourcesSettings />}
               {activeArea === 'account' && <ProfileManagement embedded />}
               {activeArea === 'workspace' && <WorkspaceManagement embedded />}
               {activeArea === 'billing' && <BillingArea />}

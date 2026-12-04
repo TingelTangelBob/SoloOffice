@@ -38,6 +38,7 @@ export const WORKSPACE_BUSINESS_DATA_DELETE_ORDER = [
   'fixed_assets',
   'euer_entry_history',
   'euer_entries',
+  'income_sources',
   'incoming_e_invoices',
 ];
 

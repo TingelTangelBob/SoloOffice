@@ -60,6 +60,7 @@ interface DemoState {
   euerForecasts?: DemoRecord[];
   euerAllowanceSeries?: DemoRecord[];
   incomeTaxItems?: DemoRecord[];
+  incomeSources: DemoRecord[];
   euerEntryHistory: DemoRecord[];
   invoiceHistory: DemoRecord[];
   fixedAssets: DemoRecord[];
@@ -178,6 +179,20 @@ function demoDigest(value: unknown): string {
 // Bei Änderungen am Seed erhöhen – gespeicherte Zustände älterer Fassungen
 // werden dadurch beim nächsten Laden neu aufgebaut.
 const DEMO_SEED_VERSION = 11;
+
+// Betriebsart und Rechtsform gehören zu den Pflichtfeldern der Firmendaten
+// (validateCompanyRequiredFields). Fehlen sie, scheitert das Speichern jedes
+// Bereichs – also auch der Darstellung – mit einem Hinweis auf die Firmendaten.
+const demoCompanyTaxDefaults = {
+  taxBusinessType: 'freelance' as const,
+  legalForm: 'sole_proprietorship' as const,
+};
+
+// Tätigkeitsprofil → Betriebsart, zum Vergleich mit dem Demo-Unternehmen.
+const businessKindToTaxBusinessType: Record<string, string> = {
+  teacher: 'freelance', freelance: 'freelance', artist: 'freelance',
+  commercial: 'commercial', craft_a: 'commercial', craft_b: 'commercial',
+};
 const DEMO_FINANCE_SEED_VERSION = 4;
 
 /**
@@ -780,6 +795,7 @@ function createInitialState(profile: TerminologyProfile = 'customers'): DemoStat
     euerEntries: [],
     euerForecasts: [],
     euerAllowanceSeries: [],
+    incomeSources: [],
     incomeTaxItems: [],
     euerEntryHistory: [],
     invoiceHistory: [],
@@ -791,6 +807,7 @@ function createInitialState(profile: TerminologyProfile = 'customers'): DemoStat
     // ein – in einer öffentlichen Demo der schlechteste erste Eindruck.
     // Geprüft werden name, address, city, postalCode, email, taxId, bankAccount.
     company: {
+      ...demoCompanyTaxDefaults,
       id: 'demo-company', name: 'Demo-Firma', address: 'Beispielstraße 1', city: 'Berlin', postalCode: '10115', country: 'Deutschland',
       email: 'demo@example.com', phone: '030 1234567', website: 'demo.solooffice.de',
       taxId: 'DE123456789', bankAccount: 'DE02 1203 0000 0000 2020 51', bic: 'BYLADEM1001',
@@ -819,6 +836,8 @@ function readState(): DemoState {
   }
   try {
     const parsed = JSON.parse(saved) as Partial<DemoState>;
+    // Ältere gespeicherte Demo-Stände kennen die Pflichtfelder noch nicht; gespeicherte Werte haben Vorrang.
+    if (parsed.company) parsed.company = { ...demoCompanyTaxDefaults, ...parsed.company };
     const storedProfile = typeof parsed.company?.terminologyProfile === 'string' && parsed.company.terminologyProfile in demoProfileFixtures
       ? parsed.company.terminologyProfile as TerminologyProfile
       : 'customers';
@@ -922,6 +941,7 @@ function readState(): DemoState {
       euerEntries: parsed.euerEntries || [],
       euerForecasts: parsed.euerForecasts || [],
       euerAllowanceSeries: parsed.euerAllowanceSeries || [],
+      incomeSources: parsed.incomeSources || [],
       incomeTaxItems: parsed.incomeTaxItems || [],
       euerEntryHistory: parsed.euerEntryHistory || [],
       extensions: parsed.extensions || [],
@@ -2695,7 +2715,8 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       previousEntries: entries.filter(entry => (entry.euerYear ?? Number(entry.entryDate.slice(0, 4))) === year - 1),
       vat: { ...vat, payments: (state.vatPayments || []) as never }, now: new Date() }) as ForecastResult as unknown as T;
     const companyBusiness = state.company.taxBusinessType;
-    if (companyBusiness && companyBusiness !== profile.businessKind && forecast && typeof forecast === 'object'
+    const profileKind = profile.businessKind as string | null | undefined;
+    if (companyBusiness && businessKindToTaxBusinessType[profileKind ?? ''] !== companyBusiness && forecast && typeof forecast === 'object'
       && 'warnings' in forecast && Array.isArray(forecast.warnings)) {
       forecast.warnings.push('Das Demo-Unternehmensprofil und das gewählte Tätigkeitsprofil stimmen nicht überein. Die Prognose ist ein Beispiel.');
     }
@@ -3805,6 +3826,31 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       const invoice = incoming.find(item => item.id === id);
       if (!invoice) throw new Error('E-Rechnung nicht gefunden.');
       if (method === 'GET') return invoice as unknown as T;
+    }
+  }
+
+  if (resource === 'income-sources') {
+    const sources = state.incomeSources || (state.incomeSources = []);
+    if (method === 'GET' && !id) return collectionResponse<T>([...sources].sort((a, b) => String(a.name).localeCompare(String(b.name), 'de')));
+    const cleanName = String(data.name || '').trim();
+    if (method === 'POST' && !id) {
+      if (!cleanName) throw new Error('Bitte einen Namen für die Einnahmequelle eingeben.');
+      if (cleanName.length > 120) throw new Error('Der Name darf höchstens 120 Zeichen lang sein.');
+      if (sources.some(source => String(source.name).toLowerCase() === cleanName.toLowerCase())) throw new Error('Diese Einnahmequelle gibt es bereits.');
+      const record: DemoRecord = { id: generateUUID(), name: cleanName, createdAt: isoDate(), updatedAt: isoDate() };
+      sources.push(record);
+      saveState(state);
+      return record as unknown as T;
+    }
+    if (method === 'PATCH' && id) {
+      const target = sources.find(source => source.id === id);
+      if (!target) throw new Error('Die Einnahmequelle wurde nicht gefunden.');
+      if (!cleanName) throw new Error('Bitte einen Namen für die Einnahmequelle eingeben.');
+      if (cleanName.length > 120) throw new Error('Der Name darf höchstens 120 Zeichen lang sein.');
+      if (sources.some(source => source.id !== id && String(source.name).toLowerCase() === cleanName.toLowerCase())) throw new Error('Diese Einnahmequelle gibt es bereits.');
+      Object.assign(target, { name: cleanName, updatedAt: isoDate() });
+      saveState(state);
+      return target as unknown as T;
     }
   }
 
