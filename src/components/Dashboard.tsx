@@ -73,6 +73,10 @@ import { RevenueAreaChart, type RevenuePoint } from './RevenueAreaChart';
 import { DashboardMonthSelector } from './DashboardMonthSelector';
 import { MonthlyRevenueChart, type MonthlyRevenueComparisonRow } from './MonthlyRevenueChart';
 import { IncomeExpenseChart } from './IncomeExpenseChart';
+import { CategoryBreakdownList } from './CategoryBreakdownList';
+import { ChartResolutionSelect } from './ChartResolutionSelect';
+import { euerCategoryLabels } from '../utils/euerCategories';
+import { breakdownByCategory, buildAllIncomeExpensePoints, buildAllTimeSeries, entriesToRecords, limitCategoryRows } from '../utils/dashboardTimeSeries';
 import { DashboardEmptyState } from './DashboardEmptyState';
 import { DashboardEditItem, DashboardEditToolbar, DashboardSortableGroup } from './DashboardEditMode';
 import { FloatingInfoTooltip } from './InfoTooltip';
@@ -556,7 +560,12 @@ export function Dashboard({ onNavigate }: DashboardProps) {
     const records = year === 'all' ? revenueRecords : revenueRecords.filter(record => record.date.getFullYear() === year);
     return preferences.monthView ? filterDashboardRecordsByMonth(records, selectedMonth, record => record.date) : records;
   };
-  const annualRevenuePoints = aggregateRevenue(revenueRecords, allYears ? 'all' : selectedPeriodYear, locale);
+  // Ausgaben nach Zahlungsdatum wie in der EÜR (Teilzahlungen einzeln). „Gesamter Zeitraum“ wählt die Auflösung
+  // (Monate, Quartale, Jahre) nach der Länge des Zeitraums, Umsatz und Ausgaben teilen sich dieselbe Achse.
+  const expenseRecords = entriesToRecords(euerEntries, 'expense');
+  const allTimeSeries = allYears ? buildAllTimeSeries([revenueRecords, expenseRecords], preferences.chartResolution, locale) : null;
+  const annualRevenuePoints = allTimeSeries ? allTimeSeries.series[0] : aggregateRevenue(revenueRecords, selectedPeriodYear, locale);
+  const resolvedResolution = allTimeSeries?.resolution ?? 'month';
   const revenuePoints = preferences.monthView ? filterDashboardPointsByMonth(annualRevenuePoints, selectedMonth) : annualRevenuePoints;
   const previousPoints = !allYears && preferences.comparePrevious
     ? aggregateRevenue(revenueRecords, Number(dashboardYear) - 1, locale) : [];
@@ -637,7 +646,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
   const comparisonYearForecast = comparisonYear === selectedPeriodYear
     ? yearForecast
     : comparisonForecast && comparisonForecast.year === comparisonYear && comparisonForecast.profileComplete ? comparisonForecast : null;
-  const seriesContext = { preferences, allYears, year: periodYear, records: revenueRecords, locale, forecast: yearForecast, taxesEnabled };
+  const seriesContext = { preferences, allYears, year: periodYear, records: revenueRecords, expenseRecords, locale, forecast: yearForecast, taxesEnabled };
   const unavailableSeries = new Map(REVENUE_CHART_SERIES.map(series => [series.id,
     series.group === 'levies' && includeUnpaidInvoices
       ? 'Die Umsatzreihe mit offenen Rechnungen wird nicht mit Zahlungs- und Forecastwerten kombiniert.'
@@ -678,7 +687,16 @@ export function Dashboard({ onNavigate }: DashboardProps) {
     };
   })];
   const openInvoices = summarizeOpenInvoices(periodInvoices, euerEntries, today);
-  const incomeExpenseBase = summarizeIncomeExpense({ invoices, euerEntries, year: periodYear, locale });
+  const incomeExpenseBase = allYears ? (() => {
+    const { points } = buildAllIncomeExpensePoints(euerEntries, preferences.chartResolution, locale);
+    const income = Math.round(points.reduce((sum, point) => sum + point.income, 0) * 100) / 100;
+    const expenses = Math.round(points.reduce((sum, point) => sum + point.expenses, 0) * 100) / 100;
+    return { points, income, expenses, result: Math.round((income - expenses) * 100) / 100 };
+  })() : summarizeIncomeExpense({ invoices, euerEntries, year: periodYear, locale });
+  // Kategorien im gewählten Zeitraum: EÜR-Jahr, in der Monatsansicht der Zahlungsmonat.
+  const categoryPeriod = { year: periodYear, month: preferences.monthView ? selectedMonth : null } as const;
+  const incomeCategories = breakdownByCategory(euerEntries, { entryType: 'income', ...categoryPeriod, labels: euerCategoryLabels, fallbackLabel: 'Sonstige Einnahmen' });
+  const expenseCategories = breakdownByCategory(euerEntries, { entryType: 'expense', ...categoryPeriod, labels: euerCategoryLabels, fallbackLabel: 'Sonstige Betriebsausgaben' });
   const incomeExpense = preferences.monthView ? (() => {
     const point = incomeExpenseBase.points.find(item => item.key === selectedMonth);
     const selected = point ? [point] : [];
@@ -730,6 +748,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
     'course-series': { label: seriesTitle, description: 'Regelmäßige Termine im Überblick', available: jobsEnabled },
     'open-invoices': { label: 'Offene Posten', description: 'Offene und überfällige Rechnungen zum heutigen Tag', available: true },
     'income-expense': { label: 'Einnahmen und Ausgaben', description: 'Einnahmen und Ausgaben aus der EÜR im Zeitraum', available: true },
+    'category-stats': { label: 'Kategorien', description: 'Einnahmen und Ausgaben nach EÜR-Kategorie im Zeitraum', available: true },
     'upcoming-jobs': { label: 'Nächste Termine', description: 'Die nächsten geplanten Termine ab heute', available: jobsEnabled },
     'open-quotes': { label: 'Offene Angebote', description: 'Versendete Angebote ohne Antwort', available: quotesEnabled },
     'unbilled-jobs': { label: 'Noch nicht abgerechnet', description: `Abgeschlossene ${terminology.work.plural} ohne Rechnung`, available: jobsEnabled },
@@ -883,6 +902,8 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                   label={preferences.monthView ? `ggü. ${comparisonMonthLabel}` : `ggü. ${Number(dashboardYear) - 1}`}
                 />
               )}
+              {allYears && <ChartResolutionSelect id="dashboard-resolution-revenue" value={preferences.chartResolution} resolved={resolvedResolution}
+                onChange={chartResolution => savePreferences({ ...preferences, chartResolution })} className="shrink-0" />}
             </MetricCardHeader>
             <MetricCardContent className="flex flex-1 flex-col px-2 pb-2 lg:px-4">
               {financialSeriesActive && <p className="px-2 pb-2 text-xs text-gray-500">Diagramm: EÜR-Zahlungen und Prognose. Die Umsatzkennzahl zeigt Rechnungszahlungen.</p>}
@@ -1381,6 +1402,8 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                   Ergebnis {periodLabel} · Einnahmen {money(incomeExpense.income)} · Ausgaben {money(incomeExpense.expenses)}
                 </MetricCardDescription>
               </div>
+              {allYears && <ChartResolutionSelect id="dashboard-resolution-income-expense" value={preferences.chartResolution} resolved={resolvedResolution}
+                onChange={chartResolution => savePreferences({ ...preferences, chartResolution })} className="shrink-0" />}
             </MetricCardHeader>
             <MetricCardContent className="flex flex-1 flex-col px-2 pb-2 lg:px-4">
               {financialSeriesActive && <p className="px-2 pb-2 text-xs text-gray-500">Diagramm: EÜR-Zahlungen und Prognose. Die Umsatzkennzahl zeigt Rechnungszahlungen.</p>}
@@ -1396,6 +1419,41 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             <MetricCardFooterAction onClick={() => onNavigate('euer')}>Zur EÜR</MetricCardFooterAction>
           </MetricCard>
         );
+
+      case 'category-stats': {
+        const hasData = incomeCategories.rows.length > 0 || expenseCategories.rows.length > 0;
+        return (
+          <MetricCard>
+            <MetricCardHeader>
+              <div className="flex min-w-0 flex-col">
+                <MetricCardTitle>Kategorien {periodLabel}</MetricCardTitle>
+                <MetricCardDescription>Einnahmen {money(incomeCategories.total)} · Ausgaben {money(expenseCategories.total)} · nach EÜR-Kategorie</MetricCardDescription>
+              </div>
+            </MetricCardHeader>
+            <MetricCardContent className="flex flex-1 flex-col px-4 pb-4">
+              {hasData ? (
+                <div className="grid gap-6 sm:grid-cols-2">
+                  <section aria-labelledby="dashboard-income-categories">
+                    <h3 id="dashboard-income-categories" className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">Einnahmen</h3>
+                    {incomeCategories.rows.length ? <CategoryBreakdownList rows={limitCategoryRows(incomeCategories.rows, 5)} formatValue={money} tone="income"
+                      ariaLabel={`Einnahmen ${periodLabel} nach Kategorie`} /> : <p className="text-sm text-gray-500">Keine Einnahmen in diesem Zeitraum.</p>}
+                  </section>
+                  <section aria-labelledby="dashboard-expense-categories">
+                    <h3 id="dashboard-expense-categories" className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">Ausgaben</h3>
+                    {expenseCategories.rows.length ? <CategoryBreakdownList rows={limitCategoryRows(expenseCategories.rows, 5)} formatValue={money} tone="expense"
+                      ariaLabel={`Ausgaben ${periodLabel} nach Kategorie`} /> : <p className="text-sm text-gray-500">Keine Ausgaben in diesem Zeitraum.</p>}
+                  </section>
+                </div>
+              ) : (
+                <DashboardEmptyState variant="bars" title={`Noch keine Buchungen ${allYears ? 'erfasst' : preferences.monthView ? `im ${selectedMonthLabel}` : `in ${dashboardYear}`}`}
+                  description="Einnahmen und Ausgaben aus der EÜR erscheinen hier nach Kategorie."
+                  action={{ label: 'Ausgabe erfassen', onClick: () => onNavigate('euer', 'new') }} />
+              )}
+            </MetricCardContent>
+            <MetricCardFooterAction onClick={() => onNavigate(company.reportingEnabled ? 'reporting' : 'euer')}>{company.reportingEnabled ? 'Zu den Auswertungen' : 'Zur EÜR'}</MetricCardFooterAction>
+          </MetricCard>
+        );
+      }
 
       case 'upcoming-jobs':
         return (

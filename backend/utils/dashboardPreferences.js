@@ -56,6 +56,7 @@ export const DASHBOARD_ITEM_DEFINITIONS = Object.freeze([
   { id: 'course-series', group: 'card', defaultVisible: true, defaultSize: 'quarter', sizes: SMALL },
   { id: 'open-invoices', group: 'card', defaultVisible: false, defaultSize: 'third', sizes: SMALL },
   { id: 'income-expense', group: 'card', defaultVisible: false, defaultSize: 'two-thirds', sizes: WIDE },
+  { id: 'category-stats', group: 'card', defaultVisible: false, defaultSize: 'half', sizes: WIDE },
   { id: 'upcoming-jobs', group: 'card', defaultVisible: false, defaultSize: 'third', sizes: LIST },
   { id: 'open-quotes', group: 'card', defaultVisible: false, defaultSize: 'third', sizes: LIST },
   { id: 'unbilled-jobs', group: 'card', defaultVisible: false, defaultSize: 'third', sizes: LIST },
@@ -99,6 +100,10 @@ export const DEFAULT_DASHBOARD_PREFERENCES = Object.freeze({
   showTaxReserve: false,
   showVatReserve: false,
   showAvailable: false,
+  // Ausgaben-Linie im Umsatzverlauf: standardmäßig an, abschaltbar.
+  showExpenses: true,
+  // Zeitauflösung bei „Gesamter Zeitraum“: automatisch oder fest.
+  chartResolution: 'auto',
   monthView: false,
   month: null,
   compareMonth: null,
@@ -154,6 +159,8 @@ export function normalizeDashboardPreferences(value) {
     showTaxReserve: value.showTaxReserve === true,
     showVatReserve: value.showVatReserve === true,
     showAvailable: value.showAvailable === true,
+    showExpenses: value.showExpenses !== false,
+    chartResolution: ['month', 'quarter', 'year'].includes(value.chartResolution) ? value.chartResolution : 'auto',
     monthView: value.monthView === true,
     month: validMonth(value.month),
     compareMonth: validMonth(value.compareMonth),

@@ -10,6 +10,11 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 - Beleg prüfen und EÜR-Buchung: Fehlende Beträge werden aus den übrigen Angaben vorgeschlagen (Brutto und Satz ergeben Netto und Steuer, Netto und Satz ergeben Steuer und Brutto, Netto und Brutto ergeben Steuer und einen üblichen Satz von 0, 7 oder 19 %). Eigene Eingaben bleiben unverändert.
 - EÜR: Der Prüfhinweis „weder Notiz noch Beleg“ erscheint nicht mehr bei Buchungen, die mit einem Beleg verknüpft sind. Prüfhinweise lassen sich einzeln ausblenden und über „ausgeblendete Hinweise anzeigen“ wiederherstellen; der Steuerberater-Export enthält weiterhin alle Hinweise.
 - EÜR-PDF: Jahres- und Monatsübersicht nennen das Erstellungsdatum.
+- Dashboard: Das Umsatzdiagramm zeigt zusätzlich die Ausgaben je Monat als rote Linie. Sie nutzt wie die EÜR das Zahlungsdatum, Teilzahlungen zählen einzeln. Im Menü „Ausgaben im Diagramm“ lässt sie sich ein- und ausblenden; die Auswahl bleibt gespeichert, Standard ist an.
+- Dashboard: Bei „Gesamter Zeitraum“ wählt das Diagramm die Auflösung selbst (bis 36 Monate monatlich, bis 10 Jahre quartalsweise, darüber jährlich) und lässt sich auf Monate, Quartale oder Jahre umstellen. Achsenbeschriftung und Tooltips folgen der Auflösung; Umsatz, Ausgaben und die Karte „Einnahmen und Ausgaben“ nutzen dieselben Zeiträume.
+- Dashboard: Neue Kachel „Kategorien“ (standardmäßig ausgeblendet, im Bearbeiten-Modus unter „Kacheln“ hinzufügbar) zeigt Einnahmen und Ausgaben nach EÜR-Kategorie mit Anteil. Die Kategorie-Bezeichnungen sind dieselben wie in der EÜR.
+- Auswertungen: Seite überarbeitet. Jahresfilter und Kennzahlen (Rechnungen, Zahlungseingänge, Ausgaben, Überschuss ohne AfA, Überfällig) stehen oben; das Diagramm „Einnahmen und Ausgaben pro Monat“ mit Monatstabelle und die Kategorien-Auswertung folgen, danach Top-Kunden und Rechnungsjournal. Alle Diagramme nutzen dieselben Farben im hellen und dunklen Modus (Einnahmen in der Akzentfarbe, Ausgaben in Rot); Jahre ohne Buchungen zeigen einen leeren Zustand mit Link zur EÜR. Kategorien und Monatswerte lassen sich als CSV exportieren.
+- Dashboard: Die Ausgabenbalken in „Einnahmen und Ausgaben“ sind rot statt grau, passend zur neuen Ausgaben-Linie und zu den Auswertungen.
 
 ## v1.0.0-beta.1.9 – Teilzahlungen für Belege und Sammelzuordnung (4. Dezember 2026)
 

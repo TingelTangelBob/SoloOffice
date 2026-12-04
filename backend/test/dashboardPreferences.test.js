@@ -48,3 +48,14 @@ test('unbekannte Präferenzschlüssel werden entfernt und ungültige Monatswerte
   assert.equal('unknown' in normalized, false);
   assert.deepEqual(normalizeDashboardPreferences({ items: [], padding: 'x'.repeat(5000) }), DEFAULT_DASHBOARD_PREFERENCES);
 });
+
+test('Ausgaben-Linie und Diagrammauflösung werden serverseitig streng normalisiert', () => {
+  const defaults = normalizeDashboardPreferences(null);
+  assert.equal(defaults.showExpenses, true);
+  assert.equal(defaults.chartResolution, 'auto');
+  assert.equal(normalizeDashboardPreferences({ showExpenses: false }).showExpenses, false);
+  assert.equal(normalizeDashboardPreferences({ showExpenses: 0 }).showExpenses, true);
+  assert.equal(normalizeDashboardPreferences({ chartResolution: 'quarter' }).chartResolution, 'quarter');
+  assert.equal(normalizeDashboardPreferences({ chartResolution: 'decade' }).chartResolution, 'auto');
+  assert.equal(normalizeDashboardPreferences({ items: [] }).items.find(item => item.id === 'category-stats').visible, false);
+});

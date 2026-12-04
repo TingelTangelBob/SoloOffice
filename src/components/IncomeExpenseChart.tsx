@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useElementWidth } from '../hooks/useElementWidth';
 import type { IncomeExpensePoint } from '../utils/dashboardMetrics';
+import { EXPENSE_COLOR } from './CategoryBreakdownList';
 
 const CHART_HEIGHT = 180;
 const PADDING = { top: 10, right: 8, bottom: 24, left: 48 };
@@ -62,7 +63,7 @@ export function IncomeExpenseChart({ points, formatValue, ariaLabel }: {
             <g key={point.key}>
               {activeIndex === index && <rect x={center - band / 2} y={PADDING.top} width={band} height={plotHeight} fill="var(--dashboard-chart-grid)" opacity={0.5} />}
               <rect className="chart-area-reveal" x={center - barWidth - 1} y={y(point.income)} width={barWidth} height={baseline - y(point.income)} rx={2} fill="var(--dashboard-chart-line)" />
-              <rect className="chart-area-reveal" x={center + 1} y={y(point.expenses)} width={barWidth} height={baseline - y(point.expenses)} rx={2} fill="var(--dashboard-chart-axis)" opacity={0.55} />
+              <rect className="chart-area-reveal" x={center + 1} y={y(point.expenses)} width={barWidth} height={baseline - y(point.expenses)} rx={2} fill={EXPENSE_COLOR} opacity={0.85} />
               {showLabel && <text x={center} y={CHART_HEIGHT - 8} textAnchor="middle" fontSize={11} fill="var(--dashboard-chart-axis)">{point.shortLabel}</text>}
               <rect x={center - band / 2} y={0} width={band} height={CHART_HEIGHT} fill="transparent"
                 onMouseEnter={() => setActiveIndex(index)} onClick={() => setActiveIndex(index)} />
@@ -82,7 +83,7 @@ export function IncomeExpenseChart({ points, formatValue, ariaLabel }: {
       )}
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pb-1 text-[11px] text-gray-500">
         <span className="inline-flex items-center gap-1.5"><i className="h-2 w-3 rounded-sm" style={{ backgroundColor: 'var(--dashboard-chart-line)' }} />Einnahmen</span>
-        <span className="inline-flex items-center gap-1.5"><i className="h-2 w-3 rounded-sm opacity-60" style={{ backgroundColor: 'var(--dashboard-chart-axis)' }} />Ausgaben</span>
+        <span className="inline-flex items-center gap-1.5"><i className="h-2 w-3 rounded-sm opacity-85" style={{ backgroundColor: EXPENSE_COLOR }} />Ausgaben</span>
       </div>
       <ul className="sr-only">
         {points.map(point => <li key={point.key}>{`${point.label}: Einnahmen ${formatValue(point.income)}, Ausgaben ${formatValue(point.expenses)}`}</li>)}
