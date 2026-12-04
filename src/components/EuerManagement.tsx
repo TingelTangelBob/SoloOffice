@@ -15,6 +15,7 @@ import {
   History,
   Info,
   Landmark,
+  EyeOff,
   Loader2,
   Pencil,
   Plus,
@@ -215,6 +216,14 @@ const dismissedPurchaseMatchesKey = (workspaceId: string | null | undefined) => 
 function readDismissedPurchaseMatches(workspaceId: string | null | undefined): string[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(dismissedPurchaseMatchesKey(workspaceId)) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch { return []; }
+}
+
+const dismissedHintsKey = (workspaceId: string | null | undefined) => `solooffice:euer-hints-dismissed:${workspaceId ?? 'none'}`;
+function readDismissedHints(workspaceId: string | null | undefined): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(dismissedHintsKey(workspaceId)) || '[]');
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
   } catch { return []; }
 }
@@ -551,6 +560,14 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   }), { smallBusiness: isSmallBusiness, depreciation }), [entriesById, isSmallBusiness, linkedPurchaseIds]);
   // Ausgaben, die wie der Kauf einer Anlage aus dem Anlagenverzeichnis aussehen, aber nicht verknüpft sind (sonst doppelt: Ausgabe und AfA).
   const [dismissedPurchaseMatches, setDismissedPurchaseMatches] = useState<string[]>(() => readDismissedPurchaseMatches(workspaceId));
+  const [dismissedHints, setDismissedHints] = useState<string[]>(() => readDismissedHints(workspaceId));
+  const [showDismissedHints, setShowDismissedHints] = useState(false);
+  const setHintDismissed = (keys: string[], dismissed: boolean) => {
+    const next = dismissed ? Array.from(new Set([...dismissedHints, ...keys])) : dismissedHints.filter(key => !keys.includes(key));
+    setDismissedHints(next);
+    if (!next.length) setShowDismissedHints(false);
+    try { localStorage.setItem(dismissedHintsKey(workspaceId), JSON.stringify(next)); } catch { /* Ausblenden gilt dann nur bis zum Neuladen. */ }
+  };
   useEffect(() => { setDismissedPurchaseMatches(readDismissedPurchaseMatches(workspaceId)); }, [workspaceId]);
   const purchaseCandidates = useMemo(() => {
     const assetsById = new Map(fixedAssets.map(asset => [asset.id, asset]));
@@ -730,8 +747,11 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   // auf der Seite nicht noch einmal auf; die Exporte enthalten sie weiterhin.
   const screenCheckHints = useMemo(() => {
     const hints: Array<{ key: string; text: string; entry?: EuerEntry; invoiceId?: string }> = [];
+    // Ein Beleg zählt als verknüpft, wenn die Buchung aus ihm entstanden ist oder er auf die Buchung zeigt.
+    const entryIdsWithReceipt = new Set(receipts.map(receipt => receipt.linkedEuerEntryId).filter((id): id is string => Boolean(id)));
     activeEntries.forEach(entry => {
-      if (!entry.notes?.trim() && entry.sourceType !== 'invoice_payment') hints.push({ key: `${entry.id}-notes`, entry, text: `„${entry.description}“ hat weder eine Notiz noch einen verknüpften Beleg. Ergänzen Sie einen Hinweis, damit die Buchung nachvollziehbar bleibt.` });
+      const hasReceipt = (entry.sourceType === 'receipt' && Boolean(entry.sourceId)) || entryIdsWithReceipt.has(entry.id);
+      if (!entry.notes?.trim() && !hasReceipt && entry.sourceType !== 'invoice_payment') hints.push({ key: `${entry.id}-notes`, entry, text: `„${entry.description}“ hat weder eine Notiz noch einen verknüpften Beleg. Ergänzen Sie einen Hinweis, damit die Buchung nachvollziehbar bleibt.` });
       if (entry.entryType === 'expense' && entry.category === 'other_expense') hints.push({ key: `${entry.id}-category`, entry, text: `„${entry.description}“ steht noch in der allgemeinen Kategorie „Sonstige Betriebsausgaben“. Eine genauere Kategorie erleichtert die Auswertung und den Export.` });
       if (entry.sourceType === 'invoice_payment' && !entry.sourceId) hints.push({ key: `${entry.id}-unlinked`, entry, text: `„${entry.description}“ ist als Rechnungszahlung erfasst, aber keiner Rechnung zugeordnet.` });
     });
@@ -740,7 +760,10 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       if (paidAmount > Number(invoice.total || 0) + 0.01) hints.push({ key: `${invoice.id}-overpaid`, invoiceId: invoice.id, text: `Rechnungszahlungen zu ${invoice.invoiceNumber} überschreiten den Rechnungsbetrag.` });
     });
     return hints;
-  }, [activeEntries, invoiceOptions, paymentTotals]);
+  }, [activeEntries, invoiceOptions, paymentTotals, receipts]);
+  // Ausgeblendete Hinweise bleiben in den Exporten (checkHints) und lassen sich wieder einblenden.
+  const visibleScreenHints = useMemo(() => screenCheckHints.filter(hint => !dismissedHints.includes(hint.key)), [screenCheckHints, dismissedHints]);
+  const hiddenScreenHints = useMemo(() => screenCheckHints.filter(hint => dismissedHints.includes(hint.key)), [screenCheckHints, dismissedHints]);
   const checkHints = useMemo(() => {
     const gapHints = invoiceOptions.flatMap(invoice => {
       const remaining = getRemainingAmount(invoice);
@@ -749,7 +772,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     return [...screenCheckHints.map(hint => hint.text), ...gapHints];
   }, [screenCheckHints, invoiceOptions, formatAmount, getRemainingAmount]);
   // Pauschalenhinweise stehen zuerst; sie beziehen auch Fixkosten und Planwerte ein.
-  const displayHints = useMemo(() => [...allowanceIssues.map((issue, index) => ({ key: `allowance-${index}-${issue.message}`, text: issue.message } as { key: string; text: string; entry?: EuerEntry; invoiceId?: string })), ...screenCheckHints], [allowanceIssues, screenCheckHints]);
+  const displayHints = useMemo(() => [...allowanceIssues.map((issue, index) => ({ key: `allowance-${index}-${issue.message}`, text: issue.message } as { key: string; text: string; entry?: EuerEntry; invoiceId?: string })), ...visibleScreenHints], [allowanceIssues, visibleScreenHints]);
 
   const openNew = () => { setQuickExpenseMonth(null); setDraft(emptyDraft()); setDialogEntry(null); setError(''); };
   const openExpenseForMonth = (month: number) => {
@@ -1401,15 +1424,25 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       <p className="pb-1 pt-2 text-xs text-gray-500">Bis zur Buchung zählen diese Pauschalen nur zur Prognose.</p>
     </HintPanel>}
 
-    {displayHints.length > 0 && <HintPanel icon={AlertTriangle} tone="warning" title="Prüfhinweise" count={displayHints.length} summary="Diese Hinweise helfen bei der Vorbereitung und ersetzen keine steuerliche Prüfung.">
-      <ul className="divide-y divide-gray-200 text-sm text-gray-700">{displayHints.slice(0, 6 + allowanceIssues.length).map(hint => (
+    {(displayHints.length > 0 || hiddenScreenHints.length > 0) && <HintPanel icon={AlertTriangle} tone="warning" title="Prüfhinweise" count={displayHints.length || undefined} summary="Diese Hinweise helfen bei der Vorbereitung und ersetzen keine steuerliche Prüfung.">
+      {displayHints.length > 0 && <ul className="divide-y divide-gray-200 text-sm text-gray-700">{displayHints.slice(0, 6 + allowanceIssues.length).map(hint => (
         <li key={hint.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2">
           <span className="min-w-0 flex-1 basis-64">{hint.text}</span>
           {hint.entry && can('data.write') && hint.entry.sourceType !== 'vat_payment' && <button type="button" onClick={() => openEdit(hint.entry!)} className="action-icon-button shrink-0" aria-label="Buchung bearbeiten" title="Buchung bearbeiten"><Pencil className="h-4 w-4" /></button>}
           {hint.invoiceId && <button type="button" onClick={() => onNavigate?.('invoices')} className="action-icon-button shrink-0" aria-label="Rechnungen öffnen" title="Rechnungen öffnen"><ArrowRight className="h-4 w-4" /></button>}
+          {!hint.key.startsWith('allowance-') && <button type="button" onClick={() => setHintDismissed([hint.key], true)} className="action-icon-button shrink-0" aria-label="Hinweis ausblenden" title="Ausblenden (bleibt im Export)"><EyeOff className="h-4 w-4" /></button>}
         </li>
-      ))}</ul>
-      {screenCheckHints.length > 6 && <p className="pb-1 text-xs text-gray-500">Weitere Hinweise sind im Steuerberater-Export enthalten.</p>}
+      ))}</ul>}
+      {visibleScreenHints.length > 6 && <p className="pb-1 text-xs text-gray-500">Weitere Hinweise sind im Steuerberater-Export enthalten.</p>}
+      {hiddenScreenHints.length > 0 && <div className="pt-2 text-xs text-gray-500">
+        <button type="button" onClick={() => setShowDismissedHints(open => !open)} aria-expanded={showDismissedHints} className="font-medium text-primary-custom hover:underline">{showDismissedHints ? 'Ausgeblendete Hinweise verbergen' : (hiddenScreenHints.length === 1 ? '1 ausgeblendeten Hinweis anzeigen' : `${hiddenScreenHints.length} ausgeblendete Hinweise anzeigen`)}</button>
+        {showDismissedHints && <ul className="mt-2 divide-y divide-gray-200 text-sm text-gray-600">
+          {hiddenScreenHints.map(hint => <li key={hint.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2">
+            <span className="min-w-0 flex-1 basis-64">{hint.text}</span>
+            <button type="button" onClick={() => setHintDismissed([hint.key], false)} className="action-button shrink-0">Wieder einblenden</button>
+          </li>)}
+        </ul>}
+      </div>}
     </HintPanel>}
 
     {incompleteSummaryCount > 0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{incompleteSummaryNotice}</p>}
