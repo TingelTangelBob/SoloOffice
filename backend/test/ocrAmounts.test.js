@@ -103,3 +103,105 @@ test('Tausendertrennzeichen und englisches Format', () => {
   assert.equal(parseExtractedData('Firma\nGesamtbetrag 1.234,56 €\n').grossAmount, 1234.56);
   assert.equal(parseExtractedData('Company\nTotal 1,234.56 EUR\n').grossAmount, 1234.56);
 });
+
+test('Zahlungsbeleg trennt Zahlungsdatum vom Belegdatum', () => {
+  const data = parseExtractedData(`Zahlungsbeleg
+Rechnungsnummer TEST-2026-41
+Belegnummer 1234-5678
+Bezahlt am 22. Juli 2026
+Northstar AI PTE. LTD. Rechnungsempfänger
+Account Top-up 1 10,00 $ 0% 10,00 $
+Summe 10,00 $
+Abgebucht 9,12 € mit 1 USD = 0,912 EUR`);
+  assert.equal(data.vendorName, 'Northstar AI PTE. LTD.');
+  assert.equal(data.documentDate, undefined);
+  assert.equal(data.documentNumber, 'TEST-2026-41');
+  assert.equal(data.suggestedCategory, 'software');
+  assert.equal(data.grossAmount, undefined);
+  assert.equal(data.currency, undefined);
+  assert.match(data.warnings.join(' '), /Mehrere Währungen/);
+});
+
+test('Mahnschreiben erkennt Absender, einzelne Rechnungsnummer und Gesamtforderung mit Hinweis', () => {
+  const data = parseExtractedData(`The Global Language of Business
+Barcode Germany GmbH, Postfach 123, 12345 Musterstadt Mahnschreiben 2
+Nummer MS-26-123456
+Datum 04.05.2026
+Rechnungskonto D123456
+Rechnung stufe Datum Fällig Währung Forderung Zahlung Saldo
+RG-26-123456 2 06.03.2026 20.03.2026 EUR 71,40 0,00 71,40
+Saldo fällig EUR 71,40 0,00 71,40
+Währung Restforderung Mahngebühren Gesamtforderung
+EUR 71,40 10,00 81,40
+Musterstadt Telefon 01234 5678
+Inkassobüro
+Barcode %"$&`);
+  assert.equal(data.vendorName, 'Barcode Germany GmbH');
+  assert.equal(data.documentNumber, 'RG-26-123456');
+  assert.equal(data.documentDate, '2026-05-04');
+  assert.equal(data.grossAmount, 81.4);
+  assert.equal(data.netAmount, undefined);
+  assert.equal(data.taxAmount, undefined);
+  assert.equal(data.suggestedCategory, 'other_expense');
+  assert.match(data.warnings.join(' '), /Mahngebühren/);
+});
+
+test('Bei mehreren Rechnungen einer Mahnung wird keine Nummer geraten', () => {
+  const data = parseExtractedData(`Gläubiger GmbH\nRechnung Stufe Datum Fällig Währung\nRG-2026-001 2 01.03.2026 10.03.2026\nRG-2026-002 2 02.03.2026 11.03.2026`);
+  assert.equal(data.documentNumber, undefined);
+});
+
+test('Ungültige ausgeschriebene Daten werden nicht übernommen', () => {
+  assert.equal(parseExtractedData('Test GmbH\nBezahlt am 31. Februar 2026').documentDate, undefined);
+});
+
+
+test('Ein später genannter Rechnungsempfänger ersetzt den Absender nicht', () => {
+  const data = parseExtractedData('Example Services\nRechnungsempfänger\nBeispiel GmbH\nGesamtbetrag 10,00 EUR');
+  assert.equal(data.vendorName, 'Example Services');
+});
+
+
+test('Rechnungsnummer mit Raute hat Vorrang vor Fließtext', () => {
+  const data = parseExtractedData('Hosting GmbH\nIhre Rechnung #1358798\nWebspace\nAngaben Ihrer Kunden- & Rechnungsnummer auf das Konto\nGesamtbetrag 12,00 EUR');
+  assert.equal(data.documentNumber, '1358798');
+  assert.equal(data.suggestedCategory, 'software');
+  assert.equal(parseExtractedData('Anbieter\nAngaben Ihrer Rechnungsnummer auf das Konto').documentNumber, undefined);
+});
+
+
+test('Ausgeschriebenes Rechnungsdatum wird erkannt, Zahlungsdatum nicht als Belegdatum ausgegeben', () => {
+  assert.equal(parseExtractedData('Test GmbH\nRechnungsdatum 22. Juli 2026\nBezahlt am 23. Juli 2026').documentDate, '2026-07-22');
+  assert.equal(parseExtractedData('Test GmbH\nBezahlt am 22. Juli 2026').documentDate, undefined);
+});
+
+test('Zahlungsziel wird weder als Belegdatum noch als Belegnummer übernommen', () => {
+  const data = parseExtractedData('Preisheft Verlag GmbH\nRechnungsnummer 92026-114140 Zahlungsziel 14 Tage\nRechnungsdatum 01.05.2026\nZahlungsziel 15.05.2026\nGesamtbetrag 12,00 EUR');
+  assert.equal(data.documentNumber, '92026-114140');
+  assert.equal(data.documentDate, '2026-05-01');
+});
+
+test('Ein Zahlungsziel ohne Rechnungsdatum ergibt kein Belegdatum', () => {
+  const data = parseExtractedData('Preisheft Verlag GmbH\nZahlungsziel 15.05.2026\nGesamtbetrag 12,00 EUR');
+  assert.equal(data.documentDate, undefined);
+});
+
+test('Parkett ist keine Fahrzeugkosten-Kategorie', () => {
+  const data = parseExtractedData('Parkett Meister GmbH\nRechnungsnummer 1001\nParkettversiegelung\nGesamtbetrag 120,00 EUR');
+  assert.notEqual(data.suggestedCategory, 'vehicle');
+});
+
+
+test('Tabellenkopf trennt Rechnungsdatum und Zahlungsziel', () => {
+  const data = parseExtractedData(`Dienstleister GmbH
+Rechnungsnummer     Zahlungsziel     Leistungszeitraum          Kundennummer     Rechnungsdatum
+92026-123456        26.09.2026       25.09.2026 - 25.10.2026   1234567         25.09.2026
+Gesamtbetrag 22,37 EUR`);
+  assert.equal(data.documentNumber, '92026-123456');
+  assert.equal(data.documentDate, '2026-09-25');
+});
+
+test('Unklare Tabellenwerte werden nicht als Belegdatum geraten', () => {
+  const data = parseExtractedData('Dienstleister GmbH\nRechnungsnummer Zahlungsziel Leistungszeitraum Rechnungsdatum\n92026-123456 26.09.2026 25.09.2026 - 25.10.2026 25.09.2026');
+  assert.equal(data.documentDate, undefined);
+});

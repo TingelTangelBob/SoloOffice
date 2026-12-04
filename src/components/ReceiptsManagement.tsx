@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCustomers } from '../context/CustomerContext';
 import { useInvoices } from '../context/InvoiceContext';
 import { apiService } from '../services/api';
-import type { EuerEntryPayload, EuerVatFields, IncomingEInvoice, Receipt, ReceiptExtractedData } from '../types';
+import type { EuerEntryCategory, EuerEntryPayload, EuerVatFields, IncomingEInvoice, Receipt, ReceiptExtractedData } from '../types';
 import { formatFileSize } from '../utils/fileUtils';
 import { formatCurrency, formatDate, getNumberLocale, parseLocalizedNumber } from '../utils/formatters';
 import { RECEIPT_UPLOAD_ACCEPT, uploadReceiptFiles } from '../utils/receiptUpload';
@@ -61,6 +61,15 @@ export interface ReceiptsManagementHandle {
   /** Lädt Dateien hoch, die per Drag and Drop abgelegt wurden. */
   uploadFiles: (files: File[]) => Promise<void>;
 }
+
+/** Kategorien für Belege; Reihenfolge und Bezeichnungen wie in der Einzelbearbeitung. */
+const RECEIPT_CATEGORY_OPTIONS: ReadonlyArray<readonly [string, string]> = [
+  ['materials', 'Material und Waren'], ['office', 'Bürobedarf'], ['software', 'Software, Hosting und Lizenzen'],
+  ['telecommunications', 'Telefon und Internet'], ['travel', 'Reisekosten'], ['vehicle', 'Fahrzeugkosten'],
+  ['marketing', 'Werbung und Marketing'], ['professional_services', 'Fremdleistungen'], ['insurance', 'Versicherungen'],
+  ['bank_fees', 'Bankgebühren'], ['rent', 'Miete und Raumkosten'], ['memberships', 'Kammern und Verbände'],
+  ['other_expense', 'Sonstige Betriebsausgaben'],
+];
 
 type EditableReceiptField = 'vendorName' | 'documentDate' | 'documentNumber' | 'netAmount' | 'taxAmount' | 'grossAmount' | 'taxRate' | 'currency' | 'suggestedCategory';
 
@@ -178,14 +187,14 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [billingReceipt, setBillingReceipt] = useState<Receipt | null>(null);
   // Zahlungsdatum und Vorsteuerabzug für die EÜR-Ausgabe; werden im Prüfdialog unter „Verwendung“ gewählt.
-  const [euerPaidOn, setEuerPaidOn] = useState(() => new Date().toISOString().slice(0, 10));
+  const [euerPaidOn, setEuerPaidOn] = useState('');
   const [euerDeductible, setEuerDeductible] = useState(true);
   const [recurringReceipt, setRecurringReceipt] = useState<Receipt | null>(null);
   const [statusFilter, setStatusFilter] = useState<ReceiptStatusFilter>('open');
   // Auswahl für Sammelaktionen (Schlüssel der Listenzeilen).
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
-  const [bulkConfirming, setBulkConfirming] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkCategorySaving, setBulkCategorySaving] = useState(false);
   const [sortState, setSortState] = useState<SortState>({ key: 'date', direction: 'desc' });
   const today = useMemo(localToday, []);
   const activeWorkspace = useRef(workspaceId);
@@ -440,7 +449,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
       const detail = receipt.content ? receipt : await apiService.getReceipt(receipt.id);
       setSelectedReceipt(detail);
       setReviewAction('euer');
-      setEuerPaidOn(new Date().toISOString().slice(0, 10));
+      setEuerPaidOn('');
       setEuerDeductible(true);
       setOriginalReviewData({ ...(detail.extractedData || {}) });
       setOcrReviewData({ ...(detail.ocrExtractedData || detail.extractedData || {}) });
@@ -496,8 +505,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
   };
 
   const buildEuerDraft = (receipt: Receipt, data: ReceiptExtractedData, options?: { entryDate?: string; deductible?: boolean }): EuerDraft => {
-    const today = new Date();
-    const entryDate = options?.entryDate || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const entryDate = options?.entryDate || '';
     const gross = Number(data.grossAmount ?? data.netAmount ?? 0);
     // Kleinunternehmer (§ 19): kein Steuersatz und keine Umsatzsteuer aus der Erkennung übernehmen.
     const smallBusiness = company.isSmallBusiness === true;
@@ -532,6 +540,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
   /** Prüft den Entwurf und baut die EÜR-Buchung; gemeinsam für den Einzeldialog und die Sammelbestätigung. */
   const buildEuerPayload = (draft: EuerDraft): { payload?: EuerEntryPayload; error?: string } => {
     const { receipt, vatFields } = draft;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.entryDate)) return { error: 'Bitte das tatsächliche Zahlungsdatum eintragen oder den Beleg später einem Kontoumsatz zuordnen.' };
     const amount = normalizeOptionalNumber(draft.amount, locale, company.numberFormat);
     if (amount === undefined || amount < 0) return { error: 'Bitte einen gültigen Bruttobetrag erfassen.' };
     const vatError = validateVatAmounts({ entryType: 'expense', amount, ...vatFields });
@@ -561,6 +570,11 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
     try {
       const updated = await persistReview();
       if (!updated) return;
+      if (!euerPaidOn) {
+        setSelectedReceipt(null);
+        setNotice('Beleg gespeichert. Ordnen Sie ihn im EÜR-Assistenten einem Kontoumsatz zu; dessen Datum wird als Zahlungsdatum übernommen.');
+        return;
+      }
       const { payload, error: draftError } = buildEuerPayload(buildEuerDraft(updated, updated.extractedData, { entryDate: euerPaidOn, deductible: euerDeductible }));
       if (!payload) { setError(draftError || 'Die EÜR-Ausgabe konnte nicht angelegt werden.'); return; }
       const result = await apiService.createEuerEntryFromReceipt(updated.id, payload);
@@ -635,66 +649,48 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
   const amountCellClass = (severity: 'error' | 'warning' | undefined) => (severity === 'error'
     ? 'text-rose-700 font-medium'
     : severity === 'warning' ? 'text-amber-700' : 'text-gray-700');
-  // Direkt bestätigen lässt sich nur, was erkannt, plausibel und noch nicht in der EÜR ist.
-  const canConfirmDirectly = (receipt: Receipt) => canWrite && receipt.ocrStatus === 'completed' && !receipt.linkedEuerEntryId
-    && receipt.extractedData?.grossAmount != null && Number(receipt.extractedData.grossAmount) >= 0
-    && !checkReceiptData(receipt.extractedData || {}, today).some(issue => issue.severity === 'error');
   const selectedRows = filteredRows.filter(row => selectedKeys.includes(row.key));
   const toggleRowSelection = (key: string, checked: boolean) => setSelectedKeys(current => checked ? [...current.filter(item => item !== key), key] : current.filter(item => item !== key));
   const selectAllRows = (checked: boolean) => setSelectedKeys(checked ? filteredRows.map(row => row.key) : []);
 
-  // Sammelbestätigung: übernimmt alle geeigneten Belege der Auswahl als EÜR-Ausgabe.
-  const confirmSelected = async () => {
-    // Nur Belege, deren EÜR-Buchung die Steuerprüfung besteht; alles andere bleibt zur Einzelprüfung.
-    const eligible = selectedRows.flatMap(row => row.receipt && canConfirmDirectly(row.receipt)
-      && buildEuerPayload(buildEuerDraft(row.receipt, row.receipt.extractedData || {})).payload ? [row.receipt] : []);
-    const skipped = selectedRows.length - eligible.length;
-    // Übersprungenes mit Grund nennen, damit klar ist, was noch zu tun ist.
-    const eligibleIds = new Set(eligible.map(receipt => receipt.id));
-    const skippedRows = selectedRows.filter(row => !(row.receipt && eligibleIds.has(row.receipt.id)));
-    const eInvoiceCount = skippedRows.filter(row => row.kind === 'einvoice').length;
-    const alreadyConfirmedCount = skippedRows.filter(row => row.receipt?.linkedEuerEntryId).length;
-    const conspicuousCount = skipped - eInvoiceCount - alreadyConfirmedCount;
-    const skippedParts = [
-      eInvoiceCount ? `${eInvoiceCount} ${eInvoiceCount === 1 ? 'E-Rechnung' : 'E-Rechnungen'}` : '',
-      alreadyConfirmedCount ? `${alreadyConfirmedCount} bereits ${alreadyConfirmedCount === 1 ? 'bestätigter Beleg' : 'bestätigte Belege'}` : '',
-      conspicuousCount ? `${conspicuousCount} ${conspicuousCount === 1 ? 'Beleg' : 'Belege'} mit auffälligen oder fehlenden Werten` : '',
-    ].filter(Boolean);
-    const skippedText = skippedParts.length
-      ? `Nicht übernommen: ${skippedParts.join(', ')}.${conspicuousCount ? ' Diese bitte einzeln prüfen und korrigieren.' : ''}`
-      : '';
-    if (eligible.length === 0) {
-      setNotice('');
-      setError(`Aus der Auswahl lässt sich nichts bestätigen. ${skippedText}`.trim());
-      return;
-    }
-    const confirmed = await confirm({
-      title: `${eligible.length === 1 ? '1 Beleg' : `${eligible.length} ${receiptLabel}`} bestätigen`,
-      message: `${eligible.length === 1 ? 'Der Beleg wird' : 'Die Belege werden'} mit den erkannten Werten als EÜR-Ausgabe übernommen und gelten danach als bestätigt.${skippedText ? `\n\n${skippedText}` : ''}`,
-      confirmText: 'Bestätigen',
-    });
-    if (!confirmed) return;
-    setBulkConfirming(true); setError(''); setNotice('');
+  // Bei verknüpften Belegen wird auch die bestehende EÜR-Ausgabe angepasst.
+  const applyBulkCategory = async (category: string) => {
+    if (!category) return;
+    const targets = selectedRows.flatMap(row => row.receipt ? [row.receipt] : []);
+    if (!targets.length) { setError('Die Kategorie lässt sich nur für Belege setzen. E-Rechnungen bleiben unverändert.'); return; }
+    setBulkCategorySaving(true); setError(''); setNotice('');
     const targetWorkspace = workspaceId;
-    let done = 0;
+    let saved = 0;
     const problems: string[] = [];
-    for (const receipt of eligible) {
-      const { payload, error: draftError } = buildEuerPayload(buildEuerDraft(receipt, receipt.extractedData || {}));
-      if (!payload) { problems.push(`„${receipt.name}“: ${draftError}`); continue; }
-      try {
-        const result = await apiService.createEuerEntryFromReceipt(receipt.id, payload);
-        if (activeWorkspace.current !== targetWorkspace) return;
-        updateReceiptInState(result.receipt);
-        done += 1;
-      } catch (linkError) {
-        problems.push(`„${receipt.name}“: ${linkError instanceof Error ? linkError.message : 'nicht übernommen'}`);
+    try {
+      const entries = targets.some(receipt => receipt.linkedEuerEntryId) ? await apiService.getEuerEntries() : [];
+      for (const receipt of targets) {
+        let entryUpdated = false;
+        try {
+          if (receipt.linkedEuerEntryId) {
+            const entry = entries.find(item => item.id === receipt.linkedEuerEntryId && item.sourceType === 'receipt' && item.sourceId === receipt.id && (item.status || 'active') === 'active');
+            if (!entry) throw new Error('Die verknüpfte aktive EÜR-Ausgabe wurde nicht gefunden.');
+            await apiService.updateEuerEntry(entry.id, { category: category as EuerEntryCategory });
+            entryUpdated = true;
+          }
+          const updated = await apiService.updateReceipt(receipt.id, { extractedData: { ...(receipt.extractedData || {}), suggestedCategory: category as EuerEntryCategory } });
+          if (activeWorkspace.current !== targetWorkspace) return;
+          setReceipts(current => current.map(item => item.id === updated.id ? updated : item));
+          saved += 1;
+        } catch (saveError) {
+          problems.push(`„${receipt.name}“: ${entryUpdated ? 'EÜR-Ausgabe geändert, Beleg nicht gespeichert. ' : ''}${saveError instanceof Error ? saveError.message : 'Änderung fehlgeschlagen.'}`);
+        }
       }
+      const skipped = selectedRows.length - targets.length;
+      if (problems.length) setError(`${saved} gespeichert, ${problems.length} nicht vollständig geändert. ${problems.join(' ')}`);
+      else setNotice(`Kategorie für ${saved === 1 ? '1 Beleg' : `${saved} Belege`} und gegebenenfalls verknüpfte EÜR-Ausgaben geändert.${skipped ? ` ${skipped} E-Rechnungen blieben unverändert.` : ''}`);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Die EÜR-Ausgaben konnten nicht geladen werden.');
+    } finally {
+      if (activeWorkspace.current === targetWorkspace) setBulkCategorySaving(false);
     }
-    setBulkConfirming(false);
-    setSelectedKeys([]);
-    if (done) setNotice(`${done === 1 ? '1 Beleg' : `${done} ${receiptLabel}`} bestätigt und als EÜR-Ausgabe übernommen.${skipped ? ` ${skipped} übersprungen.` : ''}`);
-    if (problems.length) setError(problems.join(' '));
   };
+
   // Sammellöschen: nur echte Belege; E-Rechnungen werden archiviert und nicht gelöscht.
   const deleteSelected = async () => {
     const deletable = selectedRows.flatMap(row => row.receipt ? [row.receipt] : []);
@@ -828,20 +824,32 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
               allSelected={filteredRows.length > 0 && selectedRows.length === filteredRows.length}
               onSelectAll={selectAllRows}
             >
+              <label className="inline-flex items-center">
+                <select
+                  aria-label="Kategorie für ausgewählte Belege setzen"
+                  value=""
+                  disabled={!canWrite || bulkCategorySaving || bulkDeleting || selectedRows.length === 0}
+                  onChange={event => void applyBulkCategory(event.target.value)}
+                  className="form-input form-input-compact !py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="">Kategorie setzen …</option>
+                  {RECEIPT_CATEGORY_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
               <button
                 type="button"
-                onClick={() => void confirmSelected()}
-                disabled={bulkConfirming || !canWrite}
+                onClick={() => onNavigate?.('euer-start')}
+                disabled={!onNavigate || !canWrite}
                 className="action-button !min-h-8 !py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-                title="Ausgewählte Belege mit den erkannten Werten als EÜR-Ausgabe übernehmen"
+                title="Kontoauszug im EÜR-Assistenten zuordnen"
               >
-                {bulkConfirming ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}
-                Alle bestätigen
+                <CheckCheck className="h-4 w-4" />
+                Kontoauszug zuordnen
               </button>
               <button
                 type="button"
                 onClick={() => void deleteSelected()}
-                disabled={bulkDeleting || bulkConfirming || !canWrite}
+                disabled={bulkDeleting || !canWrite}
                 className="action-icon-button text-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
                 title="Ausgewählte Belege löschen"
                 aria-label="Ausgewählte Belege löschen"
@@ -1001,13 +1009,18 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
               {reviewAction === 'euer' && (
                 <button
                   type="button"
-                  onClick={() => void saveAndCreateEuerEntry()}
+                  onClick={() => selectedReceipt.linkedEuerEntryId ? void persistAndContinue(() => setNotice('Belegdaten gespeichert. Die verknüpfte EÜR-Buchung bleibt unverändert.')) : void saveAndCreateEuerEntry()}
                   className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={Boolean(selectedReceipt.linkedEuerEntryId) || savingReview || busyId === selectedReceipt.id || reviewErrors.length > 0}
+                  disabled={savingReview || busyId === selectedReceipt.id || reviewErrors.length > 0}
                   title={reviewErrors.length > 0 ? 'Bitte zuerst die rot markierten Werte korrigieren.' : undefined}
                 >
                   <Link2 className="h-4 w-4" />
-                  {selectedReceipt.linkedEuerEntryId ? 'Bereits in EÜR' : 'Als EÜR-Ausgabe vorbereiten'}
+                  {selectedReceipt.linkedEuerEntryId ? 'Belegdaten speichern' : euerPaidOn ? 'Als EÜR-Ausgabe übernehmen' : 'Beleg für Zuordnung speichern'}
+                </button>
+              )}
+              {reviewAction === 'euer' && selectedReceipt.linkedEuerEntryId && onNavigate && (
+                <button type="button" onClick={() => void persistAndContinue(updated => onNavigate('euer', `edit:${updated.linkedEuerEntryId}`))} disabled={savingReview || reviewErrors.length > 0} className="action-button min-h-11">
+                  <Pencil className="h-4 w-4" />EÜR-Buchung bearbeiten
                 </button>
               )}
               {reviewAction === 'recurring' && (
@@ -1069,11 +1082,12 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
                   );
                 })}
               </div>
-              {reviewAction === 'euer' && (
+              {reviewAction === 'euer' && !selectedReceipt.linkedEuerEntryId && (
                 <div className="mt-3 flex flex-wrap items-end gap-x-6 gap-y-3">
                   <label htmlFor="receipt-paid-on" className="block text-sm font-medium text-gray-700">
                     Zahlungsdatum
                     <input id="receipt-paid-on" type="date" value={euerPaidOn} onChange={event => setEuerPaidOn(event.target.value)} className="form-input form-input-compact mt-1 block w-44" />
+                    <span className="mt-1 block font-normal text-gray-500">Optional: Sonst wird das Datum bei der Kontoauszugszuordnung übernommen.</span>
                   </label>
                   {(normalizedReview.taxRate ?? 0) > 0 && company.isSmallBusiness !== true && (
                     <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-gray-700">
@@ -1084,6 +1098,8 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
                 </div>
               )}
             </section>
+
+            {reviewAction === 'euer' && selectedReceipt.linkedEuerEntryId && <p className="text-sm text-gray-600">Belegdaten und EÜR-Buchung werden getrennt gespeichert. Die Buchung können Sie direkt über „EÜR-Buchung bearbeiten“ öffnen.</p>}
 
             {(reviewIssues.length > 0 || ocrWarnings.length > 0) && (
               <div id="receipt-check-summary" role="alert" className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
@@ -1125,7 +1141,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
                   <select id="receipt-category" value={reviewData.suggestedCategory || 'other_expense'} onChange={event => updateReviewField('suggestedCategory', event.target.value)} className={fieldClassName('suggestedCategory')}>
                     <option value="materials">Material und Waren</option>
                     <option value="office">Bürobedarf</option>
-                    <option value="software">Software und Lizenzen</option>
+                    <option value="software">Software, Hosting und Lizenzen</option>
                     <option value="telecommunications">Telefon und Internet</option>
                     <option value="travel">Reisekosten</option>
                     <option value="vehicle">Fahrzeugkosten</option>

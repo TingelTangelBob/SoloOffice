@@ -25,7 +25,7 @@
             : snapshot.theme;
           root.dataset.theme = theme;
           root.style.colorScheme = theme;
-          root.style.backgroundColor = theme === 'dark' ? '#0a0a0b' : '#f6f6f7';
+          root.style.backgroundColor = theme === 'dark' ? '#1a1d23' : '#f6f6f7';
           for (const name of ['--primary-color', '--primary-light', '--primary-medium', '--primary-text-color', '--secondary-color', '--secondary-light', '--secondary-text-color', '--primary-on-surface', '--accent-tint', '--accent-edge']) {
             if (typeof snapshot[name] === 'string') root.style.setProperty(name, snapshot[name]);
           }

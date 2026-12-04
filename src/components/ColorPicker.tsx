@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { Check } from 'lucide-react';
+import { isUsableAccentColor } from '../utils/accentColor';
 
 interface ColorPickerProps {
   label: string;
@@ -18,8 +19,6 @@ const SWATCHES = [
   '#db2777',
   '#c2410c',
   '#b45309',
-  '#334155',
-  '#111827',
 ];
 
 function normalizeHex(raw: string): string | null {
@@ -48,7 +47,7 @@ export function ColorPicker({ label, value, onChange, defaultColor, hint }: Colo
 
   const commitHex = () => {
     const normalized = normalizeHex(hexDraft);
-    if (!normalized) {
+    if (!normalized || !isUsableAccentColor(normalized)) {
       setHexError(true);
       return;
     }
@@ -95,6 +94,12 @@ export function ColorPicker({ label, value, onChange, defaultColor, hint }: Colo
             type="color"
             value={safeValue}
             onChange={(event) => {
+              // Zu dunkle Farben werden nicht übernommen, sonst färbt die Farbe die ganze Oberfläche.
+              if (!isUsableAccentColor(event.target.value)) {
+                setHexDraft(event.target.value);
+                setHexError(true);
+                return;
+              }
               onChange(event.target.value);
               setHexDraft(event.target.value);
               setHexError(false);
@@ -162,7 +167,7 @@ export function ColorPicker({ label, value, onChange, defaultColor, hint }: Colo
             aria-describedby={hexError ? `${pickerId}-hex-error` : undefined}
           />
           {hexError
-            ? <span id={`${pickerId}-hex-error`} className="text-xs text-red-700">Bitte einen gültigen Hex-Code eingeben.</span>
+            ? <span id={`${pickerId}-hex-error`} className="text-xs text-red-700">Bitte einen gültigen Hex-Code eingeben. Sehr dunkle Farben sind als Akzent nicht erlaubt.</span>
             : <span className="text-xs text-gray-500">Nur nötig, wenn Sie einen festen Code haben.</span>}
         </div>
       )}

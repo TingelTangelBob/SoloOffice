@@ -60,3 +60,31 @@ export function euerStartProgress(state: EuerStartState) {
   const done = inYear.filter(transaction => state.decisions[transaction.id]).length;
   return { total: inYear.length, done, open: inYear.length - done };
 }
+
+/** Ansicht des Assistenten (Filter und Sortierung), bleibt je Workspace im Browser erhalten. */
+export interface EuerStartView {
+  filter: 'open' | 'done' | 'all';
+  sortMode: 'date' | 'name' | 'group' | 'amount';
+}
+
+const SORT_MODES = ['date', 'name', 'group', 'amount'] as const;
+const viewStorageKey = (workspaceId: string | null | undefined) => `solooffice:euer-start-view:${workspaceId ?? 'none'}`;
+
+export function readEuerStartView(workspaceId: string | null | undefined): EuerStartView {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(viewStorageKey(workspaceId)) || 'null') as Partial<EuerStartView> | null;
+    const filter = parsed?.filter === 'done' || parsed?.filter === 'all' ? parsed.filter : 'open';
+    const sortMode = SORT_MODES.find(mode => mode === parsed?.sortMode) ?? 'date';
+    return { filter, sortMode };
+  } catch {
+    return { filter: 'open', sortMode: 'date' };
+  }
+}
+
+export function writeEuerStartView(workspaceId: string | null | undefined, view: EuerStartView) {
+  try {
+    localStorage.setItem(viewStorageKey(workspaceId), JSON.stringify(view));
+  } catch {
+    /* Speicher nicht verfügbar: Ansicht gilt nur für diese Sitzung */
+  }
+}

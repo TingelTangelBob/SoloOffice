@@ -75,6 +75,7 @@ export const SETTINGS_AREA_DEFINITIONS: Record<SettingsArea, SettingsAreaDefinit
     label: 'Steuern & Abgaben',
     sections: [
       { id: 'steuerprofil', title: 'Steuerprofil', keywords: ['steuerjahr', 'umsatzsteuer', 'voranmeldung', 'krankenversicherung', 'rentenversicherung', 'kirchensteuer', 'vorauszahlung', 'gewerbesteuer', 'hebesatz', 'kammer', 'ksk', 'bundesland', 'kinder'] },
+      { id: 'einnahmequellen', title: 'Einnahmequellen', keywords: ['einnahmequelle', 'einnahmequellen', 'einnahmen', 'quelle', 'herkunft', 'umsatz', 'euer', 'einnahmenüberschussrechnung'] },
     ],
   },
   appearance: {

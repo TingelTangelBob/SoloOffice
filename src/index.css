@@ -1959,15 +1959,18 @@
     border-radius: var(--container-radius) !important;
   }
 
+  /* Dunkelmodus: orientiert sich an den Tönen der Einstellungen (Anthrazit mit
+     bläulichem Stich), bleibt aber dunkel. Die Werte liegen etwas heller als
+     das frühere Fast-Schwarz. */
   #app-shell[data-theme="dark"] {
-    --surface-page: #0a0a0b;
-    --surface-raised: #141416;
-    --surface-sunken: #101012;
-    --surface-rail: #0a0a0b;
-    --line-soft: #232326;
-    --line-strong: #2f2f34;
-    --ink-muted: #9a9aa2;
-    --ink-strong: #e6e6ea;
+    --surface-page: #1a1d23;
+    --surface-raised: #20242b;
+    --surface-sunken: #181b21;
+    --surface-rail: #1a1d23;
+    --line-soft: #2e333b;
+    --line-strong: #3b414b;
+    --ink-muted: #9ca3af;
+    --ink-strong: #e5e7eb;
     /* Primäraktionen bleiben klar erkennbar, aber nicht mehr als weiße
        Leuchtflächen auf dem dunklen Grund. Der frühere Wert #29292e entsprach
        genau der Fläche der Sekundärknöpfe, sodass „Speichern“ und „Abbrechen“
@@ -1975,7 +1978,7 @@
        zur Schrift ca. 7:1). */
     --ink-solid: #52525b;
     --ink-solid-text: #fafafa;
-    --surface-hover: #232326;
+    --surface-hover: #2a2f37;
     --accent-tint: rgba(37, 99, 235, 0.26);
     --accent-edge: rgba(37, 99, 235, 0.55);
   }
