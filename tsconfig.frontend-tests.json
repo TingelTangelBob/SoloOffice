@@ -62,6 +62,7 @@
     "src/utils/euerStart.ts",
     "src/utils/receiptLabel.ts",
     "src/utils/receiptPayments.ts",
+    "src/utils/receiptAmounts.ts",
     "src/utils/sessionWriteBoundary.ts",
     "src/utils/terminology.ts",
     "src/help/types.ts",
