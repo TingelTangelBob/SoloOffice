@@ -110,6 +110,16 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+/** Datumsformat der Firma: Es entscheidet, wie mehrdeutige Daten wie 03/04/2026 gelesen werden. */
+async function companyDateFormat() {
+  try {
+    const result = await query("SELECT date_format FROM company WHERE workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid");
+    return result.rows[0]?.date_format || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 router.post('/', async (req, res, next) => {
   try {
     const validated = validateUpload(req.body);
@@ -122,6 +132,7 @@ router.post('/', async (req, res, next) => {
         contentType: validated.contentType,
         name: validated.name,
         workspaceId: req.auth.workspaceId,
+        dateFormat: await companyDateFormat(),
       });
       ocrResult = { ...result, status: 'completed' };
     } catch (error) {
@@ -179,6 +190,7 @@ router.post('/:id/ocr', async (req, res, next) => {
         contentType: receipt.content_type,
         name: receipt.name,
         workspaceId: req.auth.workspaceId,
+        dateFormat: await companyDateFormat(),
       });
       const updated = await saveOcrResult(receipt, { ...result, status: 'completed' });
       return res.json(toReceipt(updated.rows[0]));
@@ -248,8 +260,12 @@ router.post('/:id/create-euer', async (req, res, next) => {
     }
     const receipt = receiptResult.rows[0];
     if (receipt.linked_euer_entry_id) {
-      await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'Der Beleg ist bereits mit einer EÜR-Buchung verknüpft.' });
+      // Eine Verknüpfung mit einer stornierten oder nicht mehr vorhandenen Buchung blockiert den Beleg nicht.
+      const linkedEntryResult = await client.query('SELECT status FROM euer_entries WHERE id = $1', [receipt.linked_euer_entry_id]);
+      if (linkedEntryResult.rows[0] && linkedEntryResult.rows[0].status !== 'voided') {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Der Beleg ist bereits mit einer EÜR-Buchung verknüpft.' });
+      }
     }
     const existingEntryResult = await client.query(`
       SELECT id

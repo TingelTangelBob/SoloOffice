@@ -205,3 +205,49 @@ test('Unklare Tabellenwerte werden nicht als Belegdatum geraten', () => {
   const data = parseExtractedData('Dienstleister GmbH\nRechnungsnummer Zahlungsziel Leistungszeitraum Rechnungsdatum\n92026-123456 26.09.2026 25.09.2026 - 25.10.2026 25.09.2026');
   assert.equal(data.documentDate, undefined);
 });
+
+test('Englische Rechnung: Ausstellungsdatum und Nummer werden erkannt, Fälligkeit nicht als Belegdatum', () => {
+  const data = parseExtractedData(`Safdesk Inc.
+Invoice
+Invoice number  ABC123-0004
+Date of issue   March 3, 2026
+Date due        April 2, 2026
+Subtotal  €4.90
+VAT - Germany (19% on €4.90)  €0.93
+Total  €5.83`);
+  assert.equal(data.documentDate, '2026-03-03');
+  assert.equal(data.documentNumber, 'ABC123-0004');
+  assert.equal(data.grossAmount, 5.83);
+});
+
+test('Englische Rechnung mit Raute und kurzem Monatsnamen', () => {
+  const data = parseExtractedData('Safdesk\nInvoice #INV-00042\nIssued: 5 Mar 2026\nTotal: 5.83 EUR');
+  assert.equal(data.documentNumber, 'INV-00042');
+  assert.equal(data.documentDate, '2026-03-05');
+});
+
+test('Englisches Zahlungsdatum ist kein Belegdatum, ungültige Tage werden verworfen', () => {
+  assert.equal(parseExtractedData('Safdesk\nDate paid March 3, 2026\nTotal 5.83 EUR').documentDate, undefined);
+  assert.equal(parseExtractedData('Safdesk\nDate due March 3, 2026\nTotal 5.83 EUR').documentDate, undefined);
+  assert.equal(parseExtractedData('Safdesk\nDate of issue February 31, 2026\nTotal 5.83 EUR').documentDate, undefined);
+});
+
+test('Schrägstrich-Datum: eindeutige Reihenfolge ergibt sich aus der Zahl über 12', () => {
+  assert.equal(parseExtractedData('Safdesk\nInvoice date 25/03/2026\nTotal 5.83 EUR').documentDate, '2026-03-25');
+  assert.equal(parseExtractedData('Safdesk\nInvoice date 03/25/2026\nTotal 5.83 EUR').documentDate, '2026-03-25');
+  assert.equal(parseExtractedData('Safdesk\nInvoice date 03/25/2026\nTotal 5.83 EUR').warnings?.some(note => /Tag und Monat/.test(note)), false);
+});
+
+test('Mehrdeutiges Schrägstrich-Datum folgt dem Datumsformat der Firma und wird gekennzeichnet', () => {
+  const text = 'Safdesk\nInvoice date 03/04/2026\nTotal 5.83 EUR';
+  const german = parseExtractedData(text, { dateFormat: 'DD.MM.YYYY' });
+  assert.equal(german.documentDate, '2026-04-03');
+  assert.match(german.warnings.join(' '), /Tag\/Monat\/Jahr/);
+  const american = parseExtractedData(text, { dateFormat: 'MM/DD/YYYY' });
+  assert.equal(american.documentDate, '2026-03-04');
+  assert.match(american.warnings.join(' '), /Monat\/Tag\/Jahr/);
+});
+
+test('Punktdatum bleibt immer Tag.Monat.Jahr, auch bei amerikanischer Einstellung', () => {
+  assert.equal(parseExtractedData('Firma\nRechnungsdatum 03.04.2026\nGesamtbetrag 5,83 €', { dateFormat: 'MM/DD/YYYY' }).documentDate, '2026-04-03');
+});

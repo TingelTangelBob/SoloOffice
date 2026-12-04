@@ -735,7 +735,7 @@ export function ReportingManagement({ onNavigate }: ReportingManagementProps) {
             <div className="mb-4 flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center">
                 <Users className="h-5 w-5 text-primary-custom mr-2 shrink-0" />
-                <h2 className="min-w-0 truncate text-lg font-semibold text-gray-900">Top {terminology.entity.plural} nach Rechnungsvolumen {selectedYear}</h2>
+                <h2 className="min-w-0 truncate text-lg font-semibold text-gray-900" title={`Top ${terminology.entity.plural} nach Rechnungsvolumen ${selectedYear}`}>Top {terminology.entity.plural} nach Rechnungsvolumen {selectedYear}</h2>
               </div>
               <button
                 type="button"

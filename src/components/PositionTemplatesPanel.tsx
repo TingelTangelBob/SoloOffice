@@ -310,7 +310,7 @@ function PositionList({ title, icon, emptyText, addLabel, items, onAdd, onImport
                     <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">Standard</span>
                   )}
                 </span>
-                {item.description && <span className="mt-0.5 block truncate text-xs text-gray-500">{item.description}</span>}
+                {item.description && <span className="mt-0.5 block truncate text-xs text-gray-500" title={item.description}>{item.description}</span>}
               </span>
               <span className="shrink-0 text-sm text-gray-900 tabular-nums">{item.value}</span>
               {item.onEdit && item.onDelete && (

@@ -7,9 +7,10 @@ import { apiService } from '../services/api';
 import type { EuerEntry, EuerEntryCategory, Invoice, Receipt } from '../types';
 import { buildManualBankPayload, buildReceiptPaymentPayload, bankPaymentNote } from '../utils/bankBooking';
 import { type BankTransaction, parseBankStatement, suggestBankMatches, type BankSuggestion } from '../utils/bankStatement';
-import { EUER_START_STEPS, type EuerStartDecision, type EuerStartState, euerStartProgress, readEuerStart, readEuerStartView, writeEuerStart, writeEuerStartView } from '../utils/euerStart';
+import { EUER_START_STEPS, type EuerStartDecision, type EuerStartState, euerStartProgress, readEuerStart, readEuerStartView, reconcileDecisions, writeEuerStart, writeEuerStartView } from '../utils/euerStart';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { parseImportFile } from '../utils/importParser';
+import { receiptOptionLabels, sortReceiptsForPicker } from '../utils/receiptLabel';
 import { FileDropZone } from './FileDropZone';
 import { ImportStepIllustration, type ImportIllustrationStep } from './ImportStepIllustration';
 import { PageHeader } from './PageHeader';
@@ -70,6 +71,8 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [entries, setEntries] = useState<EuerEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  /** Erst wenn Buchungen und Belege vollständig geladen sind, darf der Abgleich Zuordnungen wieder öffnen. */
+  const [dataReady, setDataReady] = useState(false);
   const [reading, setReading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -110,6 +113,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
       setReceipts(receiptList);
       entriesRef.current = entryList;
       setEntries(entryList);
+      setDataReady(true);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Rechnungen, Belege und Buchungen konnten nicht geladen werden.');
     } finally {
@@ -117,6 +121,20 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     }
   }, []);
   useEffect(() => { void loadData(); }, [loadData]);
+
+  // Wurde eine Buchung nach dem Zuordnen gelöscht oder storniert, ist der Kontoumsatz wieder offen und der Beleg wieder frei.
+  useEffect(() => {
+    const current = stateRef.current;
+    if (!current || !dataReady || loading || bulkBusy || busyKey !== null || operationRef.current) return;
+    const { decisions, reopened } = reconcileDecisions(current, { entries, receipts });
+    if (reopened.length === 0) return;
+    const inYear = reopened.filter(id => current.transactions.some(transaction => transaction.id === id && transaction.date.startsWith(String(current.year)))).length;
+    setState({ ...current, decisions, completedAt: undefined, step: current.step === 3 ? 2 : current.step });
+    setFilter('open');
+    if (inYear > 0) {
+      setNotice(`${inYear} ${inYear === 1 ? 'Umsatz ist' : 'Umsätze sind'} wieder offen, weil die zugehörige Buchung gelöscht oder storniert wurde. Die Belege stehen wieder zur Auswahl.`);
+    }
+  }, [bulkBusy, busyKey, dataReady, entries, loading, receipts, setState]);
 
   const paidByInvoice = useMemo(() => {
     const totals = new Map<string, number>();
@@ -129,8 +147,12 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     .map(invoice => ({ invoice, remaining: remainingOf(invoice, paidByInvoice) })), [invoices, paidByInvoice]);
   const openReceipts = useMemo(() => {
     const assigned = new Set(Object.values(state?.decisions ?? {}).filter(decision => decision.kind === 'receipt').map(decision => decision.ref));
-    return receipts.filter(receipt => receipt.ocrStatus === 'completed' && receipt.extractedData?.grossAmount != null && !assigned.has(receipt.id));
+    return sortReceiptsForPicker(receipts.filter(receipt => receipt.ocrStatus === 'completed' && receipt.extractedData?.grossAmount != null && !assigned.has(receipt.id)));
   }, [receipts, state]);
+  /** Beleg mit Datum, Nummer und Betrag, damit gleichnamige Belege unterscheidbar sind. */
+  const receiptLabels = useMemo(() => receiptOptionLabels(openReceipts, {
+    money, date: isoDate => formatDate(isoDate, locale, 'DD.MM.YYYY'),
+  }), [locale, money, openReceipts]);
 
   const yearTransactions = useMemo(() => (state?.transactions ?? []).filter(transaction => transaction.date.startsWith(String(state?.year))), [state]);
   const suggestions = useMemo(() => {
@@ -142,7 +164,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     });
   }, [entries, openInvoices, openReceipts, state, yearTransactions]);
 
-  const previewRows = useMemo(() => [...yearTransactions].sort((left, right) => left.date.localeCompare(right.date)).slice(0, 15), [yearTransactions]);
+  const previewRows = useMemo(() => [...yearTransactions].sort((left, right) => left.date.localeCompare(right.date)).slice(0, 300), [yearTransactions]);
   const progress = state ? euerStartProgress(state) : { total: 0, done: 0, open: 0 };
   const step = state?.step ?? 1;
   const goToStep = (next: 1 | 2 | 3) => { if (stateRef.current) setState({ ...stateRef.current, step: next }); };
@@ -287,9 +309,12 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
       if (Object.values(stateRef.current?.decisions ?? {}).some(decision => decision.kind === 'receipt' && decision.ref === receipt.id)) {
         throw new Error('Der Beleg wurde bereits einem anderen Umsatz zugeordnet.');
       }
-      if (receipt.linkedEuerEntryId) {
-        const existing = entries.find(entry => entry.id === receipt.linkedEuerEntryId && (entry.status || 'active') === 'active');
-        if (!existing || existing.entryType !== 'expense') throw new Error('Die verknüpfte aktive Ausgabe wurde nicht gefunden. Bitte den Beleg prüfen.');
+      // Eine Verknüpfung mit einer gelöschten oder stornierten Buchung zählt nicht: Der Beleg ist dann wieder frei.
+      const existing = receipt.linkedEuerEntryId
+        ? entriesRef.current.find(entry => entry.id === receipt.linkedEuerEntryId && (entry.status || 'active') === 'active')
+        : undefined;
+      if (existing) {
+        if (existing.entryType !== 'expense') throw new Error('Die verknüpfte Buchung ist keine Ausgabe. Bitte den Beleg prüfen.');
         if (Math.abs(Math.round(Number(existing.amount) * 100) - Math.round(Math.abs(transaction.amount) * 100)) > 1) {
           throw new Error('Der Betrag der bestehenden Ausgabe stimmt nicht mit dem Umsatz überein. Bitte die Buchung prüfen.');
         }
@@ -506,7 +531,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
       ? openInvoices.find(item => item.invoice.id === suggestion.invoiceId)?.invoice
       : undefined;
     const receipt = suggestion.kind === 'receipt' ? openReceipts.find(item => item.id === suggestion.receiptId) : undefined;
-    const name = target ? `Rechnung ${target.invoiceNumber}` : receipt ? (receipt.extractedData?.vendorName || receipt.name) : '';
+    const name = target ? `Rechnung ${target.invoiceNumber}` : receipt ? (receiptLabels.get(receipt.id) || receipt.name) : '';
     const level = suggestion.confidence === 'high' ? 'Passt' : suggestion.confidence === 'medium' ? 'Wahrscheinlich' : 'Möglich';
     return { text: `${level}: ${name} · ${suggestion.reason}`, tone: suggestion.confidence === 'low' ? 'text-amber-700' : 'text-gray-600' };
   };
@@ -527,7 +552,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         {duplicateEntries.length > 0 && <optgroup label="Schon in der EÜR erfasst">{duplicateEntries.map(entry => <option key={entry.id} value={`dup:${entry.id}`}>{entry.description} · {money(Math.abs(Number(entry.amount)))}</option>)}</optgroup>}
         {income
           ? <optgroup label="Offene Rechnungen">{openInvoices.map(({ invoice, remaining }) => <option key={invoice.id} value={`inv:${invoice.id}`}>{invoice.invoiceNumber} · {invoice.customerName} · {money(remaining)}</option>)}</optgroup>
-          : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receipt.extractedData?.vendorName || receipt.name} · {money(Number(receipt.extractedData?.grossAmount))}</option>)}</optgroup>}
+          : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receiptLabels.get(receipt.id)}</option>)}</optgroup>}
         <option value="manual">Ohne Beleg buchen …</option>
         <option value="ignore">Nicht buchen (privat)</option>
       </select>
@@ -719,7 +744,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                       <option value="">Zuordnen …</option>
                       {selectedIsIncome
                         ? <optgroup label="Offene Rechnungen">{openInvoices.map(({ invoice, remaining }) => <option key={invoice.id} value={`inv:${invoice.id}`}>{invoice.invoiceNumber} · {invoice.customerName} · {money(remaining)}</option>)}</optgroup>
-                        : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receipt.extractedData?.vendorName || receipt.name} · {money(Number(receipt.extractedData?.grossAmount))}</option>)}</optgroup>}
+                        : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receiptLabels.get(receipt.id)}</option>)}</optgroup>}
                       <option value="manual">Ohne Beleg buchen …</option>
                     </select>
                     {bulkTarget === 'manual' && (
@@ -796,7 +821,13 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                           <span className="flex min-w-0 items-center gap-2"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /><span className="truncate">
                             {decision.kind === 'ignored' ? 'Nicht gebucht (privat)' : decision.kind === 'booked' ? 'Schon in der EÜR' : decision.kind === 'manual' ? `Gebucht: ${decision.label}` : `Verknüpft: ${decision.label}`}
                           </span></span>
+                          <span className="flex shrink-0 items-center gap-3">
+                          {(() => {
+                            const entryId = decision.kind === 'receipt' ? receipts.find(item => item.id === decision.ref)?.linkedEuerEntryId : decision.kind === 'manual' || decision.kind === 'booked' ? decision.ref : undefined;
+                            return entryId ? <button type="button" onClick={() => onNavigate('euer', `edit:${entryId}`)} className="shrink-0 text-xs text-primary-custom underline" title="Die zugehörige EÜR-Buchung öffnen, zum Beispiel zum Prüfen oder Löschen">Buchung öffnen</button> : null;
+                          })()}
                           {(decision.kind === 'ignored' || decision.kind === 'booked') && canWrite && <button type="button" onClick={() => undoDecision(transaction)} className="shrink-0 text-xs text-primary-custom underline">Zurück</button>}
+                          </span>
                         </div>
                       ) : (
                         <div className="col-span-2 min-w-0 max-w-xl space-y-1 sm:col-span-3 2xl:col-span-1 2xl:max-w-none">
@@ -853,7 +884,9 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
               <p>{openReceiptCount === 0 ? 'Alle erkannten Belege sind einer Zahlung zugeordnet.' : `${openReceiptCount} ${openReceiptCount === 1 ? 'Beleg ist' : 'Belege sind'} noch keiner Zahlung zugeordnet (Bar- oder Privatzahlungen stehen nicht auf dem Konto).`}</p>
               <p>{openInvoices.length === 0 ? 'Es gibt keine offenen Rechnungen.' : `${openInvoices.length} ${openInvoices.length === 1 ? 'Rechnung ist' : 'Rechnungen sind'} noch nicht bezahlt.`}</p>
               <div className="flex flex-wrap gap-2 pt-1">
-                {openReceiptCount > 0 && <button type="button" onClick={() => onNavigate('documents')} className="action-button text-xs">Belege öffnen</button>}
+                {progress.open > 0 && <button type="button" onClick={() => { setFilter('open'); goToStep(2); }} className="btn-primary inline-flex min-h-8 items-center rounded-lg px-3 py-1 text-xs font-medium text-white hover:brightness-90">{progress.open} offene {progress.open === 1 ? 'Umsatz' : 'Umsätze'} zuordnen</button>}
+                <button type="button" onClick={() => { setFilter('all'); goToStep(2); }} className="action-button text-xs">Alle Umsätze ansehen</button>
+                {openReceiptCount > 0 && <button type="button" onClick={() => onNavigate('euer')} className="action-button text-xs">Belege in der EÜR prüfen</button>}
                 {openInvoices.length > 0 && <button type="button" onClick={() => onNavigate('invoices')} className="action-button text-xs">Rechnungen öffnen</button>}
               </div>
             </div>

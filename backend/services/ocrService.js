@@ -210,13 +210,23 @@ function roundAmount(value) {
   return Number.isFinite(value) ? Math.round(value * 100) / 100 : undefined;
 }
 
-function parseDateCandidate(match) {
+/** Schrägstrich-Datum mit beiden Zahlen bis 12 (03/04/2026): Tag und Monat sind nicht unterscheidbar. */
+function isAmbiguousSlashDate(match) {
+  return !match[4] && match[0].includes('/') && Number(match[1]) <= 12 && Number(match[2]) <= 12 && Number(match[1]) !== Number(match[2]);
+}
+
+/**
+ * Punkt und Bindestrich lesen wir immer als Tag.Monat.Jahr. Bei „/“ entscheidet eine Zahl über 12 (25/03 oder 03/25);
+ * sind beide Zahlen bis 12, gilt die eingestellte Reihenfolge (`monthFirst`, aus dem Datumsformat der Firma).
+ */
+function parseDateCandidate(match, monthFirst = false) {
   if (match[4]) {
     return `${match[4]}-${match[5]}-${match[6]}`;
   }
 
-  const day = Number(match[1]);
-  const month = Number(match[2]);
+  let day = Number(match[1]);
+  let month = Number(match[2]);
+  if (match[0].includes('/') && (month > 12 || (monthFirst && isAmbiguousSlashDate(match)))) [day, month] = [month, day];
   let year = Number(match[3]);
   if (year < 100) year += 2000;
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -227,8 +237,26 @@ function parseDateCandidate(match) {
 const germanMonths = { januar: 1, februar: 2, märz: 3, maerz: 3, april: 4, mai: 5, juni: 6, juli: 7, august: 8, september: 9, oktober: 10, november: 11, dezember: 12 };
 const writtenDatePattern = /\b(\d{1,2})\.\s*(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+(20\d{2})\b/gi;
 
+// Englische Rechnungen (häufig bei Software-Diensten): „March 3, 2026“, „3 March 2026“, „Mar 3, 2026“.
+const englishMonths = { january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6, july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10, november: 11, nov: 11, december: 12, dec: 12 };
+const englishMonthNames = 'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec';
+const englishDatePattern = new RegExp(`\\b(?:(${englishMonthNames})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d{2})|(\\d{1,2})(?:st|nd|rd|th)?\\s+(${englishMonthNames})\\.?,?\\s+(20\\d{2}))\\b`, 'gi');
+/** Zahlungs- und Fälligkeitsdaten sind kein Belegdatum, auch auf englischen Belegen. */
+const paymentDateLabelPattern = /(?:bezahlt\s+am|zahlungsdatum|zahlungsziel|zahlungsfrist|zahlbar\s+bis|fällig(?:keit|\s+am)?|date\s+paid|paid\s+on|payment\s+date|date\s+due|due\s+date|due\s+on|payable\s+by|billing\s+period|service\s+period)/i;
+const issueDateLabelPattern = /(?:rechnungsdatum|belegdatum|ausstellungsdatum|invoice\s+date|date\s+of\s+issue|issue\s+date|date\s+issued|\bissued\b|receipt\s+date)/i;
+
+function parseEnglishDate(match) {
+  const monthName = (match[1] || match[5]).toLowerCase();
+  const month = englishMonths[monthName];
+  const day = Number(match[2] || match[4]);
+  const year = Number(match[3] || match[6]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (!month || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 /** Ordnet nebeneinander gedruckte Kopfspalten nur bei eindeutig gleicher Spaltenzahl zu. */
-function extractInvoiceTableFields(rawLines) {
+function extractInvoiceTableFields(rawLines, monthFirst = false) {
   for (let index = 0; index < rawLines.length - 1; index += 1) {
     const headers = rawLines[index].trim().split(/\s{2,}/).map(value => value.trim());
     const dateColumn = headers.findIndex(value => /^(?:rechnungsdatum|belegdatum|ausstellungsdatum)$/i.test(value));
@@ -240,7 +268,7 @@ function extractInvoiceTableFields(rawLines) {
     const result = {};
     if (dateColumn >= 0) {
       const matches = [...cells[dateColumn].matchAll(datePattern)];
-      if (matches.length === 1) result.date = parseDateCandidate(matches[0]);
+      if (matches.length === 1) result.date = parseDateCandidate(matches[0], monthFirst);
     }
     if (numberColumn >= 0 && /^[a-z0-9][a-z0-9./_-]{2,}$/i.test(cells[numberColumn]) && /\d/.test(cells[numberColumn])) result.number = cells[numberColumn];
     if (result.date || result.number) return result;
@@ -248,32 +276,39 @@ function extractInvoiceTableFields(rawLines) {
   return {};
 }
 
-function extractDocumentDate(lines, tableFields) {
+function extractDocumentDate(lines, tableFields, monthFirst = false, notes = []) {
   if (tableFields.date) return tableFields.date;
   const candidates = [];
   lines.forEach((line, lineIndex) => {
     // Ein Tabellenkopf mit mehreren Datumsarten darf seine Wertezeile nicht als Belegdatum ausgeben.
     if (lineIndex > 0 && /rechnungsdatum/i.test(lines[lineIndex - 1]) && /(?:zahlungsziel|fällig|leistungszeitraum)/i.test(lines[lineIndex - 1])) return;
     // Zahlungs-, Zahlungsziel- und Fälligkeitsdaten sind kein Belegdatum.
-    if (/(?:bezahlt\s+am|zahlungsdatum|zahlungsziel|zahlungsfrist|zahlbar\s+bis|fällig(?:keit|\s+am)?)/i.test(line) && !/(?:rechnungsdatum|belegdatum|ausstellungsdatum)/i.test(line)) return;
+    if (paymentDateLabelPattern.test(line) && !issueDateLabelPattern.test(line)) return;
     for (const match of line.matchAll(datePattern)) {
-      const date = parseDateCandidate(match);
+      const date = parseDateCandidate(match, monthFirst);
       if (date) {
-        const labelScore = /(rechnungsdatum|belegdatum|ausstellungsdatum)/i.test(line)
+        const labelScore = issueDateLabelPattern.test(line)
           ? 20
-          : /datum/i.test(line) ? 10 : 0;
-        candidates.push({ date, score: labelScore, lineIndex });
+          : /datum|\bdate\b/i.test(line) ? 10 : 0;
+        candidates.push({ date, score: labelScore, lineIndex, ambiguous: isAmbiguousSlashDate(match) ? match[0] : undefined });
       }
     }
     for (const match of line.matchAll(writtenDatePattern)) {
       const date = parseDateCandidate([match[0], match[1], String(germanMonths[match[2].toLowerCase()]), match[3]]);
       if (date) candidates.push({ date, score: /(?:rechnungsdatum|belegdatum|ausstellungsdatum)/i.test(line) ? 20 : /(?:bezahlt am|zahlungsdatum|datum)/i.test(line) ? 10 : 0, lineIndex });
     }
+    for (const match of line.matchAll(englishDatePattern)) {
+      const date = parseEnglishDate(match);
+      if (date) candidates.push({ date, score: issueDateLabelPattern.test(line) ? 20 : /\bdate\b/i.test(line) ? 10 : 0, lineIndex });
+    }
   });
 
   // Wenn nur Zahlungsdaten genannt sind, nicht eine unbeschriftete Tabellenzeile als Belegdatum ausgeben.
-  if (lines.some(line => /(?:bezahlt\s+am|zahlungsdatum)/i.test(line)) && !candidates.some(candidate => candidate.score >= 20)) return undefined;
+  if (lines.some(line => /(?:bezahlt\s+am|zahlungsdatum|date\s+paid|paid\s+on|payment\s+date)/i.test(line)) && !candidates.some(candidate => candidate.score >= 20)) return undefined;
   candidates.sort((left, right) => right.score - left.score || left.lineIndex - right.lineIndex);
+  if (candidates[0]?.ambiguous) {
+    notes.push(`Das Datum ${candidates[0].ambiguous} lässt Tag und Monat offen. Es wurde als ${monthFirst ? 'Monat/Tag/Jahr' : 'Tag/Monat/Jahr'} gelesen (Einstellung Datumsformat). Bitte prüfen.`);
+  }
   return candidates[0]?.date;
 }
 
@@ -476,7 +511,7 @@ function extractDocumentNumber(lines, tableFields) {
   for (const line of lines) {
     // Ein Zahlungsziel („Zahlungsziel 14 Tage“) ist keine Belegnummer.
     const withoutPaymentTerms = line.replace(/\bzahlungs(?:ziel|frist)\b.*$/i, '');
-    const match = withoutPaymentTerms.match(/(?:rechnungsnummer|rechnungs-nr\.?|rechnung\s*nr\.?|belegnummer|beleg\s*nr\.?|invoice\s*(?:no|number))\s*[:#-]?\s*([a-z0-9][a-z0-9./_-]{2,})/i);
+    const match = withoutPaymentTerms.match(/(?:rechnungsnummer|rechnungs-nr\.?|rechnung\s*nr\.?|belegnummer|beleg\s*nr\.?|invoice\s*(?:no\.?|number|#)|receipt\s*(?:no\.?|number|#))\s*[:#-]?\s*([a-z0-9][a-z0-9./_-]{2,})/i);
     if (match?.[1] && /\d/.test(match[1])) return match[1].trim();
   }
   // Bei Mahnschreiben kann die Rechnungsnummer in einer Tabelle ohne Doppelpunkt stehen.
@@ -525,9 +560,15 @@ function suggestCategory(text) {
   return rules.find(([, pattern]) => pattern.test(text))?.[0] || 'other_expense';
 }
 
-export function parseExtractedData(text) {
+/**
+ * @param {string} text
+ * @param {{ dateFormat?: string }} [options] `dateFormat` ist das Datumsformat der Firma („MM/DD/YYYY“ liest mehrdeutige Daten als Monat/Tag).
+ */
+export function parseExtractedData(text, options = {}) {
+  const monthFirst = options.dateFormat === 'MM/DD/YYYY';
+  const dateNotes = [];
   const rawLines = text.split(/\r?\n/);
-  const tableFields = extractInvoiceTableFields(rawLines);
+  const tableFields = extractInvoiceTableFields(rawLines, monthFirst);
   const lines = rawLines
     .map(line => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
@@ -550,14 +591,14 @@ export function parseExtractedData(text) {
 
   return {
     vendorName: extractVendorName(lines),
-    documentDate: extractDocumentDate(lines, tableFields),
+    documentDate: extractDocumentDate(lines, tableFields, monthFirst, dateNotes),
     documentNumber: extractDocumentNumber(lines, tableFields),
     netAmount: amounts.netAmount,
     taxAmount: amounts.taxAmount,
     grossAmount: amounts.grossAmount,
     taxRate: amounts.taxRate,
     amountCheck: amounts.amountCheck,
-    warnings: amounts.warnings.length ? amounts.warnings : undefined,
+    warnings: amounts.warnings.length || dateNotes.length ? [...amounts.warnings, ...dateNotes] : undefined,
     suggestedCategory: suggestCategory(lines.filter(line => !/^(?:telefon|tel\.?|fax|e-?mail|www\.|kontakt)\b/i.test(line) && !/\b(?:iban|bic|volksbank|sparkasse)\b/i.test(line) && !/\b(?:telefon|tel\.?|fax)\s*[:.]?\s*(?:\+|0)\d/i.test(line)).join('\n')),
     currency: hasUsd && !hasEur ? 'USD' : hasEur && !hasUsd ? 'EUR' : undefined,
   };
@@ -692,7 +733,7 @@ async function runScannedPdfOcr(inputPath, tempDirectory, name) {
  * their embedded text; image-only PDFs are rendered locally and passed to
  * Tesseract. No file is sent to an external service.
  */
-export async function runLocalOcr({ content, contentType, name, workspaceId }) {
+export async function runLocalOcr({ content, contentType, name, workspaceId, dateFormat }) {
   const normalizedContentType = String(contentType || '').toLowerCase();
   const extension = extensionByMimeType[normalizedContentType];
   if (!extension) throw new Error('Für die lokale Belegerkennung werden PDF-, JPG-, PNG- oder WEBP-Dateien unterstützt.');
@@ -718,7 +759,7 @@ export async function runLocalOcr({ content, contentType, name, workspaceId }) {
       return {
         text,
         confidence,
-        extractedData: parseExtractedData(text),
+        extractedData: parseExtractedData(text, { dateFormat }),
       };
     } finally {
       await fs.rm(tempDirectory, { recursive: true, force: true });

@@ -952,11 +952,11 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
                     />
                     <button type="button" onClick={open} className="min-w-0 flex-1 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-custom">
                       <span className="flex items-baseline justify-between gap-3">
-                        <span className="truncate font-medium text-gray-900">{vendor}</span>
+                        <span className="truncate font-medium text-gray-900" title={vendor}>{vendor}</span>
                         <span className={`shrink-0 font-medium tabular-nums ${severity.grossAmount === 'error' ? 'text-rose-700' : 'text-gray-900'}`}>{formatReceiptAmount(row.gross, row.currency)}</span>
                       </span>
                       <span className="mt-1 flex items-center justify-between gap-3 text-xs text-gray-500">
-                        <span className="truncate">{meta}</span>
+                        <span className="truncate" title={meta}>{meta}</span>
                         <StatusBadge label={row.statusLabel} tone={row.statusTone} />
                       </span>
                     </button>
