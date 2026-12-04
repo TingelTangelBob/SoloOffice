@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiService } from '../services/api';
 import { SignupFlow } from './SignupFlow';
 import { AUTH_LINK_QUERY_KEYS, hasSignupParams, readSignupParams, stripLinkParams } from '../utils/signupFlow';
+import { useAuthTheme } from '../utils/authTheme';
 
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset' | 'signup';
 
@@ -29,6 +30,7 @@ export function AuthPage() {
   const [signupFormVisible, setSignupFormVisible] = useState(() => !signupParams.verify && !signupParams.checkout);
   const contentRef = useRef<HTMLDivElement>(null);
   const [contentHeight, setContentHeight] = useState<number>();
+  const authTheme = useAuthTheme();
 
   // Die Formularhöhe gleitet beim Umschalten mit; ohne ResizeObserver bleibt
   // sie automatisch und der Ablauf weiterhin vollständig benutzbar.
@@ -144,8 +146,8 @@ export function AuthPage() {
   const title = mode === 'signup' ? 'Konto erstellen' : isInvitation ? 'Einladung annehmen' : mode === 'forgot' ? 'Passwort vergessen' : mode === 'reset' ? 'Passwort zurücksetzen' : mode === 'register' ? 'Konto erstellen' : 'Anmelden';
 
   return (
-    <main className="relative isolate flex min-h-screen items-center justify-center overflow-hidden px-4 py-8" style={{ background: 'linear-gradient(180deg, #fff 0%, #fbfdff 45%, #eef4fe 100%)' }}>
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={{ background: `url("${import.meta.env.BASE_URL}berglandschaft.svg?v=2") center bottom / max(100%, 1600px) auto no-repeat, radial-gradient(ellipse at 50% 85%, #dbeafe 0%, transparent 65%)` }} />
+    <main data-auth-theme={authTheme} className="relative isolate flex min-h-screen items-center justify-center overflow-hidden px-4 py-8" style={{ colorScheme: authTheme, background: authTheme === 'dark' ? 'linear-gradient(180deg, #0a0a0b 0%, #101117 45%, #151823 100%)' : 'linear-gradient(180deg, #fff 0%, #fbfdff 45%, #eef4fe 100%)' }}>
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={{ background: `url("${import.meta.env.BASE_URL}berglandschaft.svg?v=2") center bottom / max(100%, 1600px) auto no-repeat, radial-gradient(ellipse at 50% 85%, ${authTheme === 'dark' ? 'rgba(30, 58, 138, 0.35)' : '#dbeafe'} 0%, transparent 65%)`, opacity: authTheme === 'dark' ? 0.45 : 1 }} />
       <section className={`w-full ${mode === 'signup' ? 'max-w-2xl' : 'max-w-md'} rounded-2xl bg-white p-6 shadow-xl shadow-blue-950/10 motion-safe:transition-[max-width] motion-safe:duration-300 motion-safe:ease-out sm:p-8`}>
         <div className="mb-6 text-center">
           <div className="inline-flex items-center gap-2.5 rounded-xl bg-blue-50 px-4 py-2 text-gray-900">
@@ -274,7 +276,32 @@ export function AuthPage() {
           )}
         </footer>
       </section>
-      <style>{`@media (prefers-reduced-motion: no-preference) { .auth-mode-content { animation: auth-mode-enter 180ms ease-out both; } @keyframes auth-mode-enter { from { opacity: .88; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } } }`}</style>
+      <style>{`@media (prefers-reduced-motion: no-preference) { .auth-mode-content { animation: auth-mode-enter 180ms ease-out both; } @keyframes auth-mode-enter { from { opacity: .88; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } } }
+[data-auth-theme] input:not([type="checkbox"]) { background-color: #ffffff; color: #111827; }
+[data-auth-theme="dark"] .bg-white { background-color: #18181b; }
+[data-auth-theme="dark"] .bg-gray-100 { background-color: #27272a; }
+[data-auth-theme="dark"] [role="group"] button[aria-pressed="true"] { background-color: #3f3f46; color: #fafafa; }
+[data-auth-theme="dark"] .bg-blue-50 { background-color: rgba(37, 99, 235, 0.16); }
+[data-auth-theme="dark"] .text-gray-900 { color: #fafafa; }
+[data-auth-theme="dark"] .text-gray-700 { color: #d4d4d8; }
+[data-auth-theme="dark"] .text-gray-600,
+[data-auth-theme="dark"] .text-gray-500 { color: #a1a1aa; }
+[data-auth-theme="dark"] .text-gray-400 { color: #71717a; }
+[data-auth-theme="dark"] .border-gray-300 { border-color: #3f3f46; }
+[data-auth-theme="dark"] .border-gray-200 { border-color: #27272a; }
+[data-auth-theme="dark"] .text-blue-700 { color: #93c5fd; }
+[data-auth-theme="dark"] .text-blue-600 { color: #60a5fa; }
+[data-auth-theme="dark"] .bg-red-50 { background-color: rgba(239, 68, 68, 0.12); }
+[data-auth-theme="dark"] .border-red-200 { border-color: rgba(239, 68, 68, 0.35); }
+[data-auth-theme="dark"] .text-red-700 { color: #fca5a5; }
+[data-auth-theme="dark"] .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.12); }
+[data-auth-theme="dark"] .border-emerald-200 { border-color: rgba(16, 185, 129, 0.35); }
+[data-auth-theme="dark"] .text-emerald-700 { color: #6ee7b7; }
+[data-auth-theme="dark"] input:not([type="checkbox"]) { background-color: #27272a; color: #fafafa; }
+[data-auth-theme="dark"] input::placeholder { color: #71717a; }
+[data-auth-theme="dark"] input:not([type="checkbox"]):-webkit-autofill { -webkit-box-shadow: 0 0 0 1000px #27272a inset; -webkit-text-fill-color: #fafafa; caret-color: #fafafa; }
+[data-auth-theme="dark"] input:focus { --tw-ring-color: rgba(59, 130, 246, 0.45); }
+[data-auth-theme="dark"] footer a:hover { color: #fafafa; }`}</style>
     </main>
   );
 }
