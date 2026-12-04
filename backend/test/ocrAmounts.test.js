@@ -251,3 +251,51 @@ test('Mehrdeutiges Schrägstrich-Datum folgt dem Datumsformat der Firma und wird
 test('Punktdatum bleibt immer Tag.Monat.Jahr, auch bei amerikanischer Einstellung', () => {
   assert.equal(parseExtractedData('Firma\nRechnungsdatum 03.04.2026\nGesamtbetrag 5,83 €', { dateFormat: 'MM/DD/YYYY' }).documentDate, '2026-04-03');
 });
+
+// Nachbau der `pdftotext -layout`-Ausgabe einer Alibaba-Bestellquittung: Verkäufer
+// im Kopf („Sold by“), Bestellnummer statt Rechnungsnummer, Preise „excl. tax“
+// ohne Steuerzeile, Summe in EUR plus Vergleichswert in USD und gezahlter Betrag in EUR.
+const alibabaReceipt = `
+Receipt Marketplace Operator:
+Sold by:                                      Buyer's company address:                         Ship to:
+Yangjiang Homedailys Houseware Co., Ltd.      e-commerce LG Brose & Peters GbR                 Steffen Peters
+Yangjiang, Guangdong, CN                      DE,Niedersachsen,Reppenstedt,Wilhelm-Busch-      Steffen Peters +49 15784021955, 38 In den
+                                              Strasse 4                                        Kämpen, 21337, Lüneburg, Niedersachsen,
+                                              VAT registration number: DE 311196456            Deutschland
+Order number: #241118027001025120             Order date: 3:24 AM, Feb 15th, 2025 (PST)
+Order details
+Item description                                               Qty        Unit price (excl. tax)     Total amount (excl. tax)
+Kitchen Knife Sharpener Tool Rolling Knife Sharpener Kit       5.00             EUR 6.38                    EUR 31.87
+Subtotal                                                                                                   EUR 31.87
+Shipping fee                                                                                                EUR 5.93
+Order total                                                                                                EUR 37.80
+Order total in USD                                                                                         USD 39.14
+*Currency in order contract is USD                                                          (1 USD = 0.965661 EUR)
+Payment information
+Order total                                                                                                EUR 37.80
+Payment processing fee                                                                                      EUR 1.15
+Amount paid                                                                                                EUR 38.95
+                                                                                                          (USD 40.33)
+Paid on February 15, 2025 (PayPal)                                                                         EUR 38.94
+`;
+
+test('erkennt eine Alibaba-Quittung mit EUR- und USD-Angaben', () => {
+  const result = parseExtractedData(alibabaReceipt);
+  assert.equal(result.vendorName, 'Yangjiang Homedailys Houseware Co., Ltd.');
+  assert.equal(result.documentNumber, '241118027001025120');
+  assert.equal(result.documentDate, '2025-02-15');
+  assert.equal(result.currency, 'EUR');
+  assert.equal(result.grossAmount, 38.95);
+  assert.equal(result.netAmount, 38.95);
+  assert.equal(result.taxAmount, 0);
+  assert.equal(result.taxRate, 0);
+  assert.equal(result.amountCheck, 'consistent');
+  assert.ok(result.warnings?.some(warning => /USD/.test(warning)), 'Hinweis auf die ignorierten USD-Angaben fehlt');
+  assert.ok(result.warnings?.some(warning => /keine Umsatzsteuer/i.test(warning)), 'Hinweis auf fehlende Umsatzsteuer fehlt');
+});
+
+test('mehrere Währungen ohne eindeutige Zahlung bleiben ungeprüft', () => {
+  const result = parseExtractedData('Acme Ltd\nInvoice date: March 3, 2026\nTotal €46.00\nTotal $50.00\n');
+  assert.equal(result.grossAmount, undefined);
+  assert.ok(result.warnings?.some(warning => /Mehrere Währungen/.test(warning)));
+});
