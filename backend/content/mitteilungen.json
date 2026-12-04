@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.9",
+      "version": "1.0.0-beta.1.9",
+      "title": "Neu in Version 1.0.0-beta.1.9",
+      "body": "- Belege: Ein Beleg kann jetzt in mehreren Raten bezahlt werden. Mehrere EÜR-Buchungen lassen sich einem Beleg zuordnen, solange ihre Summe den Belegbetrag nicht übersteigt. Beleg, EÜR-Buchung und Assistent zeigen „bezahlt X von Y, offen Z“; angezahlte Belege erscheinen in der EÜR unter „Belege mit offenem Rest“.\n- EÜR-Assistent: Mehrere markierte Umsätze lassen sich als einzelne Zahlungen auf einen Beleg oder eine Rechnung verteilen, zum Beispiel fünf Abbuchungen auf zwei Belege. Schritt 2 hat den neuen Filter „Manuell gebucht“, nutzt die volle Fensterhöhe, und zu jedem erledigten Umsatz lässt sich die EÜR-Buchung öffnen und bearbeiten.\n- EÜR: Hat das Jahr noch keinen Kontoauszug, bietet die Info-Karte „Kontoauszug hochladen“ an.\n- Beleg prüfen: Abbrechen, Speichern und „EÜR-Buchung bearbeiten“ stehen in einer Zeile.",
+      "released_at": "2026-12-04T21:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.8",
       "version": "1.0.0-beta.1.8",
       "title": "Neu in Version 1.0.0-beta.1.8",
