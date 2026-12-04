@@ -8,6 +8,7 @@ import { apiService } from '../services/api';
 import type { EuerEntryCategory, EuerEntryPayload, EuerVatFields, IncomingEInvoice, Receipt, ReceiptExtractedData } from '../types';
 import { formatFileSize } from '../utils/fileUtils';
 import { formatCurrency, formatDate, getNumberLocale, parseLocalizedNumber } from '../utils/formatters';
+import { isReceiptPartiallyPaid, receiptPaymentSummary } from '../utils/receiptPayments';
 import { RECEIPT_UPLOAD_ACCEPT, uploadReceiptFiles } from '../utils/receiptUpload';
 import { DialogShell } from './DialogShell';
 import { BulkSelectionHeader } from './BulkSelectionHeader';
@@ -243,6 +244,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
     ...receipts.map((receipt): ListRow => {
       const data = receipt.extractedData || {};
       const state = stateOf(receipt);
+      const partial = isReceiptPartiallyPaid(receipt);
       return {
         key: `receipt-${receipt.id}`,
         kind: 'receipt',
@@ -256,10 +258,11 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
         gross: data.grossAmount,
         rate: data.taxRate,
         currency: data.currency,
-        statusLabel: receiptReviewStateLabels[state],
-        statusTone: receiptReviewStateTones[state],
+        // Angezahlte Belege (Ratenzahlung) sind erst mit der letzten Zahlung vollständig in der EÜR.
+        statusLabel: state === 'linked' && partial ? 'Teilweise in EÜR' : receiptReviewStateLabels[state],
+        statusTone: state === 'linked' && partial ? 'amber' : receiptReviewStateTones[state],
         statusOrder: reviewStateOrder[state],
-        confirmed: state === 'linked',
+        confirmed: state === 'linked' && !partial,
         needsCheck: state === 'check' || state === 'failed',
         receipt,
       };
@@ -1015,7 +1018,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
                   title={reviewErrors.length > 0 ? 'Bitte zuerst die rot markierten Werte korrigieren.' : undefined}
                 >
                   <Link2 className="h-4 w-4" />
-                  {selectedReceipt.linkedEuerEntryId ? 'Belegdaten speichern' : euerPaidOn ? 'Als EÜR-Ausgabe übernehmen' : 'Beleg für Zuordnung speichern'}
+                  {selectedReceipt.linkedEuerEntryId ? 'Speichern' : euerPaidOn ? 'Als EÜR-Ausgabe übernehmen' : 'Beleg für Zuordnung speichern'}
                 </button>
               )}
               {reviewAction === 'euer' && selectedReceipt.linkedEuerEntryId && onNavigate && (
@@ -1100,6 +1103,16 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
             </section>
 
             {reviewAction === 'euer' && selectedReceipt.linkedEuerEntryId && <p className="text-sm text-gray-600">Belegdaten und EÜR-Buchung werden getrennt gespeichert. Die Buchung können Sie direkt über „EÜR-Buchung bearbeiten“ öffnen.</p>}
+            {reviewAction === 'euer' && (() => {
+              const summary = receiptPaymentSummary(selectedReceipt, amount => formatReceiptAmount(amount, normalizedReview.currency));
+              if (!summary) return null;
+              const partial = isReceiptPartiallyPaid(selectedReceipt);
+              return (
+                <p className={`text-sm ${partial ? 'text-amber-800' : 'text-gray-600'}`}>
+                  <span className="font-medium">{summary}.</span>{partial ? ' Weitere Zahlungen ordnen Sie dem Beleg über den Kontoauszug oder als neue EÜR-Buchung mit diesem Beleg zu.' : ''}
+                </p>
+              );
+            })()}
 
             {(reviewIssues.length > 0 || ocrWarnings.length > 0) && (
               <div id="receipt-check-summary" role="alert" className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">

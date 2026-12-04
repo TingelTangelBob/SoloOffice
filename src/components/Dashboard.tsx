@@ -78,6 +78,7 @@ import { DashboardEditItem, DashboardEditToolbar, DashboardSortableGroup } from 
 import { FloatingInfoTooltip } from './InfoTooltip';
 
 import { getTerminology } from '../utils/terminology';
+import { isReceiptPartiallyPaid } from '../utils/receiptPayments';
 import { useFeedback } from '../context/FeedbackContext';
 import { markOverdueInvoices } from '../utils/overdueInvoices';
 import { SkeletonBlock } from './TableSkeleton';
@@ -1747,7 +1748,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
 }
 
 function receiptStatus(receipt: Receipt): { label: string; dot: string } {
-  if (receipt.linkedEuerEntryId) return { label: 'In der EÜR gebucht', dot: 'bg-green-500' };
+  if (receipt.linkedEuerEntryId) return isReceiptPartiallyPaid(receipt) ? { label: 'Teilweise in der EÜR gebucht', dot: 'bg-amber-500' } : { label: 'In der EÜR gebucht', dot: 'bg-green-500' };
   switch (receipt.ocrStatus) {
     case 'pending':
     case 'processing': return { label: 'Wird ausgelesen', dot: 'bg-gray-400' };

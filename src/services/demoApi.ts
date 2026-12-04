@@ -1,4 +1,5 @@
 import { normaliseIncomeCategory } from '../utils/euerIncomeCategory';
+import { receiptGrossAmount } from '../utils/receiptPayments';
 import { sameRecurrenceRule } from '../../backend/utils/jobRecurrenceRule.js';
 import { generateUUID } from '../utils/uuid';
 import type { JobRecurrence, JobRecurrenceRule, TerminologyProfile, WorkspaceResetOptions } from '../types';
@@ -1159,8 +1160,12 @@ function validateDemoEuerSource(state: DemoState, data: DemoRecord, currentId?: 
   if (sourceType === 'receipt') {
     const receipt = state.receipts.find(item => item.id === sourceId);
     if (!receipt) throw new Error('Der zugeordnete Beleg wurde nicht gefunden.');
-    if (receipt.linkedEuerEntryId && receipt.linkedEuerEntryId !== currentId) throw new Error('Der Beleg ist bereits mit einer anderen EÜR-Buchung verknüpft.');
-    if (state.euerEntries.some(entry => entry.sourceType === 'receipt' && entry.sourceId === sourceId && entry.status !== 'voided' && entry.id !== currentId)) throw new Error('Der Beleg ist bereits mit einer aktiven EÜR-Buchung verknüpft.');
+    // Wie im Backend: Ein Beleg kann in Raten bezahlt werden; ab der zweiten Zahlung gilt der Belegbetrag als Obergrenze.
+    const gross = receiptGrossAmount(receipt as unknown as { extractedData: { grossAmount?: number } });
+    const paid = demoReceiptPayments(state, sourceId, currentId).paidAmount;
+    if (gross !== null && paid > 0 && Math.round((paid + Number(data.amount || 0)) * 100) > Math.round(gross * 100) + 1) {
+      throw new Error(`Der Betrag überschreitet den offenen Belegbetrag von ${Math.max(0, gross - paid).toFixed(2).replace('.', ',')} €.`);
+    }
     return;
   }
   if (sourceType === 'correction' && !state.euerEntries.some(entry => entry.id === sourceId && entry.status === 'active')) throw new Error('Die zu korrigierende EÜR-Buchung wurde nicht gefunden.');
@@ -1176,6 +1181,30 @@ function demoEuerCustomerId(state: DemoState, data: DemoRecord): string | undefi
 
 function payload(options: RequestInit): DemoRecord {
   return options.body ? JSON.parse(String(options.body)) as DemoRecord : {} as DemoRecord;
+}
+
+/** Summe und Anzahl der aktiven Zahlungen eines Belegs, wie `paid_amount` und `payment_count` im Backend. */
+function demoReceiptPayments(state: DemoState, receiptId: string, excludeEntryId?: string | null) {
+  const payments = state.euerEntries.filter(entry => entry.sourceType === 'receipt' && entry.sourceId === receiptId && entry.status !== 'voided' && entry.id !== excludeEntryId);
+  return { paidAmount: Math.round(payments.reduce((sum, entry) => sum + Number(entry.amount || 0), 0) * 100) / 100, paymentCount: payments.length };
+}
+
+/** Der Beleg mit seinen aktuellen Zahlungssummen für die Antwort. */
+function demoReceiptView(state: DemoState, receipt: DemoRecord): DemoRecord {
+  return { ...receipt, ...demoReceiptPayments(state, String(receipt.id)) };
+}
+
+/** Wie `syncReceiptLink` im Backend: Verweis auf die maßgebliche aktive Buchung des Belegs aktuell halten. */
+function demoSyncReceiptLink(state: DemoState, receiptId: unknown) {
+  const receipt = state.receipts.find(item => item.id === String(receiptId));
+  if (!receipt) return;
+  const stillValid = state.euerEntries.some(entry => entry.id === receipt.linkedEuerEntryId && entry.status !== 'voided'
+    && ((entry.sourceType === 'receipt' && entry.sourceId === receipt.id) || entry.sourceType === 'recurring_expense'));
+  if (stillValid) return;
+  const first = state.euerEntries
+    .filter(entry => entry.sourceType === 'receipt' && entry.sourceId === receipt.id && entry.status !== 'voided')
+    .sort((left, right) => String(left.entryDate).localeCompare(String(right.entryDate)) || String(left.createdAt).localeCompare(String(right.createdAt)))[0];
+  receipt.linkedEuerEntryId = first ? String(first.id) : null;
 }
 
 function collectionResponse<T>(items: DemoRecord[]): T {
@@ -3665,18 +3694,12 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         Object.assign(updated, vatFields.values);
         validateDemoEuerSource(state, updated, id);
         updated.customerId = demoEuerCustomerId(state, updated);
-        if (oldEntry.sourceType === 'receipt' && (updated.sourceType !== 'receipt' || updated.sourceId !== oldEntry.sourceId)) {
-          const oldReceipt = state.receipts.find(receipt => receipt.id === String(oldEntry.sourceId));
-          if (oldReceipt?.linkedEuerEntryId === id) oldReceipt.linkedEuerEntryId = null;
-        }
-        if (updated.sourceType === 'receipt') {
-          const receipt = state.receipts.find(item => item.id === String(updated.sourceId));
-          if (receipt) receipt.linkedEuerEntryId = id;
-        }
         const oldData = { ...entries[index] };
         updated.entryDate = dateOnly(updated.entryDate);
         updated.status = 'active';
         entries[index] = updated;
+        if (oldEntry.sourceType === 'receipt' && (updated.sourceType !== 'receipt' || updated.sourceId !== oldEntry.sourceId)) demoSyncReceiptLink(state, oldEntry.sourceId);
+        if (updated.sourceType === 'receipt') demoSyncReceiptLink(state, updated.sourceId);
         addHistory(updated, 'updated', String(data.correctionReason || ''), oldData);
         if (oldEntry.sourceType === 'invoice_payment') syncDemoInvoicePaymentStatus(state, oldEntry.sourceId);
         if (updated.sourceType === 'invoice_payment' && updated.sourceId !== oldEntry.sourceId) syncDemoInvoicePaymentStatus(state, updated.sourceId);
@@ -3689,10 +3712,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         const oldData = { ...entries[index] };
         const updated: DemoRecord = { ...entries[index], status: 'voided', correctionReason: String(data.correctionReason || 'Stornierung'), updatedAt: isoDate() };
         entries[index] = updated;
-        if (updated.sourceType === 'receipt') {
-          const receipt = state.receipts.find(item => item.id === String(updated.sourceId));
-          if (receipt?.linkedEuerEntryId === id) receipt.linkedEuerEntryId = null;
-        }
+        if (updated.sourceType === 'receipt') demoSyncReceiptLink(state, updated.sourceId);
         addHistory(updated, 'voided', updated.correctionReason as string, oldData);
         if (updated.sourceType === 'invoice_payment') syncDemoInvoicePaymentStatus(state, updated.sourceId);
         saveState(state);
@@ -3724,11 +3744,6 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     if (parts[2] === 'create-euer' && id && method === 'POST') {
       const receipt = receipts.find(item => item.id === id);
       if (!receipt) throw new Error('Beleg nicht gefunden.');
-      const linkedEntry = receipt.linkedEuerEntryId ? state.euerEntries.find(entry => entry.id === receipt.linkedEuerEntryId) : undefined;
-      if (linkedEntry && linkedEntry.status !== 'voided') throw new Error('Der Beleg ist bereits mit einer EÜR-Buchung verknüpft.');
-      if (state.euerEntries.some(entry => entry.sourceType === 'receipt' && entry.sourceId === id && entry.status === 'active')) {
-        throw new Error('Der Beleg ist bereits mit einer aktiven EÜR-Buchung verknüpft.');
-      }
       const entryData = { ...data, sourceType: 'receipt', sourceId: id, entryType: 'expense' } as DemoRecord;
       const vatFields = normalizeEuerVatFields(entryData, 'expense', Number(data.amount || 0), Number(data.taxRate || 0));
       if (vatFields.error) throw new Error(vatFields.error);
@@ -3747,10 +3762,10 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       };
       state.euerEntries.push(entry);
       state.euerEntryHistory.push({ id: generateUUID(), euerEntryId: entry.id, action: 'created', reason: '', oldData: null, newData: { ...entry }, changedAt: isoDate() });
-      receipt.linkedEuerEntryId = entry.id;
+      demoSyncReceiptLink(state, id);
       receipt.updatedAt = isoDate();
       saveState(state);
-      return { entry, receipt } as unknown as T;
+      return { entry, receipt: demoReceiptView(state, receipt) } as unknown as T;
     }
 
     if (parts[2] === 'link-euer' && id && method === 'POST') {
@@ -3758,14 +3773,13 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       const entry = state.euerEntries.find(item => item.id === data.euerEntryId);
       if (!receipt || !entry) throw new Error('Beleg oder EÜR-Buchung nicht gefunden.');
       if (entry.sourceType !== 'receipt' || entry.sourceId !== id || entry.status === 'voided') throw new Error('Die EÜR-Buchung gehört nicht zu diesem Beleg.');
-      if (receipt.linkedEuerEntryId && receipt.linkedEuerEntryId !== entry.id) throw new Error('Der Beleg ist bereits mit einer anderen EÜR-Buchung verknüpft.');
-      receipt.linkedEuerEntryId = String(data.euerEntryId);
+      demoSyncReceiptLink(state, id);
       receipt.updatedAt = isoDate();
       saveState(state);
-      return receipt as unknown as T;
+      return demoReceiptView(state, receipt) as unknown as T;
     }
 
-    if (method === 'GET' && !id) return collectionResponse<T>(receipts);
+    if (method === 'GET' && !id) return collectionResponse<T>(receipts.map(item => demoReceiptView(state, item)));
     if (method === 'POST' && !id) {
       const record: DemoRecord = {
         ...data,
@@ -3786,11 +3800,11 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     if (id) {
       const index = receipts.findIndex(receipt => receipt.id === id);
       if (index < 0) throw new Error('Beleg nicht gefunden.');
-      if (method === 'GET') return receipts[index] as unknown as T;
+      if (method === 'GET') return demoReceiptView(state, receipts[index]) as unknown as T;
       if (method === 'PUT') {
         receipts[index] = { ...receipts[index], ...data, id, updatedAt: isoDate() };
         saveState(state);
-        return receipts[index] as unknown as T;
+        return demoReceiptView(state, receipts[index]) as unknown as T;
       }
       if (method === 'DELETE') {
         if (receipts[index].linkedEuerEntryId) throw new Error('Der Beleg ist mit einer EÜR-Buchung verknüpft. Bitte die Buchung zuerst stornieren.');

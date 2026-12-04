@@ -3,6 +3,7 @@ import { pool, query } from '../database.js';
 import { normalizeEuerVatFields } from '../utils/euerVatValidation.js';
 import { assertDateOnly } from '../shared/recurrence.js';
 import { EUER_ALLOWANCE_KINDS, getAllowanceDefinition } from '../shared/allowances.js';
+import { receiptGrossAmount, receiptPaidAmount, receiptPaymentCapError, syncReceiptLink } from '../utils/receiptPayments.js';
 
 // pg liefert DATE als lokale Mitternacht; String(Date) ergäbe kein ISO-Datum.
 const storedDateKey = value => assertDateOnly(value);
@@ -193,21 +194,11 @@ async function validateSource(data, currentId = null, executor = query) {
   }
 
   if (sourceType === 'receipt') {
-    const receiptResult = await executor('SELECT id, linked_euer_entry_id FROM receipts WHERE id = $1 FOR UPDATE', [sourceId]);
+    // Ein Beleg kann in mehreren Raten bezahlt werden: mehrere aktive Buchungen, Summe höchstens Belegbetrag.
+    const receiptResult = await executor('SELECT id, extracted_data FROM receipts WHERE id = $1 FOR UPDATE', [sourceId]);
     if (!receiptResult.rows.length) return 'Der zugeordnete Beleg wurde nicht gefunden.';
-    const linkedEntryId = receiptResult.rows[0].linked_euer_entry_id;
-    if (linkedEntryId && linkedEntryId !== currentId) {
-      const linkedEntryResult = await executor('SELECT status FROM euer_entries WHERE id = $1', [linkedEntryId]);
-      if (linkedEntryResult.rows[0]?.status !== 'voided') return 'Der Beleg ist bereits mit einer anderen EÜR-Buchung verknüpft.';
-    }
-    const linkedResult = await executor(`
-      SELECT id FROM euer_entries
-      WHERE source_type = 'receipt' AND source_id = $1 AND status = 'active'
-        AND ($2::uuid IS NULL OR id <> $2::uuid)
-      LIMIT 1
-    `, [sourceId, currentId]);
-    if (linkedResult.rows.length) return 'Der Beleg ist bereits mit einer aktiven EÜR-Buchung verknüpft.';
-    return null;
+    const paid = await receiptPaidAmount(executor, sourceId, currentId);
+    return receiptPaymentCapError({ gross: receiptGrossAmount(receiptResult.rows[0].extracted_data), paid, amount });
   }
 
   if (sourceType === 'correction') {
@@ -340,22 +331,7 @@ router.post('/', async (req, res, next) => {
       allowance?.kind ?? null, allowance?.method ?? null, allowance?.details == null ? null : JSON.stringify(allowance.details),
       incomeSource.incomeSourceId,
     ]);
-    if (sourceType === 'receipt') {
-      const receiptResult = await client.query(`
-        UPDATE receipts
-        SET linked_euer_entry_id = $1, updated_at = NOW()
-        WHERE id = $2 AND (
-          linked_euer_entry_id IS NULL
-          OR linked_euer_entry_id = $1
-          OR linked_euer_entry_id IN (SELECT id FROM euer_entries WHERE status = 'voided')
-        )
-      `, [result.rows[0].id, sourceId]);
-      if (receiptResult.rowCount === 0) {
-        const conflict = new Error('Der Beleg ist bereits mit einer anderen EÜR-Buchung verknüpft.');
-        conflict.statusCode = 409;
-        throw conflict;
-      }
-    }
+    if (sourceType === 'receipt') await syncReceiptLink(client.query.bind(client), sourceId);
     if (sourceType === 'invoice_payment') await syncInvoicePaymentStatus(client, sourceId);
     await client.query('COMMIT');
     res.status(201).json(toEntry(result.rows[0]));
@@ -462,24 +438,9 @@ router.put('/:id', async (req, res, next) => {
     }
     const previousSource = currentRow.source_type === 'receipt' ? currentRow.source_id : null;
     if (previousSource && (merged.sourceType !== 'receipt' || merged.sourceId !== previousSource)) {
-      await client.query('UPDATE receipts SET linked_euer_entry_id = NULL, updated_at = NOW() WHERE id = $1 AND linked_euer_entry_id = $2', [previousSource, req.params.id]);
+      await syncReceiptLink(client.query.bind(client), previousSource);
     }
-    if (merged.sourceType === 'receipt') {
-      const receiptResult = await client.query(`
-        UPDATE receipts
-        SET linked_euer_entry_id = $1, updated_at = NOW()
-        WHERE id = $2 AND (
-          linked_euer_entry_id IS NULL
-          OR linked_euer_entry_id = $1
-          OR linked_euer_entry_id IN (SELECT id FROM euer_entries WHERE status = 'voided')
-        )
-      `, [req.params.id, merged.sourceId]);
-      if (receiptResult.rowCount === 0) {
-        const conflict = new Error('Der Beleg ist bereits mit einer anderen EÜR-Buchung verknüpft.');
-        conflict.statusCode = 409;
-        throw conflict;
-      }
-    }
+    if (merged.sourceType === 'receipt') await syncReceiptLink(client.query.bind(client), merged.sourceId);
     const previousInvoiceSource = currentRow.source_type === 'invoice_payment' ? currentRow.source_id : null;
     if (previousInvoiceSource) await syncInvoicePaymentStatus(client, previousInvoiceSource);
     if (merged.sourceType === 'invoice_payment' && merged.sourceId !== previousInvoiceSource) {
@@ -523,7 +484,7 @@ router.delete('/:id', async (req, res, next) => {
       return res.status(409).json({ error: 'Die Buchung ist nicht mehr aktiv.' });
     }
     if (currentResult.rows[0].source_type === 'receipt') {
-      await client.query('UPDATE receipts SET linked_euer_entry_id = NULL, updated_at = NOW() WHERE linked_euer_entry_id = $1', [req.params.id]);
+      await syncReceiptLink(client.query.bind(client), currentResult.rows[0].source_id);
     }
     if (currentResult.rows[0].source_type === 'invoice_payment') {
       await syncInvoicePaymentStatus(client, currentResult.rows[0].source_id);

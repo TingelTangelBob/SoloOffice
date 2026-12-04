@@ -6,6 +6,11 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Belege: Ein Beleg kann in mehreren Raten bezahlt werden. Mehrere EÜR-Buchungen lassen sich einem Beleg zuordnen, solange ihre Summe den Belegbetrag nicht übersteigt (wie bisher schon bei Rechnungen). Beleg, EÜR-Buchung und Assistent zeigen „bezahlt X von Y, offen Z“; angezahlte Belege erscheinen in der EÜR unter „Belege mit offenem Rest“. Vorher blieb nach der ersten Zahlung der Rest unsichtbar offen.
+- EÜR-Assistent: Mehrere markierte Umsätze lassen sich als einzelne Zahlungen auf einen Beleg oder eine Rechnung verteilen (zum Beispiel fünf Abbuchungen auf zwei Belege); jede Zahlung zählt mit ihrem eigenen Datum, der Rest bleibt offen. Schritt 2 hat den Filter „Manuell gebucht“, füllt die Fensterhöhe und lässt die Trennlinie über „Zurück/Weiter“ weg; zu jedem erledigten Umsatz lässt sich die EÜR-Buchung öffnen und bearbeiten, auch bei Rechnungen.
+- EÜR: Hat das Jahr noch keinen Kontoauszug, bietet die Info-Karte „Kontoauszug hochladen“ an.
+- Beleg prüfen: Abbrechen, Speichern und „EÜR-Buchung bearbeiten“ stehen in einer Zeile.
+
 ## v1.0.0-beta.1.8 – EÜR-Korrektur, Anlagen und Steuerprognose (4. Dezember 2026)
 
 - EÜR: Korrektur aus v1.0.0-beta.1.7 – der Überschuss bei Regelbesteuerung enthält wieder vereinnahmte Umsatzsteuer und Vorsteuer (Zufluss minus Abfluss, § 4 Abs. 3 EStG). Vorher wurde die gezahlte Zahllast abgezogen, die vereinnahmte Umsatzsteuer aber nicht angesetzt; der Überschuss war dadurch zu niedrig.

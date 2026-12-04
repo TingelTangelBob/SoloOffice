@@ -86,6 +86,7 @@ import { depreciationTotalForYear } from '../../backend/shared/depreciation.js';
 import { findAssetPurchaseCandidates } from '../../backend/shared/assetPurchaseMatch.js';
 import { EUER_START_EVENT, euerStartStatus, readEuerStart, readEuerStartView, writeEuerStart, writeEuerStartView } from '../utils/euerStart';
 import { receiptOptionLabels, receiptReferenceDate, sortReceiptsForPicker } from '../utils/receiptLabel';
+import { isReceiptPartiallyPaid, receiptGrossAmount, receiptPaidAmount, receiptPaymentSummary, receiptRemainingAmount } from '../utils/receiptPayments';
 import { hasIncompleteEuerVat, splitEuerEntryVat, summarizeEuer, type EuerSummaryEntry } from '../utils/euerSummary';
 import { legalFormLabel, taxBusinessTypeLabel } from '../utils/companyLabels';
 /** Feste Spaltenbreiten inklusive Innenabstand; die Beschreibung nimmt den Rest ein. */
@@ -226,12 +227,13 @@ const receiptReviewNote = (receipt: Receipt) => {
 };
 
 /** Übernimmt die erkannten Belegdaten in einen Buchungsentwurf; der Nutzer prüft und bestätigt im Dialog. */
-const applyReceiptToDraft = (current: EntryDraft, receipt: Receipt): EntryDraft => ({
+/** `openAmount`: Restbetrag eines angezahlten Belegs; ohne Angabe gilt der Bruttobetrag des Belegs. */
+const applyReceiptToDraft = (current: EntryDraft, receipt: Receipt, openAmount?: number | null): EntryDraft => ({
   ...current,
   sourceType: 'receipt',
   sourceId: receipt.id,
   description: receipt.extractedData.vendorName || receipt.name,
-  amount: receipt.extractedData.grossAmount != null ? String(receipt.extractedData.grossAmount) : current.amount,
+  amount: openAmount != null ? String(openAmount) : receipt.extractedData.grossAmount != null ? String(receipt.extractedData.grossAmount) : current.amount,
   taxRate: receipt.extractedData.taxRate != null ? String(receipt.extractedData.taxRate) : current.taxRate,
   category: receipt.extractedData.suggestedCategory || current.category,
   vatFields: { ...current.vatFields, documentDate: receipt.extractedData.documentDate || current.vatFields.documentDate },
@@ -321,7 +323,17 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const activeEntryIds = useMemo(() => new Set(allEntries.filter(isActiveEuerEntry).map(entry => entry.id)), [allEntries]);
   const isReceiptFree = useCallback((receipt: Receipt) => !receipt.linkedEuerEntryId || !activeEntryIds.has(receipt.linkedEuerEntryId), [activeEntryIds]);
   // Offene Belege: noch nicht mit einer aktiven EÜR-Buchung verknüpft; der Beleg dieser Buchung bleibt wählbar.
-  const receiptOptions = useMemo(() => sortReceiptsForPicker(receipts.filter(receipt => isReceiptFree(receipt) || receipt.linkedEuerEntryId === dialogEntry?.id || receipt.id === draft.sourceId)), [receipts, dialogEntry, draft.sourceId, isReceiptFree]);
+  // Angezahlte Belege (Ratenzahlung) bleiben wählbar, solange ein Rest offen ist.
+  const receiptOptions = useMemo(() => sortReceiptsForPicker(receipts.filter(receipt => isReceiptFree(receipt) || isReceiptPartiallyPaid(receipt) || receipt.linkedEuerEntryId === dialogEntry?.id || receipt.id === draft.sourceId)), [receipts, dialogEntry, draft.sourceId, isReceiptFree]);
+  /** Betrag, den die bearbeitete Buchung selbst schon zum Beleg beiträgt (zählt nicht als „von anderen bezahlt“). */
+  const ownReceiptPayment = useCallback((receipt: Receipt) => dialogEntry && dialogEntry.sourceType === 'receipt' && dialogEntry.sourceId === receipt.id && isActiveEuerEntry(dialogEntry) ? Number(dialogEntry.amount || 0) : 0, [dialogEntry]);
+  /** Offener Rest eines Belegs für eine neue oder bearbeitete Buchung; null ohne Bruttobetrag. */
+  const receiptOpenAmount = useCallback((receipt: Receipt): number | null => {
+    const gross = receiptGrossAmount(receipt);
+    if (gross === null) return null;
+    const paidByOthers = Math.max(0, Math.round(receiptPaidAmount(receipt) * 100) - Math.round(ownReceiptPayment(receipt) * 100));
+    return Math.max(0, Math.round(gross * 100) - paidByOthers) / 100;
+  }, [ownReceiptPayment]);
   const [historyEntry, setHistoryEntry] = useState<EuerEntry | null>(null);
   const [history, setHistory] = useState<EuerEntryHistory[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -356,6 +368,10 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const unbookedReceipts = useMemo(() => sortReceiptsForPicker(receipts.filter(receipt => isReceiptFree(receipt) && receiptReferenceDate(receipt).startsWith(String(year))))
     .sort((left, right) => receiptReferenceDate(left).localeCompare(receiptReferenceDate(right))), [receipts, isReceiptFree, year]);
   const unbookedReceiptLabels = useMemo(() => receiptOptionLabels(unbookedReceipts, receiptLabelFormat), [unbookedReceipts, receiptLabelFormat]);
+  // Angezahlte Belege des Jahres: ein Teil ist gebucht, der Rest steht noch aus.
+  const partialReceipts = useMemo(() => sortReceiptsForPicker(receipts.filter(receipt => !isReceiptFree(receipt) && isReceiptPartiallyPaid(receipt) && receiptReferenceDate(receipt).startsWith(String(year))))
+    .sort((left, right) => receiptReferenceDate(left).localeCompare(receiptReferenceDate(right))), [receipts, isReceiptFree, year]);
+  const partialReceiptLabels = useMemo(() => receiptOptionLabels(partialReceipts, receiptLabelFormat), [partialReceipts, receiptLabelFormat]);
 
   // Der eingelesene Kontoauszug bleibt gespeichert; hier wird gezeigt, was davon noch keiner Buchung zugeordnet ist.
   const [bankStatement, setBankStatement] = useState(() => readEuerStart(workspaceId));
@@ -368,6 +384,8 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const bankStatus = useMemo(() => bankStatement && bankStatement.year === year && entriesReady && receiptsLoaded
     ? euerStartStatus(bankStatement, { entries: allEntries, receipts })
     : null, [allEntries, bankStatement, entriesReady, receipts, receiptsLoaded, year]);
+  /** Für dieses Jahr wurde noch kein Kontoauszug eingelesen: Die Info-Karte bietet dann den Einstieg an. */
+  const yearHasBankTransactions = Boolean(bankStatement?.transactions.some(transaction => transaction.date.startsWith(String(year))));
   /** Öffnet den Assistenten direkt bei den Umsätzen, offene zuerst. */
   const openBankStatement = (filter: 'open' | 'all') => {
     if (bankStatement) {
@@ -740,7 +758,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   /** Buchungsdialog mit den erkannten Belegdaten; das Belegdatum ist nur ein Vorschlag für den Zahlungstag. */
   const openFromReceipt = (receipt: Receipt) => {
     setQuickExpenseMonth(null);
-    setDraft(applyReceiptToDraft({ ...emptyDraft(), entryDate: receipt.extractedData.documentDate || todayLocal() }, receipt));
+    setDraft(applyReceiptToDraft({ ...emptyDraft(), entryDate: isReceiptPartiallyPaid(receipt) ? todayLocal() : receipt.extractedData.documentDate || todayLocal() }, receipt, isReceiptPartiallyPaid(receipt) ? receiptRemainingAmount(receipt) : null));
     setDialogEntry(null); setError('');
   };
   const openPayment = (invoiceId?: string) => {
@@ -1297,7 +1315,9 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         </button>
       </div>
     )}
-    {!infoNoticeDismissed && <HintPanel icon={Info} title={`Ihre EÜR für ${year}`} summary="Erfasste Zahlungen, Belege und Geschäftsvorfälle bilden Ihre EÜR. Ein Rechnungsstatus allein erzeugt keine Einnahme; erfassen Sie Zahlungen mit dem tatsächlichen Zahlungsdatum." onDismiss={() => { dismissNotice(getEuerInfoNoticeId(year)); setInfoNoticeDismissed(true); }} />}
+    {!infoNoticeDismissed && <HintPanel icon={Info} title={`Ihre EÜR für ${year}`} summary="Erfasste Zahlungen, Belege und Geschäftsvorfälle bilden Ihre EÜR. Ein Rechnungsstatus allein erzeugt keine Einnahme; erfassen Sie Zahlungen mit dem tatsächlichen Zahlungsdatum."
+      action={can('data.write') && !yearHasBankTransactions ? <button type="button" onClick={() => onNavigate?.('euer-start', `year:${year}`)} className="action-button inline-flex items-center gap-2 whitespace-nowrap">Kontoauszug hochladen<ArrowRight className="h-4 w-4" aria-hidden="true" /></button> : undefined}
+      onDismiss={() => { dismissNotice(getEuerInfoNoticeId(year)); setInfoNoticeDismissed(true); }} />}
 
     {entriesReady && legacyPaidInvoices.length > 0 && <HintPanel icon={AlertTriangle} tone="warning" title="Zahlung nachtragen" count={legacyPaidInvoices.length} summary="Als bezahlt markierte Rechnungen ohne vollständige Zahlungsbuchung. Nur erfasste Zahlungen zählen in der EÜR.">
       <ul className="divide-y divide-gray-200">{legacyPaidInvoices.map(invoice => (
@@ -1335,6 +1355,20 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         <div className="flex flex-wrap gap-2 pb-1 pt-2">
           {bankStatus.open > 0 && can('data.write') && <button type="button" onClick={() => openBankStatement('open')} className="action-button">Offene Umsätze zuordnen</button>}
           <button type="button" onClick={() => openBankStatement('all')} className="action-button">Alle Umsätze ansehen</button>
+        </div>
+      </HintPanel>
+    )}
+    {entriesReady && receiptsLoaded && partialReceipts.length > 0 && (
+      <HintPanel icon={FileScan} tone="warning" title="Belege mit offenem Rest" count={partialReceipts.length} summary={`Diese Belege aus ${year} sind erst teilweise bezahlt. Gezählt wird nur, was Sie tatsächlich gezahlt haben.`}>
+        <ul className="divide-y divide-gray-200">{partialReceipts.slice(0, 8).map(receipt => (
+          <li key={receipt.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+            <span className="min-w-0 text-sm text-gray-700">{partialReceiptLabels.get(receipt.id)}<span className="text-amber-700"> · {receiptPaymentSummary(receipt, formatAmount)}</span></span>
+            {can('data.write') && <button type="button" onClick={() => openFromReceipt(receipt)} className="action-button">Rest buchen</button>}
+          </li>
+        ))}</ul>
+        <div className="flex flex-wrap gap-2 pb-1 pt-2">
+          {can('data.write') && bankStatement && <button type="button" onClick={() => openBankStatement('open')} className="action-button">Mit Kontoauszug zuordnen</button>}
+          <button type="button" onClick={() => onNavigate?.('receipts')} className="action-button">Belege öffnen</button>
         </div>
       </HintPanel>
     )}
@@ -1607,8 +1641,21 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
                   {draft.entryType === 'expense' && draft.sourceType !== 'invoice_payment' && draft.sourceType !== 'correction' && receiptOptions.length > 0 && (
                     <label className="text-base font-medium text-gray-700 md:col-span-2">Beleg (optional)<select value={draft.sourceType === 'receipt' ? draft.sourceId : ''} onChange={event => {
                       const receipt = receiptOptions.find(item => item.id === event.target.value);
-                      setDraft(current => receipt ? applyReceiptToDraft(current, receipt) : { ...current, sourceType: 'manual', sourceId: '' });
-                    }} className="form-input mt-1 w-full"><option value="">Ohne Beleg</option>{receiptOptions.map(receipt => <option key={receipt.id} value={receipt.id}>{receiptLabels.get(receipt.id)}</option>)}</select></label>
+                      setDraft(current => receipt ? applyReceiptToDraft(current, receipt, receiptPaidAmount(receipt) > 0 ? receiptOpenAmount(receipt) : null) : { ...current, sourceType: 'manual', sourceId: '' });
+                    }} className="form-input mt-1 w-full"><option value="">Ohne Beleg</option>{receiptOptions.map(receipt => <option key={receipt.id} value={receipt.id}>{receiptLabels.get(receipt.id)}{isReceiptPartiallyPaid(receipt) && receipt.id !== draft.sourceId ? ` · offen ${formatAmount(receiptOpenAmount(receipt) ?? 0)}` : ''}</option>)}</select>
+                    {(() => {
+                      // Teilzahlungen: Beleg, bereits von anderen Buchungen bezahlt, diese Buchung und der Rest danach.
+                      const selected = draft.sourceType === 'receipt' ? receiptOptions.find(item => item.id === draft.sourceId) : undefined;
+                      const gross = selected ? receiptGrossAmount(selected) : null;
+                      if (!selected || gross === null) return null;
+                      const paidByOthers = Math.max(0, receiptPaidAmount(selected) - ownReceiptPayment(selected));
+                      const thisAmount = Number(String(draft.amount).replace(',', '.')) || 0;
+                      if (paidByOthers <= 0 && thisAmount >= gross - 0.005) return null;
+                      const rest = Math.round((gross - paidByOthers - thisAmount) * 100) / 100;
+                      return <span className={`mt-1 block text-sm font-normal ${rest < -0.005 ? 'text-rose-700' : 'text-gray-600'}`}>
+                        Beleg {formatAmount(gross)}{paidByOthers > 0 ? ` · schon bezahlt ${formatAmount(paidByOthers)}` : ''} · diese Buchung {formatAmount(thisAmount)} · {rest < -0.005 ? `${formatAmount(-rest)} zu viel` : rest > 0.005 ? `danach offen ${formatAmount(rest)}` : 'danach vollständig bezahlt'}
+                      </span>;
+                    })()}</label>
                   )}
                   {draft.entryType === 'income' && draft.sourceType === 'manual' && <label className="text-base font-medium text-gray-700 sm:col-span-2">{terminology.entity.singular} (optional)<select value={draft.customerId} onChange={event => setDraft(current => ({ ...current, customerId: event.target.value }))} className="form-input mt-1 w-full"><option value="">Ohne Zuordnung</option>{customers.filter(customer => customer.isActive !== false || customer.id === draft.customerId).map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>}
                   {draft.entryType === 'income' && draft.sourceType === 'manual' && <label className="text-base font-medium text-gray-700 sm:col-span-2">Einnahmequelle (optional)<select value={draft.incomeSourceId} onChange={event => setDraft(current => ({ ...current, incomeSourceId: event.target.value }))} className="form-input mt-1 w-full"><option value="">Ohne Einnahmequelle</option>{incomeSources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</select>{incomeSources.length === 0 && <span className="mt-1 block text-xs text-gray-500">Einnahmequellen legen Sie unter Einstellungen → Steuern &amp; Abgaben an.</span>}</label>}

@@ -11,16 +11,29 @@ import { EUER_START_STEPS, type EuerStartDecision, type EuerStartState, euerStar
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { parseImportFile } from '../utils/importParser';
 import { receiptOptionLabels, sortReceiptsForPicker } from '../utils/receiptLabel';
+import { isReceiptPartiallyPaid, receiptGrossAmount, receiptRemainingAmount } from '../utils/receiptPayments';
 import { FileDropZone } from './FileDropZone';
 import { ImportStepIllustration, type ImportIllustrationStep } from './ImportStepIllustration';
 import { PageHeader } from './PageHeader';
 
 interface EuerStartWizardProps {
   onNavigate: (page: string, filter?: string, searchTerm?: string, invoiceId?: string) => void;
+  /** `year:2025` startet bei Schritt 1 für dieses Jahr (zum Beispiel aus der EÜR-Übersicht). */
+  initialAction?: string;
 }
 
-type Filter = 'open' | 'done' | 'all';
+type Filter = 'open' | 'done' | 'manual' | 'all';
+/** Umsätze, die von Hand gebucht wurden: ohne Beleg gebucht oder schon als Buchung vorhanden. */
+const isManualDecision = (decision: EuerStartDecision | undefined) => decision?.kind === 'manual' || decision?.kind === 'booked';
 type SortMode = 'date' | 'name' | 'group' | 'amount';
+
+/**
+ * Schritt 2 füllt die Fensterhöhe: Die Umsatztabelle nimmt den Platz unter den Filtern und scrollt in sich.
+ * Abgezogen werden Kopfleiste (3,5 rem) und der Seitenrand von `main` (je nach Breite 0,75 bis 1,5 rem oben und unten);
+ * bei sehr niedrigen Fenstern behält die Seite eine Mindesthöhe und scrollt. Auf dem Handy (untereinander stehende
+ * Schritte) fließt die Seite normal und die Liste hat eine feste Höchsthöhe.
+ */
+const FILL_PAGE = 'sm:flex sm:min-h-[36rem] sm:flex-col sm:h-[calc(100dvh-5.5rem)] lg:h-[calc(100dvh-6.5rem)]';
 
 const SORT_LABELS: Array<[SortMode, string]> = [['date', 'Nach Datum'], ['name', 'Nach Name'], ['group', 'Nach Name gruppiert'], ['amount', 'Nach Betrag']];
 
@@ -54,7 +67,7 @@ const possibleDuplicates = (transaction: BankTransaction, existingEntries: EuerE
       && String(entry.entryDate).slice(0, 10) === transaction.date
       && Math.round(Math.abs(Number(entry.amount)) * 100) === Math.round(Math.abs(transaction.amount) * 100));
 
-export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
+export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardProps) {
   const { company } = useCompany();
   const { workspace, can } = useAuth();
   const { confirm } = useFeedback();
@@ -93,6 +106,8 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   const operationRef = useRef(false);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
+  const receiptsRef = useRef(receipts);
+  receiptsRef.current = receipts;
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -145,21 +160,33 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   const openInvoices = useMemo(() => invoices
     .filter(invoice => invoice.status !== 'draft' && remainingOf(invoice, paidByInvoice) > 0.005)
     .map(invoice => ({ invoice, remaining: remainingOf(invoice, paidByInvoice) })), [invoices, paidByInvoice]);
+  /**
+   * Belege, denen noch ein Umsatz zugeordnet werden kann: mit offenem Restbetrag (auch angezahlte, für Raten)
+   * oder bezahlt, aber noch keinem Umsatz zugeordnet (Buchung stammt nicht aus dem Assistenten).
+   */
   const openReceipts = useMemo(() => {
     const assigned = new Set(Object.values(state?.decisions ?? {}).filter(decision => decision.kind === 'receipt').map(decision => decision.ref));
-    return sortReceiptsForPicker(receipts.filter(receipt => receipt.ocrStatus === 'completed' && receipt.extractedData?.grossAmount != null && !assigned.has(receipt.id)));
+    return sortReceiptsForPicker(receipts.filter(receipt => {
+      if (receipt.ocrStatus !== 'completed' || receiptGrossAmount(receipt) === null) return false;
+      return (receiptRemainingAmount(receipt) ?? 0) > 0.005 || !assigned.has(receipt.id);
+    }));
   }, [receipts, state]);
   /** Beleg mit Datum, Nummer und Betrag, damit gleichnamige Belege unterscheidbar sind. */
   const receiptLabels = useMemo(() => receiptOptionLabels(openReceipts, {
     money, date: isoDate => formatDate(isoDate, locale, 'DD.MM.YYYY'),
   }), [locale, money, openReceipts]);
+  /** Auswahltext eines Belegs; angezahlte Belege nennen den offenen Rest. */
+  const receiptPickLabel = useCallback((receipt: Receipt) => {
+    const base = receiptLabels.get(receipt.id) || receipt.name;
+    return isReceiptPartiallyPaid(receipt) ? `${base} · offen ${money(receiptRemainingAmount(receipt) ?? 0)}` : base;
+  }, [money, receiptLabels]);
 
   const yearTransactions = useMemo(() => (state?.transactions ?? []).filter(transaction => transaction.date.startsWith(String(state?.year))), [state]);
   const suggestions = useMemo(() => {
     const pending = yearTransactions.filter(transaction => !state?.decisions[transaction.id]);
     return suggestBankMatches(pending, {
       invoices: openInvoices.map(({ invoice, remaining }) => ({ id: invoice.id, invoiceNumber: invoice.invoiceNumber, customerName: invoice.customerName, remaining })),
-      receipts: openReceipts.map(receipt => ({ id: receipt.id, name: receipt.name, vendor: receipt.extractedData?.vendorName, gross: receipt.extractedData?.grossAmount, documentDate: receipt.extractedData?.documentDate, documentNumber: receipt.extractedData?.documentNumber })),
+      receipts: openReceipts.map(receipt => ({ id: receipt.id, name: receipt.name, vendor: receipt.extractedData?.vendorName, gross: isReceiptPartiallyPaid(receipt) ? receiptRemainingAmount(receipt) ?? undefined : receipt.extractedData?.grossAmount, documentDate: receipt.extractedData?.documentDate, documentNumber: receipt.extractedData?.documentNumber })),
       entries: entries.filter(entry => (entry.status || 'active') === 'active' && !openReceipts.some(receipt => receipt.linkedEuerEntryId === entry.id)).map(entry => ({ entryType: entry.entryType, entryDate: String(entry.entryDate).slice(0, 10), amount: Number(entry.amount) })),
     });
   }, [entries, openInvoices, openReceipts, state, yearTransactions]);
@@ -214,6 +241,17 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     if (stateRef.current) setState({ ...stateRef.current, year: next });
   };
 
+  // Aus der EÜR-Übersicht eines Jahres ohne Kontoauszug: bei Schritt 1 für dieses Jahr beginnen.
+  const startYearRef = useRef(/^year:(\d{4})$/.exec(initialAction ?? '')?.[1]);
+  useEffect(() => {
+    const requested = Number(startYearRef.current);
+    startYearRef.current = undefined;
+    if (!Number.isInteger(requested) || requested < 2000 || requested > 2200) return;
+    setYear(requested);
+    const current = stateRef.current;
+    if (current && (current.year !== requested || current.step !== 1)) setState({ ...current, year: requested, step: 1, completedAt: undefined });
+  }, [setState]);
+
   /* ---------------- Schritt 2: Buchen ---------------- */
   const choiceOf = (transaction: BankTransaction): string => {
     if (choices[transaction.id] !== undefined) return choices[transaction.id];
@@ -237,6 +275,12 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     setEntries(next);
   };
 
+  const rememberReceipt = (receipt: Receipt) => {
+    const next = receiptsRef.current.map(item => item.id === receipt.id ? receipt : item);
+    receiptsRef.current = next;
+    setReceipts(next);
+  };
+
   // Eine bestehende Buchung darf nicht mehrere voneinander unabhängige Umsätze abdecken.
   const entryAssignedElsewhere = (entry: EuerEntry, transactionId: string): boolean => {
     const current = stateRef.current;
@@ -244,7 +288,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     return Object.entries(current.decisions).some(([id, decision]) => {
       if (id === transactionId || !decision.ref) return false;
       if ((decision.kind === 'booked' || decision.kind === 'manual') && decision.ref === entry.id) return true;
-      if (decision.kind === 'receipt') return receipts.some(receipt => receipt.id === decision.ref && receipt.linkedEuerEntryId === entry.id);
+      if (decision.kind === 'receipt') return decision.entryId ? decision.entryId === entry.id : receipts.some(receipt => receipt.id === decision.ref && receipt.linkedEuerEntryId === entry.id);
       if (decision.kind === 'invoice' && entry.sourceType === 'invoice_payment' && entry.sourceId === decision.ref) {
         const assignedTransaction = current.transactions.find(item => item.id === id);
         return !!assignedTransaction && String(entry.entryDate).slice(0, 10) === assignedTransaction.date
@@ -286,6 +330,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         throw new Error('Der Umsatz ist höher als der offene Rechnungsbetrag. Bitte die Überzahlung getrennt erfassen; der Umsatz bleibt bis zur Klärung offen.');
       }
       const amount = transaction.amount;
+      let paymentEntryId: string | undefined;
       if (target.invoice.status === 'paid') {
         // Als „bezahlt“ markiert, aber ohne Zahlungsbuchung: wie „Zahlung nachtragen“ in der EÜR direkt als Zahlungseingang erfassen.
         const subtotal = Number(target.invoice.subtotal || 0);
@@ -296,39 +341,44 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
           sourceType: 'invoice_payment', sourceId: target.invoice.id,
         });
         rememberEntry(payment);
+        paymentEntryId = payment.id;
       } else {
         const result = await apiService.recordInvoicePayment(target.invoice.id, { amount, entryDate: transaction.date, notes: bankPaymentNote(transaction) });
         rememberEntry(result.payment);
+        paymentEntryId = result.payment.id;
       }
-      record(transaction, { kind: 'invoice', ref: target.invoice.id, label: `Rechnung ${target.invoice.invoiceNumber}` });
+      record(transaction, { kind: 'invoice', ref: target.invoice.id, entryId: paymentEntryId, label: `Rechnung ${target.invoice.invoiceNumber}` });
       return true;
     }
     if (choice.startsWith('rec:')) {
-      const receipt = openReceipts.find(item => item.id === choice.slice(4));
-      if (!receipt) throw new Error('Der Beleg ist nicht mehr offen.');
-      if (Object.values(stateRef.current?.decisions ?? {}).some(decision => decision.kind === 'receipt' && decision.ref === receipt.id)) {
-        throw new Error('Der Beleg wurde bereits einem anderen Umsatz zugeordnet.');
-      }
-      // Eine Verknüpfung mit einer gelöschten oder stornierten Buchung zählt nicht: Der Beleg ist dann wieder frei.
-      const existing = receipt.linkedEuerEntryId
-        ? entriesRef.current.find(entry => entry.id === receipt.linkedEuerEntryId && (entry.status || 'active') === 'active')
-        : undefined;
-      if (existing) {
-        if (existing.entryType !== 'expense') throw new Error('Die verknüpfte Buchung ist keine Ausgabe. Bitte den Beleg prüfen.');
-        if (Math.abs(Math.round(Number(existing.amount) * 100) - Math.round(Math.abs(transaction.amount) * 100)) > 1) {
-          throw new Error('Der Betrag der bestehenden Ausgabe stimmt nicht mit dem Umsatz überein. Bitte die Buchung prüfen.');
-        }
-        const updated = await apiService.updateEuerEntry(existing.id, { entryDate: transaction.date });
+      const receipt = receiptsRef.current.find(item => item.id === choice.slice(4));
+      if (!receipt || receipt.ocrStatus !== 'completed') throw new Error('Der Beleg ist nicht mehr offen.');
+      const paidCents = Math.round(Math.abs(transaction.amount) * 100);
+      // Eine bestehende, noch keinem Umsatz zugeordnete Ausgabe zu diesem Beleg mit gleichem Betrag wird übernommen und auf das
+      // Zahlungsdatum gesetzt. Verknüpfungen mit gelöschten oder stornierten Buchungen zählen nicht.
+      const decisions = Object.values(stateRef.current?.decisions ?? {});
+      const claimed = (entry: EuerEntry) => decisions.some(decision => decision.kind === 'receipt' && (decision.entryId
+        ? decision.entryId === entry.id
+        : decision.ref === receipt.id && receipt.linkedEuerEntryId === entry.id));
+      const adoptable = entriesRef.current.find(entry => (entry.status || 'active') === 'active' && entry.entryType === 'expense'
+        && ((entry.sourceType === 'receipt' && entry.sourceId === receipt.id) || entry.id === receipt.linkedEuerEntryId)
+        && !claimed(entry) && Math.abs(Math.round(Number(entry.amount) * 100) - paidCents) <= 1);
+      if (adoptable) {
+        const updated = await apiService.updateEuerEntry(adoptable.id, { entryDate: transaction.date });
         rememberEntry(updated);
-        record(transaction, { kind: 'receipt', ref: receipt.id, label: existing.description });
-      } else {
-        const { payload, error: payloadError } = buildReceiptPaymentPayload(receipt, transaction, { smallBusiness });
-        if (!payload) throw new Error(payloadError || 'Die Buchung konnte nicht vorbereitet werden.');
-        const result = await apiService.createEuerEntryFromReceipt(receipt.id, payload);
-        rememberEntry(result.entry);
-        setReceipts(current => current.map(item => item.id === result.receipt.id ? result.receipt : item));
-        record(transaction, { kind: 'receipt', ref: receipt.id, label: payload.description });
+        record(transaction, { kind: 'receipt', ref: receipt.id, entryId: adoptable.id, label: adoptable.description });
+        return true;
       }
+      const remaining = receiptRemainingAmount(receipt);
+      if (remaining !== null && paidCents > Math.round(remaining * 100) + 1) {
+        throw new Error(`Der Umsatz (${money(paidCents / 100)}) ist höher als der offene Belegbetrag (${money(remaining)}). Bitte die vorhandenen Zahlungen zum Beleg prüfen.`);
+      }
+      const { payload, error: payloadError } = buildReceiptPaymentPayload(receipt, transaction, { smallBusiness });
+      if (!payload) throw new Error(payloadError || 'Die Buchung konnte nicht vorbereitet werden.');
+      const result = await apiService.createEuerEntryFromReceipt(receipt.id, payload);
+      rememberEntry(result.entry);
+      rememberReceipt(result.receipt);
+      record(transaction, { kind: 'receipt', ref: receipt.id, entryId: result.entry.id, label: payload.description });
       return true;
     }
     if (choice === 'manual') {
@@ -408,8 +458,9 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
 
   const visibleTransactions = useMemo(() => {
     const shown = yearTransactions.filter(transaction => {
-      const done = !!state?.decisions[transaction.id];
-      return filter === 'all' || (filter === 'done' ? done : !done);
+      const decision = state?.decisions[transaction.id];
+      if (filter === 'manual') return isManualDecision(decision);
+      return filter === 'all' || (filter === 'done' ? !!decision : !decision);
     });
     const byDate = (left: BankTransaction, right: BankTransaction) => left.date.localeCompare(right.date) || left.id.localeCompare(right.id);
     if (sortMode === 'amount') return [...shown].sort((left, right) => left.amount - right.amount || byDate(left, right));
@@ -441,25 +492,24 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   const defaultBulkCategory: EuerEntryCategory = selectedIsIncome ? 'other_income' : 'other_expense';
   const bulkTargetInvoice = bulkTarget.startsWith('inv:') ? openInvoices.find(item => item.invoice.id === bulkTarget.slice(4)) : undefined;
   const bulkTargetReceipt = bulkTarget.startsWith('rec:') ? openReceipts.find(item => item.id === bulkTarget.slice(4)) : undefined;
-  /** Prüft, ob die markierten Umsätze zusammen zum Ziel passen; null bedeutet passend. */
+  /** Offener Betrag des gewählten Ziels (Rechnung oder Beleg) in Cent; null ohne Ziel oder ohne bekannten Betrag. */
+  const bulkTargetOpenCents = bulkTargetInvoice
+    ? Math.round(bulkTargetInvoice.remaining * 100)
+    : bulkTargetReceipt && receiptRemainingAmount(bulkTargetReceipt) !== null ? Math.round((receiptRemainingAmount(bulkTargetReceipt) ?? 0) * 100) : null;
+  /**
+   * Prüft, ob die markierten Umsätze zusammen noch in das Ziel passen; null bedeutet passend. Jeder Umsatz wird als
+   * eigene Zahlung mit seinem Datum gebucht, deshalb dürfen Zahlungsdaten und Summe von Rechnung oder Beleg abweichen,
+   * solange der offene Betrag nicht überschritten wird.
+   */
   const togetherError = ((): string | null => {
-    if (selectedTransactions.some(transaction => transaction.date !== selectedTransactions[0]?.date)) {
-      return 'Umsätze mit unterschiedlichen Zahlungsdaten bitte einzeln zuordnen, damit jedes Datum erhalten bleibt.';
-    }
+    if (bulkTargetOpenCents === null) return null;
     const total = Math.abs(selectedCents);
-    if (bulkTargetInvoice) {
-      return total > Math.round(bulkTargetInvoice.remaining * 100) + 0.5
-        ? `Die Summe ${money(total / 100)} ist höher als der offene Betrag ${money(bulkTargetInvoice.remaining)}.`
-        : null;
-    }
-    if (bulkTargetReceipt) {
-      const gross = Math.round(Math.abs(Number(bulkTargetReceipt.extractedData?.grossAmount)) * 100);
-      return Math.abs(total - gross) > 1
-        ? `Die Summe ${money(total / 100)} passt nicht zum Belegbetrag ${money(gross / 100)}.`
-        : null;
-    }
-    return null;
+    return total > bulkTargetOpenCents + 1
+      ? `Die Summe ${money(total / 100)} ist höher als der offene Betrag ${money(bulkTargetOpenCents / 100)}.`
+      : null;
   })();
+  /** Was nach dem Zuordnen noch offen bleibt, als Hinweis neben der Auswahl. */
+  const togetherRest = bulkTargetOpenCents !== null && !togetherError ? Math.max(0, bulkTargetOpenCents - Math.abs(selectedCents)) / 100 : null;
 
   const toggleSelected = (ids: string[], on: boolean) => setSelected(current => on
     ? Array.from(new Set([...current, ...ids]))
@@ -487,29 +537,36 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
     if (problems.length) setError(problems.join(' '));
   };
 
-  /** Mehrere Umsätze gemeinsam als eine Buchung auf eine Rechnung oder einen Beleg setzen; danach gelten alle als erledigt. */
+  /**
+   * Mehrere markierte Umsätze auf eine Rechnung oder einen Beleg verteilen. Jeder Umsatz wird als eigene Zahlung mit seinem
+   * Datum gebucht (Zuflussprinzip); was vom Betrag übrig bleibt, bleibt als Rest am Beleg bzw. an der Rechnung offen.
+   */
   const bookTogether = async () => {
     if (operationRef.current || mixedSelection || togetherError || selectedTransactions.length === 0 || !bulkTarget) return;
     operationRef.current = true;
     setBulkBusy(true); setError(''); setNotice('');
+    let done = 0;
+    const problems: string[] = [];
     try {
-      const members = selectedTransactions;
-      const head = members[0];
-      const combined: BankTransaction = { ...head, amount: selectedCents / 100, date: members[members.length - 1].date };
-      const done = await book(combined, bulkTarget);
-      const decision = stateRef.current?.decisions[head.id];
-      if (done && decision) members.slice(1).forEach(member => record(member, decision));
-      if (done) {
-        setSelected(current => current.filter(id => !members.some(member => member.id === id)));
-        setBulkTarget('');
-        setNotice(`${members.length} Umsätze als eine Buchung zugeordnet.`);
+      for (const member of selectedTransactions) {
+        try {
+          if (await book(member, bulkTarget)) done += 1;
+          else break;
+        } catch (bookError) {
+          problems.push(`${member.counterparty || member.purpose || member.date}: ${bookError instanceof Error ? bookError.message : 'fehlgeschlagen'}`);
+          break;
+        }
       }
-    } catch (bookError) {
-      setError(bookError instanceof Error ? bookError.message : 'Die Zuordnung ist fehlgeschlagen.');
     } finally {
       operationRef.current = false;
       setBulkBusy(false);
     }
+    setSelected(current => current.filter(id => !stateRef.current?.decisions[id]));
+    if (done) {
+      if (done === selectedTransactions.length) setBulkTarget('');
+      setNotice(`${done} ${done === 1 ? 'Umsatz' : 'Umsätze'} als ${done === 1 ? 'Zahlung' : 'Zahlungen'} zugeordnet.`);
+    }
+    if (problems.length) setError(problems.join(' '));
   };
 
   const finish = () => {
@@ -531,9 +588,36 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
       ? openInvoices.find(item => item.invoice.id === suggestion.invoiceId)?.invoice
       : undefined;
     const receipt = suggestion.kind === 'receipt' ? openReceipts.find(item => item.id === suggestion.receiptId) : undefined;
-    const name = target ? `Rechnung ${target.invoiceNumber}` : receipt ? (receiptLabels.get(receipt.id) || receipt.name) : '';
+    const name = target ? `Rechnung ${target.invoiceNumber}` : receipt ? receiptPickLabel(receipt) : '';
     const level = suggestion.confidence === 'high' ? 'Passt' : suggestion.confidence === 'medium' ? 'Wahrscheinlich' : 'Möglich';
     return { text: `${level}: ${name} · ${suggestion.reason}`, tone: suggestion.confidence === 'low' ? 'text-amber-700' : 'text-gray-600' };
+  };
+
+  /** Hinweis „Teilzahlung, offen X“ für Umsätze, die einem noch nicht vollständig bezahlten Beleg oder einer solchen Rechnung zugeordnet sind. */
+  const restNoteOf = (decision: EuerStartDecision): string => {
+    if (decision.kind === 'receipt') {
+      const receipt = receipts.find(item => item.id === decision.ref);
+      return receipt && isReceiptPartiallyPaid(receipt) ? ` · Teilzahlung, offen ${money(receiptRemainingAmount(receipt) ?? 0)}` : '';
+    }
+    if (decision.kind === 'invoice') {
+      const invoice = invoices.find(item => item.id === decision.ref);
+      const rest = invoice ? remainingOf(invoice, paidByInvoice) : 0;
+      return invoice && rest > 0.005 && (paidByInvoice.get(invoice.id) || 0) > 0 ? ` · Teilzahlung, offen ${money(rest)}` : '';
+    }
+    return '';
+  };
+
+  /** Die EÜR-Buchung zu einem erledigten Umsatz, damit sie sich direkt öffnen und bearbeiten lässt. */
+  const entryIdOf = (transaction: BankTransaction, decision: EuerStartDecision): string | undefined => {
+    if (decision.kind === 'manual' || decision.kind === 'booked') return decision.ref;
+    if (decision.entryId) return decision.entryId;
+    if (decision.kind === 'receipt') return receipts.find(item => item.id === decision.ref)?.linkedEuerEntryId ?? undefined;
+    if (decision.kind === 'invoice') {
+      // Ältere Zuordnungen kennen die Buchung nicht: die Zahlung mit gleichem Datum und Betrag suchen.
+      return entries.find(entry => entry.sourceType === 'invoice_payment' && entry.sourceId === decision.ref && (entry.status || 'active') === 'active'
+        && String(entry.entryDate).slice(0, 10) === transaction.date && Math.round(Number(entry.amount) * 100) === Math.round(Math.abs(transaction.amount) * 100))?.id;
+    }
+    return undefined;
   };
 
   const rowSelect = (transaction: BankTransaction) => {
@@ -552,7 +636,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         {duplicateEntries.length > 0 && <optgroup label="Schon in der EÜR erfasst">{duplicateEntries.map(entry => <option key={entry.id} value={`dup:${entry.id}`}>{entry.description} · {money(Math.abs(Number(entry.amount)))}</option>)}</optgroup>}
         {income
           ? <optgroup label="Offene Rechnungen">{openInvoices.map(({ invoice, remaining }) => <option key={invoice.id} value={`inv:${invoice.id}`}>{invoice.invoiceNumber} · {invoice.customerName} · {money(remaining)}</option>)}</optgroup>
-          : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receiptLabels.get(receipt.id)}</option>)}</optgroup>}
+          : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receiptPickLabel(receipt)}</option>)}</optgroup>}
         <option value="manual">Ohne Beleg buchen …</option>
         <option value="ignore">Nicht buchen (privat)</option>
       </select>
@@ -595,11 +679,12 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
   );
 
   const yearOptions = Array.from({ length: 6 }, (_, index) => thisYear - index);
-  const openReceiptCount = openReceipts.length;
+  const openReceiptCount = receipts.filter(receipt => receipt.ocrStatus === 'completed' && receiptGrossAmount(receipt) !== null && (receiptRemainingAmount(receipt) ?? 0) > 0.005).length;
+  const manualCount = yearTransactions.filter(transaction => isManualDecision(state?.decisions[transaction.id])).length;
   const doneByKind = (kind: EuerStartDecision['kind']) => yearTransactions.filter(transaction => state?.decisions[transaction.id]?.kind === kind).length;
 
   return (
-    <div className="page-root space-y-4 sm:space-y-6">
+    <div className={`page-root space-y-4 sm:space-y-6 ${step === 2 ? FILL_PAGE : ''}`}>
       <PageHeader icon={Landmark} title="EÜR starten" shortTitle="EÜR starten" subtitle="Kontoauszug oder Tabelle einlesen und Einnahmen und Ausgaben zuordnen">
         <button type="button" onClick={() => onNavigate('euer')} className="action-button inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 px-2 sm:min-h-10 xl:min-w-0 xl:px-4" aria-label="Zur EÜR öffnen" title="Zur EÜR öffnen">
           <span className="hidden xl:inline">Zur EÜR</span><ArrowRight className="h-4 w-4" />
@@ -617,7 +702,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
       )}
 
       {storageFailed && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Der Entwurf konnte im Browser nicht gespeichert werden. Bereits gebuchte Umsätze bleiben erhalten; beim Neuladen können Zuordnungen verloren gehen. Bitte Browserspeicher freigeben.</p>}
-      <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+      <section className={`rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6 ${step === 2 ? 'sm:flex sm:min-h-0 sm:flex-1 sm:flex-col' : ''}`}>
         {step === 1 && (
           <div className="space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
@@ -714,7 +799,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
         )}
 
         {step === 2 && state && (
-          <div className="space-y-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-gray-900">Umsätze zuordnen</h2>
@@ -726,8 +811,9 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
               </div>
             </div>
 
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Umsätze filtern">
-              {([['open', 'Offen', progress.open], ['done', 'Erledigt', progress.done], ['all', 'Alle', progress.total]] as const).map(([key, label, count]) => (
+              {([['open', 'Offen', progress.open], ['done', 'Erledigt', progress.done], ['manual', 'Manuell gebucht', manualCount], ['all', 'Alle', progress.total]] as const).map(([key, label, count]) => (
                 <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className="filter-chip">{label}<span className="filter-chip-count">{count}</span></button>
               ))}
               <select value={sortMode} onChange={event => setSortMode(event.target.value as SortMode)} aria-label="Sortierung" title="Ähnliche Abbuchungen untereinander anzeigen" className="form-input form-input-compact ml-auto w-auto min-w-0 max-w-full [field-sizing:content]">
@@ -744,7 +830,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                       <option value="">Zuordnen …</option>
                       {selectedIsIncome
                         ? <optgroup label="Offene Rechnungen">{openInvoices.map(({ invoice, remaining }) => <option key={invoice.id} value={`inv:${invoice.id}`}>{invoice.invoiceNumber} · {invoice.customerName} · {money(remaining)}</option>)}</optgroup>
-                        : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receiptLabels.get(receipt.id)}</option>)}</optgroup>}
+                        : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receiptPickLabel(receipt)}</option>)}</optgroup>}
                       <option value="manual">Ohne Beleg buchen …</option>
                     </select>
                     {bulkTarget === 'manual' && (
@@ -762,8 +848,10 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                     )}
                     {(bulkTargetInvoice || bulkTargetReceipt) && (
                       <>
-                        {togetherError && <span className="text-xs text-amber-800">{togetherError}</span>}
-                        <button type="button" onClick={() => void bookTogether()} disabled={!canWrite || busyKey !== null || bulkBusy || !!togetherError} className="btn-primary inline-flex min-h-8 items-center rounded-lg px-3 py-1 text-xs font-medium text-white hover:brightness-90">Als eine Buchung zuordnen</button>
+                        {togetherError
+                          ? <span className="text-xs text-amber-800">{togetherError}</span>
+                          : togetherRest !== null && <span className="text-xs text-gray-600">{togetherRest > 0.005 ? `Danach noch offen: ${money(togetherRest)}` : 'Danach vollständig bezahlt'}</span>}
+                        <button type="button" onClick={() => void bookTogether()} disabled={!canWrite || busyKey !== null || bulkBusy || !!togetherError} className="btn-primary inline-flex min-h-8 items-center rounded-lg px-3 py-1 text-xs font-medium text-white hover:brightness-90" title="Jeder markierte Umsatz wird als eigene Zahlung mit seinem Datum gebucht">Als Zahlungen zuordnen</button>
                       </>
                     )}
                   </>
@@ -772,9 +860,9 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
               </div>
             )}
             {loading ? <p className="flex items-center gap-2 text-sm text-gray-600"><Loader2 className="h-4 w-4 animate-spin" />Rechnungen und Belege werden geladen …</p> : visibleTransactions.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center text-sm text-gray-600">{filter === 'open' ? 'Alle Umsätze sind erledigt. Weiter zum Abschluss.' : 'Keine Umsätze in dieser Ansicht.'}</p>
+              <p className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center text-sm text-gray-600">{filter === 'open' ? 'Alle Umsätze sind erledigt. Weiter zum Abschluss.' : filter === 'manual' ? 'Noch kein Umsatz wurde von Hand gebucht.' : 'Keine Umsätze in dieser Ansicht.'}</p>
             ) : (
-              <ul className="max-h-[max(14rem,calc(100dvh-33rem))] divide-y divide-gray-200 overflow-y-auto rounded-xl border border-gray-200">
+              <ul className="max-h-[32rem] min-h-[14rem] flex-1 divide-y sm:max-h-none divide-gray-200 overflow-y-auto rounded-xl border border-gray-200">
                 {visibleTransactions.map((transaction, index) => {
                   const decision = state.decisions[transaction.id];
                   const suggestion = suggestions.get(transaction.id);
@@ -819,11 +907,11 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                       {decision ? (
                         <div className="col-span-2 flex items-center justify-between gap-2 text-sm text-gray-700 sm:col-span-3 2xl:col-span-1">
                           <span className="flex min-w-0 items-center gap-2"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /><span className="truncate">
-                            {decision.kind === 'ignored' ? 'Nicht gebucht (privat)' : decision.kind === 'booked' ? 'Schon in der EÜR' : decision.kind === 'manual' ? `Gebucht: ${decision.label}` : `Verknüpft: ${decision.label}`}
+                            {decision.kind === 'ignored' ? 'Nicht gebucht (privat)' : decision.kind === 'booked' ? 'Schon in der EÜR' : decision.kind === 'manual' ? `Gebucht: ${decision.label}` : `Verknüpft: ${decision.label}${restNoteOf(decision)}`}
                           </span></span>
                           <span className="flex shrink-0 items-center gap-3">
                           {(() => {
-                            const entryId = decision.kind === 'receipt' ? receipts.find(item => item.id === decision.ref)?.linkedEuerEntryId : decision.kind === 'manual' || decision.kind === 'booked' ? decision.ref : undefined;
+                            const entryId = entryIdOf(transaction, decision);
                             return entryId ? <button type="button" onClick={() => onNavigate('euer', `edit:${entryId}`)} className="shrink-0 text-xs text-primary-custom underline" title="Die zugehörige EÜR-Buchung öffnen, zum Beispiel zum Prüfen oder Löschen">Buchung öffnen</button> : null;
                           })()}
                           {(decision.kind === 'ignored' || decision.kind === 'booked') && canWrite && <button type="button" onClick={() => undoDecision(transaction)} className="shrink-0 text-xs text-primary-custom underline">Zurück</button>}
@@ -864,6 +952,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
                 })}
               </ul>
             )}
+            </div>
           </div>
         )}
 
@@ -881,7 +970,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
             </dl>
             <div className="space-y-2 border-t border-gray-200 pt-4 text-sm text-gray-700">
               <p className="font-medium text-gray-900">Das kann noch offen sein</p>
-              <p>{openReceiptCount === 0 ? 'Alle erkannten Belege sind einer Zahlung zugeordnet.' : `${openReceiptCount} ${openReceiptCount === 1 ? 'Beleg ist' : 'Belege sind'} noch keiner Zahlung zugeordnet (Bar- oder Privatzahlungen stehen nicht auf dem Konto).`}</p>
+              <p>{openReceiptCount === 0 ? 'Alle erkannten Belege sind einer Zahlung zugeordnet.' : `${openReceiptCount} ${openReceiptCount === 1 ? 'Beleg ist' : 'Belege sind'} noch nicht vollständig einer Zahlung zugeordnet (Bar- oder Privatzahlungen stehen nicht auf dem Konto).`}</p>
               <p>{openInvoices.length === 0 ? 'Es gibt keine offenen Rechnungen.' : `${openInvoices.length} ${openInvoices.length === 1 ? 'Rechnung ist' : 'Rechnungen sind'} noch nicht bezahlt.`}</p>
               <div className="flex flex-wrap gap-2 pt-1">
                 {progress.open > 0 && <button type="button" onClick={() => { setFilter('open'); goToStep(2); }} className="btn-primary inline-flex min-h-8 items-center rounded-lg px-3 py-1 text-xs font-medium text-white hover:brightness-90">{progress.open} offene {progress.open === 1 ? 'Umsatz' : 'Umsätze'} zuordnen</button>}
@@ -893,7 +982,7 @@ export function EuerStartWizard({ onNavigate }: EuerStartWizardProps) {
           </div>
         )}
 
-        <footer className="mt-4 flex items-center justify-between gap-2 border-t border-gray-200 pt-3 sm:mt-6 sm:pt-4">
+        <footer className="mt-4 flex shrink-0 items-center justify-between gap-2 sm:mt-5">
           <div className="flex items-center gap-2">
             {step > 1 && <button type="button" onClick={() => goToStep((step - 1) as 1 | 2 | 3)} aria-label="Zurück" className="btn-secondary inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium sm:px-4 sm:py-2.5 sm:text-sm"><ArrowLeft className="h-4 w-4" /><span className="max-[340px]:sr-only">Zurück</span></button>}
             {step === 1 && state && <button type="button" onClick={() => void restart()} className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 sm:px-3 sm:py-2.5 sm:text-sm"><Undo2 className="h-4 w-4" aria-hidden="true" />Neu beginnen</button>}

@@ -1222,6 +1222,10 @@ export interface Receipt extends Timestamps {
   /** Original values produced by the latest OCR run, before manual corrections. */
   ocrExtractedData?: ReceiptExtractedData;
   linkedEuerEntryId?: UUID | null;
+  /** Summe der aktiven EÜR-Zahlungen zu diesem Beleg (Teilzahlungen). */
+  paidAmount?: number;
+  /** Anzahl der aktiven EÜR-Zahlungen zu diesem Beleg. */
+  paymentCount?: number;
   billedInvoiceId?: UUID | null;
   /** Only present when a receipt detail is requested. */
   content?: string;
