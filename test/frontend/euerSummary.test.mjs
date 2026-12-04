@@ -25,13 +25,17 @@ test('Regelbesteuerer: netto, Umsatzsteuer und Vorsteuer getrennt', () => {
   assert.equal(s.count, 7);
 });
 
-test('Gewinn ist in beiden Darstellungen identisch (Summe der gespeicherten Beträge)', () => {
+test('Regelbesteuerer: Überschuss netto, ohne vereinnahmte USt und ohne Vorsteuer', () => {
   const regular = summarizeEuer(entries, { smallBusiness: false });
+  // Einnahmen netto 1150 − Ausgaben netto 159,5 − USt-Zahlung 80 + USt-Erstattung 10
+  assert.equal(regular.profit, 920.5);
+  // Die USt-Position (197 vereinnahmt, 19 Vorsteuer) fließt nicht in den Überschuss.
+  assert.equal(regular.profit, regular.income + regular.vatRefunded - regular.expenses - regular.vatPaid);
+});
+
+test('Kleinunternehmer: Überschuss brutto (alle Einnahmen minus alle Ausgaben)', () => {
   const small = summarizeEuer(entries, { smallBusiness: true });
-  assert.equal(regular.profit, small.profit);
-  assert.equal(regular.profit, 1190 + 107 + 50 + 10 - 119 - 59.5 - 80);
-  const parts = regular.income + regular.vatCollected + regular.vatRefunded - regular.expenses - regular.inputTax - regular.vatPaid;
-  assert.equal(Math.round(parts * 100) / 100, regular.profit);
+  assert.equal(small.profit, 1190 + 107 + 50 + 10 - 119 - 59.5 - 80);
 });
 
 test('Kleinunternehmer: Ausgaben brutto, keine Umsatzsteuer', () => {
