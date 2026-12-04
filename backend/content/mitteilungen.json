@@ -6,7 +6,7 @@
       "id": "release-1.0.0-beta.1.7",
       "version": "1.0.0-beta.1.7",
       "title": "Neu in Version 1.0.0-beta.1.7",
-      "body": "- Neu: Einnahmequellen unter Einstellungen → Steuern. In der EÜR lässt sich eine Einnahme optional einer Quelle zuordnen.\n- EÜR-Assistent: Filter und Sortierung bleiben erhalten; mehrere Umsätze lassen sich gesammelt zuordnen.\n- Belege: Kategorie für mehrere ausgewählte Belege gesammelt setzen.\n- OCR: Zahlungsziele werden nicht mehr als Belegdatum oder -nummer erkannt; Tankstellen und Parkgebühren nicht mehr als Fahrzeugkosten.\n- Darstellung: Akzentfarben müssen lesbar sein; der dunkle Modus ist etwas heller abgestimmt.",
+      "body": "- Neu: Einnahmequellen unter Einstellungen → Steuern. In der EÜR lässt sich eine Einnahme optional einer Quelle zuordnen.\n- EÜR-Assistent: Filter und Sortierung bleiben erhalten; mehrere Umsätze lassen sich gesammelt zuordnen.\n- Belege: Kategorie für mehrere ausgewählte Belege gesammelt setzen.\n- OCR: Zahlungsziele werden nicht mehr als Belegdatum oder -nummer erkannt; Tankstellen und Parkgebühren nicht mehr als Fahrzeugkosten.\n- Darstellung: Akzentfarben müssen lesbar sein; der dunkle Modus ist etwas heller abgestimmt.\n- EÜR: Der Überschuss bei Regelbesteuerung ist netto. Vereinnahmte Umsatzsteuer und Vorsteuer fließen nicht mehr ein; Kleinunternehmer rechnen weiter brutto.\n- EÜR: Die Buchungstabelle ist sortierbar. Der Export „Monatsübersicht“ (CSV oder PDF) enthält nur die Monatsübersicht.\n- Import: Das Zahlungsdatum kommt aus der Valuta- oder Buchungstagsspalte, nicht aus dem Belegdatum.",
       "released_at": "2026-12-04T12:00:00Z"
     },
     {
