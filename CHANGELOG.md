@@ -15,6 +15,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 - Dashboard: Neue Kachel „Kategorien“ (standardmäßig ausgeblendet, im Bearbeiten-Modus unter „Kacheln“ hinzufügbar) zeigt Einnahmen und Ausgaben nach EÜR-Kategorie mit Anteil. Die Kategorie-Bezeichnungen sind dieselben wie in der EÜR.
 - Auswertungen: Seite überarbeitet. Jahresfilter und Kennzahlen (Rechnungen, Zahlungseingänge, Ausgaben, Überschuss ohne AfA, Überfällig) stehen oben; das Diagramm „Einnahmen und Ausgaben pro Monat“ mit Monatstabelle und die Kategorien-Auswertung folgen, danach Top-Kunden und Rechnungsjournal. Alle Diagramme nutzen dieselben Farben im hellen und dunklen Modus (Einnahmen in der Akzentfarbe, Ausgaben in Rot); Jahre ohne Buchungen zeigen einen leeren Zustand mit Link zur EÜR. Kategorien und Monatswerte lassen sich als CSV exportieren.
 - Dashboard: Die Ausgabenbalken in „Einnahmen und Ausgaben“ sind rot statt grau, passend zur neuen Ausgaben-Linie und zu den Auswertungen.
+- Belegerkennung: Alibaba-Quittungen (und ähnliche Marktplatz-Belege) werden erkannt. Der Verkäufer kommt aus „Sold by“, die Bestellnummer dient als Belegnummer, das Bestelldatum als Belegdatum. Nennt ein Beleg EUR und USD, gilt die Währung der Zahlung; Preise „excl. tax“ ohne Steuerzeile werden mit Steuer 0 und Prüfhinweis übernommen.
 
 ## v1.0.0-beta.1.9 – Teilzahlungen für Belege und Sammelzuordnung (4. Dezember 2026)
 
