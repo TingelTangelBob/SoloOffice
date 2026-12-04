@@ -39,6 +39,7 @@ import type {
   EuerEntrySourceType,
   EuerEntryType,
   EuerVatFields,
+  FixedAsset,
   IncomeSource,
   Receipt,
 } from '../types';
@@ -81,7 +82,10 @@ import { loadImportedInvoiceOriginal } from '../utils/pdfLazy';
 import { blobToBase64 } from '../utils/blobUtils';
 import { FloatingInfoTooltip } from './InfoTooltip';
 import { getEuerHistoryChanges, isActiveEuerEntry } from '../utils/euerHistory';
+import { depreciationTotalForYear } from '../../backend/shared/depreciation.js';
+import { findAssetPurchaseCandidates } from '../../backend/shared/assetPurchaseMatch.js';
 import { hasIncompleteEuerVat, splitEuerEntryVat, summarizeEuer, type EuerSummaryEntry } from '../utils/euerSummary';
+import { legalFormLabel, taxBusinessTypeLabel } from '../utils/companyLabels';
 /** Feste Spaltenbreiten inklusive Innenabstand; die Beschreibung nimmt den Rest ein. */
 const EUER_COLUMN_WIDTHS = { date: 120, category: 240, source: 112, amount: 128 } as const;
 const EUER_TABLE_LAYOUT = listTableLayout({
@@ -203,6 +207,13 @@ const emptyDraft = (sourceType: EuerEntrySourceType = 'manual'): EntryDraft => (
 });
 
 const dateKey = (value: Date | string) => String(value).slice(0, 10);
+const dismissedPurchaseMatchesKey = (workspaceId: string | null | undefined) => `solooffice:euer-asset-purchase-dismissed:${workspaceId ?? 'none'}`;
+function readDismissedPurchaseMatches(workspaceId: string | null | undefined): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(dismissedPurchaseMatchesKey(workspaceId)) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch { return []; }
+}
 const getEuerInfoNoticeId = (year: number) => `euer-automatic-documents-${year}`;
 const sourceLabels: Record<EuerEntrySourceType, string> = {
   manual: 'Manuell',
@@ -270,6 +281,8 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const [draft, setDraft] = useState<EntryDraft>(emptyDraft());
   const [incomeSources, setIncomeSources] = useState<IncomeSource[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [fixedAssets, setFixedAssets] = useState<FixedAsset[]>([]);
+  const [fixedAssetsFailed, setFixedAssetsFailed] = useState(false);
   const isEntryDialogOpen = dialogEntry !== undefined;
   useEffect(() => {
     if (!isEntryDialogOpen) return;
@@ -335,7 +348,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     try {
       // Fixkosten und private Steuerposten sind für die Prognose bzw. den getrennten
       // ESt-Bereich ergänzend; fehlende Rechte dürfen die EÜR nicht blockieren.
-      const [entryData, creditNoteData, forecasts, seriesData, expenseData, runData, taxItemData, sourceData] = await Promise.all([
+      const [entryData, creditNoteData, forecasts, seriesData, expenseData, runData, taxItemData, sourceData, assetData] = await Promise.all([
         apiService.getEuerEntries(undefined, true),
         apiService.getCreditNotes(),
         financeApi.getEuerForecasts(year),
@@ -344,9 +357,13 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         financeApi.getRuns(year).catch(() => [] as RecurringExpenseRun[]),
         can('workspace.settings') ? financeApi.getIncomeTaxItems(year).catch(() => [] as IncomeTaxItem[]) : Promise.resolve([] as IncomeTaxItem[]),
         apiService.getIncomeSources().catch(() => [] as IncomeSource[]),
+        // Anlagenverzeichnis nur ergänzend: ohne Daten wird die AfA mit 0 angesetzt und ein Hinweis gezeigt.
+        apiService.getFixedAssets().then(list => ({ list, failed: false })).catch(() => ({ list: [] as FixedAsset[], failed: true })),
       ]);
       if (entryRequestVersion.current !== request || templateWorkspace.current !== targetWorkspace) return;
       setEntries(entryData);
+      setFixedAssets(assetData.list);
+      setFixedAssetsFailed(assetData.failed);
       setCreditNotes(creditNoteData);
       setForecastPlans(forecasts);
       setAllowanceSeries(seriesData);
@@ -444,16 +461,47 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const incompleteSummaryCount = isSmallBusiness ? 0 : activeEntries.filter(entry => hasIncompleteEuerVat(entry)).length;
   const incompleteSummaryNotice = `${incompleteSummaryCount} ${incompleteSummaryCount === 1 ? 'Buchung hat' : 'Buchungen haben'} ungeklärte USt-Angaben. Ihre Beträge stehen vorläufig brutto in Einnahmen bzw. Ausgaben; Aufstellung und Prognose sind daher nur vorläufig.`;
   // Gespeichert ist immer der Bruttobetrag. Die Aufstellung zerlegt ihn nur für die Anzeige (Regelbesteuerung: netto, USt und Vorsteuer getrennt).
-  const summarizeRows = useCallback((subset: EuerRow[]) => summarizeEuer(subset.map((row): EuerSummaryEntry => {
+  // AfA des Jahres aus dem Anlagenverzeichnis (inkl. GWG, Sammelposten, Restbuchwert bei Abgang). Sie steckt nur in der
+  // Jahresaufstellung und den Jahressummen, nicht in den Monatswerten: AfA ist keine Zahlung eines bestimmten Monats.
+  const depreciationYear = useMemo(() => depreciationTotalForYear(fixedAssets, year), [fixedAssets, year]);
+  // Mit einer Anlage verknüpfte Kaufbuchungen zählen nur über die AfA (die abziehbare Vorsteuer bleibt Ausgabe).
+  const linkedPurchaseIds = useMemo(() => new Set(fixedAssets.map(asset => asset.purchaseEuerEntryId).filter((id): id is string => Boolean(id))), [fixedAssets]);
+  const summarizeRows = useCallback((subset: EuerRow[], depreciation = 0) => summarizeEuer(subset.map((row): EuerSummaryEntry => {
     const entry = entriesById.get(row.id);
     return {
       entryType: row.entryType, category: row.category, amount: row.amount, taxRate: row.taxRate, status: row.status,
       vatTreatment: entry?.vatTreatment ?? null, netAmount: entry?.netAmount ?? null, vatAmount: entry?.vatAmount ?? null,
-      inputTaxDeductible: entry?.inputTaxDeductible ?? null,
+      inputTaxDeductible: entry?.inputTaxDeductible ?? null, assetPurchase: linkedPurchaseIds.has(row.id),
     };
-  }), { smallBusiness: isSmallBusiness }), [entriesById, isSmallBusiness]);
-  const summary = useMemo(() => summarizeRows(rows), [rows, summarizeRows]);
-  // Die Prognose rechnet auf derselben Basis wie die Aufstellung (Regelbesteuerung: netto, ohne USt-Zahlungen).
+  }), { smallBusiness: isSmallBusiness, depreciation }), [entriesById, isSmallBusiness, linkedPurchaseIds]);
+  // Ausgaben, die wie der Kauf einer Anlage aus dem Anlagenverzeichnis aussehen, aber nicht verknüpft sind (sonst doppelt: Ausgabe und AfA).
+  const [dismissedPurchaseMatches, setDismissedPurchaseMatches] = useState<string[]>(() => readDismissedPurchaseMatches(workspaceId));
+  useEffect(() => { setDismissedPurchaseMatches(readDismissedPurchaseMatches(workspaceId)); }, [workspaceId]);
+  const purchaseCandidates = useMemo(() => {
+    const assetsById = new Map(fixedAssets.map(asset => [asset.id, asset]));
+    return findAssetPurchaseCandidates(fixedAssets, activeEntries.map(entry => ({ ...entry, entryDate: dateKey(entry.entryDate) })), { smallBusiness: isSmallBusiness })
+      .filter(match => !dismissedPurchaseMatches.includes(`${match.assetId}:${match.entryId}`))
+      .flatMap(match => {
+        const asset = assetsById.get(match.assetId);
+        const entry = entriesById.get(match.entryId);
+        return asset && entry ? [{ ...match, asset, entry }] : [];
+      })
+      .filter(match => Number(dateKey(match.entry.entryDate).slice(0, 4)) === year || match.asset.acquisitionDate.slice(0, 4) === String(year));
+  }, [fixedAssets, activeEntries, entriesById, isSmallBusiness, dismissedPurchaseMatches, year]);
+  const linkPurchase = async (assetId: string, entryId: string) => {
+    setBusy(true); setError('');
+    try { await apiService.updateFixedAsset(assetId, { purchaseEuerEntryId: entryId }); await loadEntries(); setNotice('Anlagenkauf verknüpft: Er zählt jetzt nur über die AfA, die Vorsteuer bleibt abziehbar.'); }
+    catch (linkError) { setError(linkError instanceof Error ? linkError.message : 'Anlagenkauf konnte nicht verknüpft werden.'); }
+    finally { setBusy(false); }
+  };
+  const dismissPurchaseMatch = (assetId: string, entryId: string) => {
+    const next = [...dismissedPurchaseMatches, `${assetId}:${entryId}`];
+    setDismissedPurchaseMatches(next);
+    try { localStorage.setItem(dismissedPurchaseMatchesKey(workspaceId), JSON.stringify(next)); } catch { /* Ausblenden gilt dann nur bis zum Neuladen. */ }
+  };
+  const summary = useMemo(() => summarizeRows(rows, depreciationYear), [rows, summarizeRows, depreciationYear]);
+  // Die Prognose künftiger Monate rechnet bei Regelbesteuerung netto ohne USt-Zahlungen: künftig vereinnahmte
+  // USt und ihre Abführung gleichen sich näherungsweise aus. Das Ist im Überschuss enthält dagegen alle Zahlungsflüsse.
   const projectionEntries = useMemo(() => allEntries
     .filter(entry => isSmallBusiness || (entry.category !== 'vat_payment' && entry.category !== 'vat_refund'))
     .map(entry => {
@@ -526,7 +574,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const forecastTotalsView = useMemo(() => {
     const round = (value: number) => Math.round(value * 100) / 100;
     const part = (key: 'auto' | 'manual') => projection.totals[key];
-    const actual = { income: summary.income, expense: summary.expenses, profit: summary.profit };
+    const actual = { income: summary.income, expense: round(summary.expenses + summary.depreciation), profit: summary.profit };
     return {
       actual, auto: part('auto'), manual: part('manual'),
       total: {
@@ -535,10 +583,10 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
         profit: round(actual.profit + part('auto').profit + part('manual').profit),
       },
     };
-  }, [projection.totals, summary.expenses, summary.income, summary.profit]);
+  }, [projection.totals, summary.depreciation, summary.expenses, summary.income, summary.profit]);
   const yearTotalView = monthsWithForecast
     ? { income: forecastTotalsView.total.income, expenses: forecastTotalsView.total.expense, profit: forecastTotalsView.total.profit }
-    : { income: summary.income, expenses: summary.expenses, profit: summary.profit };
+    : { income: summary.income, expenses: Math.round((summary.expenses + summary.depreciation) * 100) / 100, profit: summary.profit };
   const forecastExtras = (<>
       {incompleteSummaryCount > 0 && <p className="mt-3 text-sm text-amber-800">{incompleteSummaryNotice}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-gray-700">
@@ -956,12 +1004,12 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     doc.setFontSize(10);
     doc.text(`${company?.name || 'Unternehmen'} · Geschäftsjahr ${year}`, 14, cursor);
     cursor += 6;
-    doc.text(`Steuernummer: ${company?.taxIdentificationNumber || 'nicht hinterlegt'} · Betriebsart: ${company?.taxBusinessType || 'nicht hinterlegt'} · Rechtsform: ${company?.legalForm || 'nicht hinterlegt'}`, 14, cursor);
+    doc.text(`Steuernummer: ${company?.taxIdentificationNumber || 'nicht hinterlegt'} · Betriebsart: ${taxBusinessTypeLabel(company?.taxBusinessType)} · Rechtsform: ${legalFormLabel(company?.legalForm)}`, 14, cursor);
     cursor += 10;
     doc.setFontSize(11);
     doc.text(isSmallBusiness
-      ? `Einnahmen: ${formatAmount(summary.income)}   Ausgaben (brutto): ${formatAmount(summary.expenses)}   Überschuss: ${formatAmount(summary.profit)}`
-      : `Einnahmen (${incompleteSummaryCount ? 'vorläufig' : 'netto'}): ${formatAmount(summary.income)}   Ausgaben (${incompleteSummaryCount ? 'vorläufig' : 'netto'}): ${formatAmount(summary.expenses)}   Überschuss: ${formatAmount(summary.profit)}`, 14, cursor);
+      ? `Einnahmen: ${formatAmount(summary.income)}   Ausgaben (brutto): ${formatAmount(summary.expenses)}   Abschreibungen (AfA): ${formatAmount(summary.depreciation)}   Überschuss: ${formatAmount(summary.profit)}`
+      : `Einnahmen (${incompleteSummaryCount ? 'vorläufig' : 'netto'}): ${formatAmount(summary.income)}   Ausgaben (${incompleteSummaryCount ? 'vorläufig' : 'netto'}): ${formatAmount(summary.expenses)}   Abschreibungen (AfA): ${formatAmount(summary.depreciation)}   Überschuss: ${formatAmount(summary.profit)}`, 14, cursor);
     if (!isSmallBusiness) {
       cursor += 6;
       doc.text(`Umsatzsteuer vereinnahmt: ${formatAmount(summary.vatCollected)}   erstattet: ${formatAmount(summary.vatRefunded)}   Vorsteuer: ${formatAmount(summary.inputTax)}   an Finanzamt gezahlt: ${formatAmount(summary.vatPaid)}`, 14, cursor);
@@ -1014,9 +1062,10 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   // Monatsübersicht als eigener Export: nur die Tabelle mit Ist-Werten (ohne Prognose), ohne Buchungsliste.
   const monthlyTotals = {
     income: Math.round(monthly.reduce((sum, item) => sum + item.income, 0) * 100) / 100,
-    expenses: Math.round(monthly.reduce((sum, item) => sum + item.expenses, 0) * 100) / 100,
+    // Jahres-AfA gehört in die Summe, steht aber in keinem Monat.
+    expenses: Math.round((monthly.reduce((sum, item) => sum + item.expenses, 0) + summary.depreciation) * 100) / 100,
     vatBalance: Math.round(monthly.reduce((sum, item) => sum + item.vatBalance, 0) * 100) / 100,
-    profit: Math.round(monthly.reduce((sum, item) => sum + item.profit, 0) * 100) / 100,
+    profit: Math.round((monthly.reduce((sum, item) => sum + item.profit, 0) - summary.depreciation) * 100) / 100,
   };
   const monthlyIncomeLabel = isSmallBusiness ? 'Einnahmen' : incompleteSummaryCount ? 'Einnahmen (vorläufig)' : 'Einnahmen (netto)';
   const monthlyExpenseLabel = isSmallBusiness ? 'Ausgaben' : incompleteSummaryCount ? 'Ausgaben (vorläufig)' : 'Ausgaben (netto)';
@@ -1222,6 +1271,19 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
 
     {incompleteSummaryCount > 0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{incompleteSummaryNotice}</p>}
 
+    {purchaseCandidates.length > 0 && <section role="status" aria-label="Mögliche Anlagenkäufe" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+      <p>{purchaseCandidates.length} {purchaseCandidates.length === 1 ? 'Ausgabe sieht' : 'Ausgaben sehen'} aus wie der Kauf einer Anlage aus dem Anlagenverzeichnis. Ohne Verknüpfung werden sie doppelt abgezogen (Ausgabe und AfA).</p>
+      <ul className="mt-2 divide-y divide-amber-200">
+        {purchaseCandidates.map(match => <li key={`${match.assetId}:${match.entryId}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <div className="min-w-0"><p className="font-medium">{match.entry.description}</p><p className="text-xs text-amber-800">{formatDate(dateKey(match.entry.entryDate), locale, company?.dateFormat)} · {formatAmount(match.entry.amount)} · Anlage: {match.asset.name} ({formatAmount(match.asset.acquisitionCost)})</p></div>
+          {can('data.write') && <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => void linkPurchase(match.assetId, match.entryId)} className="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60">Als Anlagenkauf verknüpfen</button>
+            <button type="button" disabled={busy} onClick={() => dismissPurchaseMatch(match.assetId, match.entryId)} className="rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-60">Ist kein Anlagenkauf</button>
+          </div>}
+        </li>)}
+      </ul>
+    </section>}
+
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <article className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-sm text-gray-500"><TrendingUp className="h-4 w-4 text-emerald-600" />{isSmallBusiness ? 'Einnahmen' : incompleteSummaryCount ? 'Einnahmen (vorläufig)' : 'Einnahmen (netto)'}</div><p className="mt-3 text-2xl font-semibold tabular-nums text-emerald-700">{formatAmount(summary.income)}</p>{!isSmallBusiness && !incompleteSummaryCount && <p className="mt-1 text-xs text-gray-500">ohne vereinnahmte Umsatzsteuer</p>}</article>
       <article className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-sm text-gray-500"><TrendingDown className="h-4 w-4 text-rose-600" />{isSmallBusiness ? 'Ausgaben (brutto)' : incompleteSummaryCount ? 'Ausgaben (vorläufig)' : 'Ausgaben (netto)'}</div><p className="mt-3 text-2xl font-semibold tabular-nums text-rose-700">{formatAmount(summary.expenses)}</p><p className="mt-1 text-xs text-gray-500">{isSmallBusiness ? 'inkl. nicht abziehbarer Vorsteuer' : incompleteSummaryCount ? 'teilweise ungeklärte Bruttobeträge' : 'ohne gezahlte Vorsteuer'}</p></article>
@@ -1243,8 +1305,11 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
           <dt className="text-gray-600">Gezahlte Vorsteuer</dt><dd className="text-right text-rose-700">{formatAmount(summary.inputTax)}</dd>
           <dt className="text-gray-600">An das Finanzamt gezahlte Umsatzsteuer</dt><dd className="text-right text-rose-700">{formatAmount(summary.vatPaid)}</dd>
         </>}
+        <dt className="text-gray-600">Abschreibungen (AfA, Anlagenverzeichnis)</dt><dd className="text-right text-rose-700">{formatAmount(summary.depreciation)}</dd>
+        {summary.assetPurchases > 0 && <><dt className="text-gray-500">davon Anlagenkäufe (über AfA): nicht in den Ausgaben{isSmallBusiness ? '' : ', Vorsteuer bleibt abziehbar'}</dt><dd className="text-right text-gray-500">{formatAmount(summary.assetPurchases)}</dd></>}
         <dt className="border-t border-gray-200 pt-1.5 font-semibold text-gray-900">Gewinn (Überschuss)</dt><dd className={`border-t border-gray-200 pt-1.5 text-right font-semibold ${summary.profit >= 0 ? 'text-gray-900' : 'text-rose-700'}`}>{formatAmount(summary.profit)}</dd>
       </dl>
+      {fixedAssetsFailed && <p className="mt-2 text-xs text-amber-800">Das Anlagenverzeichnis konnte nicht geladen werden; die Abschreibungen sind mit 0 angesetzt.</p>}
       <p className="mt-3 text-xs text-gray-500">{isSmallBusiness
         ? 'Als Kleinunternehmer (§ 19 UStG) weisen Sie keine Umsatzsteuer aus und können keine Vorsteuer abziehen; Ausgaben zählen mit dem Bruttobetrag.'
         : 'Umsatzsteuer und Vorsteuer werden getrennt ausgewiesen. Zahlungen an das Finanzamt und Erstattungen zählen im Jahr des Zahlungsflusses. Orientierung, keine Steuerberatung.'}</p>
@@ -1336,6 +1401,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
               </tr>
             </tfoot>
           </table>
+          {summary.depreciation > 0 && <p className="mt-2 text-xs text-gray-500">Die Summe enthält die Jahres-AfA von {formatAmount(summary.depreciation)} aus dem Anlagenverzeichnis; sie steht in keinem einzelnen Monat.</p>}
         </div>
         <div className="divide-y divide-gray-100 lg:hidden">{monthlyView.map(item => (
           <article key={item.month} className="py-2 first:pt-0 last:pb-0">
@@ -1385,10 +1451,10 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
               <col style={{ width: showInlineActions ? EUER_TABLE_LAYOUT.actionsColumnWidth : ACTION_MENU_COLUMN_WIDTH }} />
             </colgroup>
             <thead className="bg-gray-50"><tr><SortableTableHeader label="Datum" sortKey="date" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><SortableTableHeader label="Beschreibung" sortKey="description" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><SortableTableHeader label="Kategorie" sortKey="category" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><SortableTableHeader label="Quelle" sortKey="source" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><SortableTableHeader label="Betrag" sortKey="amount" align="right" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><th style={{ width: showInlineActions ? EUER_TABLE_LAYOUT.actionsColumnWidth : ACTION_MENU_COLUMN_WIDTH }} className={`sticky right-0 z-20 whitespace-nowrap bg-gray-50 py-3 text-left table-head text-gray-500 ${showInlineActions ? 'px-3' : 'px-2'}`}><span className="sr-only">Aktionen</span></th></tr></thead>
-            <tbody className="divide-y divide-gray-200 bg-white">{visibleRows.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-500">{emptyBookingsMessage}</td></tr>}{sortedVisibleRows.map(row => { const entry = entriesById.get(row.id); return <tr key={row.id} className={`group ${row.status === 'voided' ? 'bg-gray-50' : 'hover:bg-gray-50'}`}><td className="whitespace-nowrap px-3 py-2 text-sm text-gray-900">{formatDate(row.entryDate, locale, company?.dateFormat)}</td><td className="max-w-0 px-3 py-2 text-sm"><div className="flex min-w-0 items-center gap-1"><div className="min-w-0 truncate font-medium text-gray-900" title={row.description}>{row.description}</div>{row.invoiceId && <button type="button" onClick={() => void openInvoicePreview(row.invoiceId!)} disabled={previewLoadingInvoiceId === row.invoiceId} aria-label="PDF-Vorschau öffnen" title="PDF-Vorschau" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-primary-custom hover:bg-primary-light-custom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom disabled:opacity-60">{previewLoadingInvoiceId === row.invoiceId ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button>}</div>{row.status === 'voided' && <span className="mt-1 inline-block text-xs font-medium text-gray-500">Storniert · nicht in den Summen</span>}{row.notes && <div className="mt-1 truncate text-xs text-gray-500" title={row.notes}>{row.notes}</div>}{entry && isActiveEuerEntry(entry) && (!company?.isSmallBusiness && hasIncompleteEuerVat(entry)) && <div className="mt-1 text-xs text-amber-700">USt-Angaben unvollständig</div>}{entry?.euerYear && entry.euerYear !== Number(String(entry.entryDate).slice(0, 4)) && <div className="mt-1 text-xs text-gray-500">zählt zu {entry.euerYear} (§ 11 EStG)</div>}</td><td className="max-w-0 px-3 py-2 text-sm text-gray-600"><span className="block truncate" title={categoryLabels[row.category]}>{categoryLabels[row.category]}</span></td><td className="max-w-0 px-3 py-2 text-xs text-gray-500"><span className="block truncate" title={row.sourceLabel || 'Manuell'}>{row.sourceLabel || 'Manuell'}</span></td><td className={`whitespace-nowrap px-3 py-2 text-right text-sm font-medium ${row.status === 'voided' ? 'text-gray-500 line-through' : row.entryType === 'income' ? 'text-emerald-700' : 'text-rose-700'}`}>{row.entryType === 'expense' ? '-' : row.amount < 0 ? '-' : '+'}{formatAmount(Math.abs(row.amount))}</td><td style={{ width: showInlineActions ? EUER_TABLE_LAYOUT.actionsColumnWidth : ACTION_MENU_COLUMN_WIDTH }} className={`sticky right-0 z-10 bg-white py-2 text-sm transition-colors group-hover:bg-gray-50 ${showInlineActions ? 'px-3' : 'px-2'}`}>{entry && !isActiveEuerEntry(entry) ? <button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" aria-label="Änderungsverlauf der stornierten Buchung öffnen" title="Änderungsverlauf" disabled={busy}><History className="h-4 w-4" /></button> : entry && entry.sourceType === 'vat_payment' ? <button type="button" onClick={() => onNavigate?.('vat')} className="action-icon-button action-icon-blue" title="USt-Zahlung verwalten" aria-label="USt-Zahlung in der Umsatzsteuer-Übersicht verwalten"><Landmark className="h-4 w-4" /></button> : entry && (showInlineActions ? <div className="flex flex-nowrap items-center justify-end gap-1"><button type="button" onClick={() => openEdit(entry)} className="action-icon-button action-icon-indigo" title="Bearbeiten" disabled={busy}><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => openCorrection(entry)} className="action-icon-button action-icon-blue" title="Korrektur" disabled={busy}><RotateCcw className="h-4 w-4" /></button><button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" title="Historie" disabled={busy}><History className="h-4 w-4" /></button>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <button type="button" onClick={() => setExpenseTemplateEntry(entry)} className="action-icon-button action-icon-blue" title="Als Fixkosten speichern" disabled={busy}><CalendarClock className="h-4 w-4" /></button>}<button type="button" onClick={() => void remove(row)} className="action-icon-button action-icon-red" title="Stornieren" disabled={busy}><Trash2 className="h-4 w-4" /></button></div> : <ActionMenu triggerClassName="action-icon-button action-icon-blue"><ActionMenuItem icon={<Pencil className="h-4 w-4" />} tone="indigo" onClick={() => openEdit(entry)} disabled={busy}>Bearbeiten</ActionMenuItem><ActionMenuItem icon={<RotateCcw className="h-4 w-4" />} tone="blue" onClick={() => openCorrection(entry)} disabled={busy}>Korrektur</ActionMenuItem><ActionMenuItem icon={<History className="h-4 w-4" />} tone="blue" onClick={() => void openHistory(entry)} disabled={busy}>Historie</ActionMenuItem>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <ActionMenuItem icon={<CalendarClock className="h-4 w-4" />} tone="blue" onClick={() => setExpenseTemplateEntry(entry)} disabled={busy}>Als Fixkosten speichern</ActionMenuItem>}<ActionMenuItem icon={<Trash2 className="h-4 w-4" />} tone="red" onClick={() => void remove(row)} disabled={busy}>Stornieren</ActionMenuItem></ActionMenu>)}</td></tr>; })}</tbody>
+            <tbody className="divide-y divide-gray-200 bg-white">{visibleRows.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-500">{emptyBookingsMessage}</td></tr>}{sortedVisibleRows.map(row => { const entry = entriesById.get(row.id); return <tr key={row.id} className={`group ${row.status === 'voided' ? 'bg-gray-50' : 'hover:bg-gray-50'}`}><td className="whitespace-nowrap px-3 py-2 text-sm text-gray-900">{formatDate(row.entryDate, locale, company?.dateFormat)}</td><td className="max-w-0 px-3 py-2 text-sm"><div className="flex min-w-0 items-center gap-1"><div className="min-w-0 truncate font-medium text-gray-900" title={row.description}>{row.description}</div>{row.invoiceId && <button type="button" onClick={() => void openInvoicePreview(row.invoiceId!)} disabled={previewLoadingInvoiceId === row.invoiceId} aria-label="PDF-Vorschau öffnen" title="PDF-Vorschau" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-primary-custom hover:bg-primary-light-custom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom disabled:opacity-60">{previewLoadingInvoiceId === row.invoiceId ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button>}</div>{row.status === 'voided' && <span className="mt-1 inline-block text-xs font-medium text-gray-500">Storniert · nicht in den Summen</span>}{entry && linkedPurchaseIds.has(entry.id) && <div className="mt-1 text-xs text-primary-custom">Anlagenkauf (zählt über die AfA)</div>}{row.notes && <div className="mt-1 truncate text-xs text-gray-500" title={row.notes}>{row.notes}</div>}{entry && isActiveEuerEntry(entry) && (!company?.isSmallBusiness && hasIncompleteEuerVat(entry)) && <div className="mt-1 text-xs text-amber-700">USt-Angaben unvollständig</div>}{entry?.euerYear && entry.euerYear !== Number(String(entry.entryDate).slice(0, 4)) && <div className="mt-1 text-xs text-gray-500">zählt zu {entry.euerYear} (§ 11 EStG)</div>}</td><td className="max-w-0 px-3 py-2 text-sm text-gray-600"><span className="block truncate" title={categoryLabels[row.category]}>{categoryLabels[row.category]}</span></td><td className="max-w-0 px-3 py-2 text-xs text-gray-500"><span className="block truncate" title={row.sourceLabel || 'Manuell'}>{row.sourceLabel || 'Manuell'}</span></td><td className={`whitespace-nowrap px-3 py-2 text-right text-sm font-medium ${row.status === 'voided' ? 'text-gray-500 line-through' : row.entryType === 'income' ? 'text-emerald-700' : 'text-rose-700'}`}>{row.entryType === 'expense' ? '-' : row.amount < 0 ? '-' : '+'}{formatAmount(Math.abs(row.amount))}</td><td style={{ width: showInlineActions ? EUER_TABLE_LAYOUT.actionsColumnWidth : ACTION_MENU_COLUMN_WIDTH }} className={`sticky right-0 z-10 bg-white py-2 text-sm transition-colors group-hover:bg-gray-50 ${showInlineActions ? 'px-3' : 'px-2'}`}>{entry && !isActiveEuerEntry(entry) ? <button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" aria-label="Änderungsverlauf der stornierten Buchung öffnen" title="Änderungsverlauf" disabled={busy}><History className="h-4 w-4" /></button> : entry && entry.sourceType === 'vat_payment' ? <button type="button" onClick={() => onNavigate?.('vat')} className="action-icon-button action-icon-blue" title="USt-Zahlung verwalten" aria-label="USt-Zahlung in der Umsatzsteuer-Übersicht verwalten"><Landmark className="h-4 w-4" /></button> : entry && (showInlineActions ? <div className="flex flex-nowrap items-center justify-end gap-1"><button type="button" onClick={() => openEdit(entry)} className="action-icon-button action-icon-indigo" title="Bearbeiten" disabled={busy}><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => openCorrection(entry)} className="action-icon-button action-icon-blue" title="Korrektur" disabled={busy}><RotateCcw className="h-4 w-4" /></button><button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" title="Historie" disabled={busy}><History className="h-4 w-4" /></button>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <button type="button" onClick={() => setExpenseTemplateEntry(entry)} className="action-icon-button action-icon-blue" title="Als Fixkosten speichern" disabled={busy}><CalendarClock className="h-4 w-4" /></button>}<button type="button" onClick={() => void remove(row)} className="action-icon-button action-icon-red" title="Stornieren" disabled={busy}><Trash2 className="h-4 w-4" /></button></div> : <ActionMenu triggerClassName="action-icon-button action-icon-blue"><ActionMenuItem icon={<Pencil className="h-4 w-4" />} tone="indigo" onClick={() => openEdit(entry)} disabled={busy}>Bearbeiten</ActionMenuItem><ActionMenuItem icon={<RotateCcw className="h-4 w-4" />} tone="blue" onClick={() => openCorrection(entry)} disabled={busy}>Korrektur</ActionMenuItem><ActionMenuItem icon={<History className="h-4 w-4" />} tone="blue" onClick={() => void openHistory(entry)} disabled={busy}>Historie</ActionMenuItem>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <ActionMenuItem icon={<CalendarClock className="h-4 w-4" />} tone="blue" onClick={() => setExpenseTemplateEntry(entry)} disabled={busy}>Als Fixkosten speichern</ActionMenuItem>}<ActionMenuItem icon={<Trash2 className="h-4 w-4" />} tone="red" onClick={() => void remove(row)} disabled={busy}>Stornieren</ActionMenuItem></ActionMenu>)}</td></tr>; })}</tbody>
           </table>
         </div>
-        <div className="divide-y divide-gray-100 xl:hidden">{visibleRows.length === 0 && <p className="py-8 text-center text-sm text-gray-500">{emptyBookingsMessage}</p>}{sortedVisibleRows.map(row => { const entry = entriesById.get(row.id); return <article key={row.id} className={`px-3 py-2 ${row.status === 'voided' ? 'bg-gray-50' : ''}`}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex min-w-0 items-center gap-1"><p className="min-w-0 break-words text-sm font-medium text-gray-900" title={row.description}>{row.description}</p>{row.invoiceId && <button type="button" onClick={() => void openInvoicePreview(row.invoiceId!)} disabled={previewLoadingInvoiceId === row.invoiceId} aria-label="PDF-Vorschau öffnen" title="PDF-Vorschau" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-primary-custom hover:bg-primary-light-custom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom disabled:opacity-60">{previewLoadingInvoiceId === row.invoiceId ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button>}</div>{row.status === 'voided' && <span className="mt-1 inline-block text-xs font-medium text-gray-500">Storniert · nicht in den Summen</span>}<p className="mt-0.5 break-words text-xs text-gray-500">{formatDate(row.entryDate, locale, company?.dateFormat)} · {categoryLabels[row.category]} · {row.sourceLabel || 'Manuell'}{row.automatic ? ' · Automatisch' : ''}</p></div><div className="flex shrink-0 items-start gap-2"><p className={`whitespace-nowrap text-sm font-semibold ${row.status === 'voided' ? 'text-gray-500 line-through' : row.entryType === 'income' ? 'text-emerald-700' : 'text-rose-700'}`}>{row.entryType === 'expense' ? '-' : row.amount < 0 ? '-' : '+'}{formatAmount(Math.abs(row.amount))}</p>{entry && !isActiveEuerEntry(entry) ? <button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" aria-label="Änderungsverlauf der stornierten Buchung öffnen" title="Änderungsverlauf" disabled={busy}><History className="h-4 w-4" /></button> : entry && entry.sourceType === 'vat_payment' ? <button type="button" onClick={() => onNavigate?.('vat')} className="action-icon-button action-icon-blue" title="USt-Zahlung verwalten" aria-label="USt-Zahlung in der Umsatzsteuer-Übersicht verwalten"><Landmark className="h-4 w-4" /></button> : entry && <ActionMenu containerClassName="self-center" triggerClassName="action-icon-button action-icon-blue"><ActionMenuItem icon={<Pencil className="h-4 w-4" />} tone="indigo" onClick={() => openEdit(entry)} disabled={busy}>Bearbeiten</ActionMenuItem><ActionMenuItem icon={<RotateCcw className="h-4 w-4" />} tone="blue" onClick={() => openCorrection(entry)} disabled={busy}>Korrektur</ActionMenuItem><ActionMenuItem icon={<History className="h-4 w-4" />} tone="blue" onClick={() => void openHistory(entry)} disabled={busy}>Historie</ActionMenuItem>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <ActionMenuItem icon={<CalendarClock className="h-4 w-4" />} tone="blue" onClick={() => setExpenseTemplateEntry(entry)} disabled={busy}>Als Fixkosten speichern</ActionMenuItem>}<ActionMenuItem icon={<Trash2 className="h-4 w-4" />} tone="red" onClick={() => void remove(row)} disabled={busy}>Stornieren</ActionMenuItem></ActionMenu>}</div></div>{row.notes && <p className="mt-2 line-clamp-2 text-xs text-gray-500">{row.notes}</p>}{entry && isActiveEuerEntry(entry) && (!company?.isSmallBusiness && hasIncompleteEuerVat(entry)) && <p className="mt-2 text-xs text-amber-700">USt-Angaben unvollständig</p>}</article>; })}</div>
+        <div className="divide-y divide-gray-100 xl:hidden">{visibleRows.length === 0 && <p className="py-8 text-center text-sm text-gray-500">{emptyBookingsMessage}</p>}{sortedVisibleRows.map(row => { const entry = entriesById.get(row.id); return <article key={row.id} className={`px-3 py-2 ${row.status === 'voided' ? 'bg-gray-50' : ''}`}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex min-w-0 items-center gap-1"><p className="min-w-0 break-words text-sm font-medium text-gray-900" title={row.description}>{row.description}</p>{row.invoiceId && <button type="button" onClick={() => void openInvoicePreview(row.invoiceId!)} disabled={previewLoadingInvoiceId === row.invoiceId} aria-label="PDF-Vorschau öffnen" title="PDF-Vorschau" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-primary-custom hover:bg-primary-light-custom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom disabled:opacity-60">{previewLoadingInvoiceId === row.invoiceId ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button>}</div>{row.status === 'voided' && <span className="mt-1 inline-block text-xs font-medium text-gray-500">Storniert · nicht in den Summen</span>}{entry && linkedPurchaseIds.has(entry.id) && <div className="mt-1 text-xs text-primary-custom">Anlagenkauf (zählt über die AfA)</div>}<p className="mt-0.5 break-words text-xs text-gray-500">{formatDate(row.entryDate, locale, company?.dateFormat)} · {categoryLabels[row.category]} · {row.sourceLabel || 'Manuell'}{row.automatic ? ' · Automatisch' : ''}</p></div><div className="flex shrink-0 items-start gap-2"><p className={`whitespace-nowrap text-sm font-semibold ${row.status === 'voided' ? 'text-gray-500 line-through' : row.entryType === 'income' ? 'text-emerald-700' : 'text-rose-700'}`}>{row.entryType === 'expense' ? '-' : row.amount < 0 ? '-' : '+'}{formatAmount(Math.abs(row.amount))}</p>{entry && !isActiveEuerEntry(entry) ? <button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" aria-label="Änderungsverlauf der stornierten Buchung öffnen" title="Änderungsverlauf" disabled={busy}><History className="h-4 w-4" /></button> : entry && entry.sourceType === 'vat_payment' ? <button type="button" onClick={() => onNavigate?.('vat')} className="action-icon-button action-icon-blue" title="USt-Zahlung verwalten" aria-label="USt-Zahlung in der Umsatzsteuer-Übersicht verwalten"><Landmark className="h-4 w-4" /></button> : entry && <ActionMenu containerClassName="self-center" triggerClassName="action-icon-button action-icon-blue"><ActionMenuItem icon={<Pencil className="h-4 w-4" />} tone="indigo" onClick={() => openEdit(entry)} disabled={busy}>Bearbeiten</ActionMenuItem><ActionMenuItem icon={<RotateCcw className="h-4 w-4" />} tone="blue" onClick={() => openCorrection(entry)} disabled={busy}>Korrektur</ActionMenuItem><ActionMenuItem icon={<History className="h-4 w-4" />} tone="blue" onClick={() => void openHistory(entry)} disabled={busy}>Historie</ActionMenuItem>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <ActionMenuItem icon={<CalendarClock className="h-4 w-4" />} tone="blue" onClick={() => setExpenseTemplateEntry(entry)} disabled={busy}>Als Fixkosten speichern</ActionMenuItem>}<ActionMenuItem icon={<Trash2 className="h-4 w-4" />} tone="red" onClick={() => void remove(row)} disabled={busy}>Stornieren</ActionMenuItem></ActionMenu>}</div></div>{row.notes && <p className="mt-2 line-clamp-2 text-xs text-gray-500">{row.notes}</p>}{entry && isActiveEuerEntry(entry) && (!company?.isSmallBusiness && hasIncompleteEuerVat(entry)) && <p className="mt-2 text-xs text-amber-700">USt-Angaben unvollständig</p>}</article>; })}</div>
       </>}
     </section>
 

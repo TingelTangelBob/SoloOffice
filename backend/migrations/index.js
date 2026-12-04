@@ -78,6 +78,7 @@ import * as migration069 from './069_bp_dashboard_operations.js';
 import * as migration070 from './070_payment_provider_references.js';
 import * as migration071 from './071_payment_provider_reference_active_only.js';
 import * as migration072 from './072_income_sources.js';
+import * as migration073 from './073_fixed_asset_methods.js';
 
 // List of all migrations in execution order
 export const migrations = [
@@ -153,6 +154,7 @@ export const migrations = [
   migration070,
   migration071,
   migration072,
+  migration073,
 ];
 
 /**

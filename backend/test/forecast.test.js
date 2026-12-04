@@ -329,3 +329,31 @@ test('Dashboard-Fälligkeiten enthalten offene Vergangenheit und nächste Termin
   assert.equal(result.fixedCostsAnnual, 100, 'nur künftige Fälligkeit ist geplante Ausgabe; offene Vergangenheit bleibt Datenhinweis');
   assert.equal(result.expenseNotices[0].noticeDeadline, '2026-11-01');
 });
+
+test('Anlagen-AfA mindert Jahres- und bisherigen Gewinn (Vorjahr voll, Hochrechnung minus AfA)', () => {
+  const asset = { acquisitionDate: '2025-03-15', acquisitionCost: 1200, usefulLifeYears: 3, depreciationMethod: 'linear' };
+  const entries = [income('2025-02-01', 12000), expense('2025-03-01', 2000)];
+  const without = buildForecast({ year: 2025, profile: baseProfile(2025), now: '2026-10-09', entries });
+  const withAfa = buildForecast({ year: 2025, profile: baseProfile(2025), now: '2026-10-09', entries, fixedAssets: [asset] });
+  assert.equal(without.profitAnnual, 10000);
+  assert.equal(withAfa.profitAnnual, 9666.67);
+  assert.equal(withAfa.profitYtd, 9666.67);
+  assert.ok(withAfa.calculationSteps.some(step => step.label === 'Abschreibungen (AfA)' && step.amount === 333.33));
+  const gwg = buildForecast({ year: 2025, profile: baseProfile(2025), now: '2026-10-09', entries,
+    fixedAssets: [{ acquisitionDate: '2025-06-01', acquisitionCost: 700, usefulLifeYears: 3, depreciationMethod: 'gwg' }] });
+  assert.equal(gwg.profitAnnual, 9300);
+});
+
+test('verknüpfter Anlagenkauf fällt aus den Ausgaben, die abziehbare Vorsteuer bleibt', () => {
+  const entries = [income('2025-02-01', 12000),
+    { ...expense('2025-03-01', 1190), id: 'e-kauf', vatTreatment: 'taxable', netAmount: 1000, vatAmount: 190, inputTaxDeductible: true }];
+  const asset = { purchaseEuerEntryId: 'e-kauf', acquisitionDate: '2025-03-01', acquisitionCost: 1000, usefulLifeYears: 3, depreciationMethod: 'gwg' };
+  const regular = { ...baseProfile(2025), vatStatus: 'regular' };
+  const unlinked = buildForecast({ year: 2025, profile: regular, now: '2026-10-09', entries, fixedAssets: [{ ...asset, purchaseEuerEntryId: null }] });
+  const linked = buildForecast({ year: 2025, profile: regular, now: '2026-10-09', entries, fixedAssets: [asset] });
+  // Unverknüpft: Ausgabe 1190 und AfA 1000 (doppelt). Verknüpft: nur Vorsteuer 190 plus AfA 1000.
+  assert.equal(round2(linked.profitAnnual - unlinked.profitAnnual), 1000);
+  const small = buildForecast({ year: 2025, profile: { ...baseProfile(2025), vatStatus: 'small_business' }, now: '2026-10-09', entries, fixedAssets: [asset] });
+  assert.equal(round2(small.profitAnnual - linked.profitAnnual), 190, 'Kleinunternehmer: auch die Vorsteuer entfällt');
+});
+function round2(value) { return Math.round(value * 100) / 100; }

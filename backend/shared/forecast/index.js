@@ -4,6 +4,8 @@ import { calculateTaxes } from './tax.js';
 import { calculateThresholds } from './thresholds.js';
 import { addDays, assertDateOnly } from '../recurrence.js';
 import { dueDates, expensePrice } from './schedule.js';
+import { depreciationTotalForYear } from '../depreciation.js';
+import { assetPurchaseExclusion } from '../assetPurchaseMatch.js';
 
 const round = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const amount = value => Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -31,7 +33,7 @@ function activeEntry(entry) {
   return (entry.status || 'active') === 'active';
 }
 
-function totals(entries, year, cutoff, startDate = null, asOfDate = cutoff) {
+function totals(entries, year, cutoff, startDate = null, asOfDate = cutoff, purchaseExclusion = () => 0) {
   const monthly = Array.from({ length: 12 }, () => ({ revenue: 0, expenses: 0, fixed: 0, vatIncome: 0, vatExpense: 0 }));
   for (const entry of entries || []) {
     const date = datePart(entry.entryDate ?? entry.entry_date);
@@ -45,7 +47,8 @@ function totals(entries, year, cutoff, startDate = null, asOfDate = cutoff) {
       month.revenue += value;
       if (rate > 0) month.vatIncome += value * rate / (100 + rate);
     } else {
-      month.expenses += value;
+      // Verknüpfter Anlagenkauf: Anschaffungskosten laufen über die AfA, die abziehbare Vorsteuer bleibt Ausgabe.
+      month.expenses += Math.max(0, value - purchaseExclusion(entry));
       if ((entry.sourceType ?? entry.source_type) === 'recurring_expense') month.fixed += value;
       if (rate > 0) month.vatExpense += value * rate / (100 + rate);
     }
@@ -290,6 +293,10 @@ function vatEstimate(profile, revenue, vatOutput, vatInput, params, warnings) {
   return result;
 }
 
+const BUSINESS_TYPE_LABELS = { freelance: 'Freiberuflich', commercial: 'Gewerblich', agriculture: 'Land- und Forstwirtschaft', nonprofit: 'Gemeinnützig', other: 'Sonstige' };
+const BUSINESS_KIND_LABELS = { teacher: 'Lehrtätigkeit', freelance: 'Freiberuflich', artist: 'Künstlerisch', commercial: 'Gewerblich', craft_a: 'Handwerk (Anlage A)', craft_b: 'Handwerk (Anlage B)' };
+const KIND_TO_BUSINESS_TYPE = { teacher: 'freelance', freelance: 'freelance', artist: 'freelance', commercial: 'commercial', craft_a: 'commercial', craft_b: 'commercial' };
+
 function findProfileMissing(profile, legalForm, complete) {
   if (['gmbh', 'ug', 'ag', 'eg'].includes(String(legalForm || '').toLowerCase())) {
     return { complete: false, fields: [...complete, 'Kapitalgesellschaft: Einkommensteuer nicht geschätzt'] };
@@ -298,7 +305,7 @@ function findProfileMissing(profile, legalForm, complete) {
 }
 
 /** Pure annual forecast over canonical camelCase finance data. */
-export function buildForecast({ year, profile = {}, entries = [], expenses = [], runs = [], levyPayments = [], previousEntries = [], vat = null, now = new Date() } = {}) {
+export function buildForecast({ year, profile = {}, entries = [], expenses = [], runs = [], levyPayments = [], previousEntries = [], fixedAssets = [], vat = null, now = new Date() } = {}) {
   if (!Number.isInteger(year) || year < 2000 || year > 2200) throw new RangeError('Ungültiges Prognosejahr.');
   // Der Stichtag ist ein Zeitpunkt, keine PostgreSQL-DATE-Spalte.
   const nowDate = now instanceof Date ? now.toISOString().slice(0, 10) : datePart(now);
@@ -310,10 +317,13 @@ export function buildForecast({ year, profile = {}, entries = [], expenses = [],
   const startedOn = profile.startedOn ? datePart(profile.startedOn) : null;
   const yearStartDate = startedOn && validYear(startedOn) > year ? `${year + 1}-01-01`
     : startedOn && validYear(startedOn) === year ? startedOn : null;
+  const purchaseIds = new Set((fixedAssets || []).map(asset => asset.purchaseEuerEntryId).filter(Boolean));
+  const purchaseExclusion = entry => entry.id && purchaseIds.has(entry.id)
+    ? assetPurchaseExclusion(entry, { smallBusiness: profile.vatStatus !== 'regular' }) : 0;
   const currentMonths = totals(entries, year, year < calendarNow ? monthEnd(year, params.forecast.monthsPerYear) : year > calendarNow ? `${year}-00-00` : nowDate,
-    yearStartDate, nowDate);
+    yearStartDate, nowDate, purchaseExclusion);
   const previousMonths = totals(previousEntries, year - 1, `${year - 1}-${String(params.forecast.monthsPerYear).padStart(2, '0')}-${String(monthEnd(year - 1, params.forecast.monthsPerYear).slice(8, 10)).padStart(2, '0')}`,
-    null, nowDate);
+    null, nowDate, purchaseExclusion);
   const annual = estimateAnnual({ current: currentMonths, previous: previousMonths, previousEntries, year, nowDate, params, startedOn });
   const actual = ytdTotals(currentMonths);
   const schedule = fixedSchedule(expenses, runs, year, nowDate, warnings);
@@ -332,13 +342,32 @@ export function buildForecast({ year, profile = {}, entries = [], expenses = [],
   const fixedAnnual = round(fixedActualAnnual + plannedFixedAnnual);
   const revenueAnnual = annual.revenue;
   const variableAnnual = annual.variableExpenses;
+  // Ausgaben ohne AfA: Für die Umsatzsteuer-Hochrechnung relevant, weil AfA keine Vorsteuer enthält
+  // (die Vorsteuer fällt bei der Anschaffung an und steckt in den erfassten Buchungen).
   const expensesAnnual = round(variableAnnual + fixedAnnual);
-  const profitYtd = round(actual.revenue - actual.expenses);
-  const profitAnnual = round(revenueAnnual - expensesAnnual);
+  // AfA des Anlagenverzeichnisses (inkl. GWG, Sammelposten, Restbuchwert bei Abgang) mindert den Gewinn des
+  // Jahres vollständig: Jahresgewinn = Hochrechnung - AfA. Für den bisherigen Gewinn (profitYtd) zählt die AfA anteilig
+  // nach abgelaufenen Monaten (vergangene Jahre voll, künftige Jahre 0).
+  const depreciationAnnual = depreciationTotalForYear(fixedAssets || [], year);
+  const monthsElapsed = year < calendarNow ? 12 : year > calendarNow ? 0 : Number(nowDate.slice(5, 7));
+  const depreciationYtd = round(depreciationAnnual * monthsElapsed / 12);
+  const profitYtd = round(actual.revenue - actual.expenses - depreciationYtd);
+  const profitAnnual = round(revenueAnnual - expensesAnnual - depreciationAnnual);
   const social = forecastSocial(profitAnnual, effectiveProfile, params);
   const legalForm = String(profile.legalForm || '').toLowerCase();
   const isCapitalCompany = ['gmbh', 'ug', 'ag', 'eg'].includes(legalForm);
-  const taxes = isCapitalCompany
+  const businessType = String(profile.businessType || '').toLowerCase();
+  const isNonprofit = businessType === 'nonprofit' || legalForm === 'nonprofit';
+  const expectedType = KIND_TO_BUSINESS_TYPE[profile.businessKind];
+  if (BUSINESS_TYPE_LABELS[businessType] && expectedType && expectedType !== businessType && !isNonprofit) {
+    warnings.push(`Betriebsart in den Firmendaten (${BUSINESS_TYPE_LABELS[businessType]}) und Tätigkeitsprofil im Steuerprofil (${BUSINESS_KIND_LABELS[profile.businessKind]}) passen nicht zusammen; die Gewerbesteuer richtet sich nach dem Tätigkeitsprofil. Bitte prüfen.`);
+  }
+  if (businessType === 'agriculture') warnings.push('Land- und Forstwirtschaft ist nicht abgebildet: kein abweichendes Wirtschaftsjahr (§ 4a EStG), keine Durchschnittssatzgewinnermittlung (§ 13a EStG), keine Pauschalierung nach § 24 UStG. Die Schätzung ist nur grob.');
+  if (businessType === 'other') warnings.push('Betriebsart ‚Sonstige‘: Die Schätzung nimmt einen Einzelunternehmer an; bitte steuerlich prüfen.');
+  const taxes = isNonprofit
+    ? { taxableIncome: 0, incomeTaxBeforeCredit: 0, incomeTax: 0, solidarity: 0, churchTax: 0, tradeTax: 0, tradeAssessment: 0, tradeCredit: 0, total: 0, marginalRate: 0,
+      warnings: ['Für gemeinnützige Körperschaften gelten eigene Regeln (Sphären, Freibeträge, Körperschaftsteuer); die Schätzung für Einzelunternehmer wird nicht angewendet.'] }
+    : isCapitalCompany
     ? { taxableIncome: 0, incomeTaxBeforeCredit: 0, incomeTax: 0, solidarity: 0, churchTax: 0, tradeTax: 0, tradeAssessment: 0, tradeCredit: 0, total: 0, marginalRate: 0,
       warnings: ['Für diese Kapitalgesellschaft wird keine Einkommensteuer geschätzt.'] }
     : calculateTaxes(profitAnnual, effectiveProfile, social, params);
@@ -349,7 +378,7 @@ export function buildForecast({ year, profile = {}, entries = [], expenses = [],
   }
   const hasPreviousYearData = (previousEntries || []).some(entry => attributedYear(entry) === year - 1);
   const inferredPreviousRevenue = effectiveProfile.previousYearRevenue ?? (hasPreviousYearData ? ytdTotals(previousMonths).revenue : null);
-  const companyProfile = findProfileMissing({ ...effectiveProfile, previousYearRevenue: inferredPreviousRevenue }, profile.legalForm,
+  const companyProfile = findProfileMissing({ ...effectiveProfile, previousYearRevenue: inferredPreviousRevenue }, isNonprofit ? 'eg' : profile.legalForm,
     profileMissing({ ...effectiveProfile, previousYearRevenue: inferredPreviousRevenue }));
   if (companyProfile.fields.length) warnings.push(`Für eine vollständigere Prognose fehlen Angaben: ${companyProfile.fields.join(', ')}.`);
   const roughVatAnnual = vatEstimate(effectiveProfile, revenueAnnual,
@@ -532,7 +561,9 @@ export function buildForecast({ year, profile = {}, entries = [], expenses = [],
   upcomingLevies.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const calculationSteps = [
     { label: 'Prognostizierter Umsatz', amount: revenueAnnual }, { label: 'Variable betriebliche Ausgaben', amount: variableAnnual },
-    { label: 'Fixkosten', amount: fixedAnnual }, { label: 'Prognostizierter Gewinn', amount: profitAnnual },
+    { label: 'Fixkosten', amount: fixedAnnual },
+    ...(depreciationAnnual > 0 ? [{ label: 'Abschreibungen (AfA)', amount: depreciationAnnual }] : []),
+    { label: 'Prognostizierter Gewinn', amount: profitAnnual },
     { label: 'Sozialbeiträge', amount: social.total }, { label: 'Steuern', amount: taxes.total }, { label: 'Kammerbeitrag (Nutzereingabe)', amount: chamber.annual },
     { label: 'Umsatzsteuer', amount: vatAnnual }, { label: 'Bereits gezahlte Abgaben', amount: paidLevies },
   ];

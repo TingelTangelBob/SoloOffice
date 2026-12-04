@@ -1156,6 +1156,7 @@ export interface InvoiceBulkPaymentResult {
 // ============================================================================
 
 export type FixedAssetStatus = 'active' | 'disposed';
+export type DepreciationMethod = 'linear' | 'gwg' | 'pool' | 'digital';
 
 export interface FixedAsset extends Timestamps {
   id: UUID;
@@ -1164,6 +1165,9 @@ export interface FixedAsset extends Timestamps {
   acquisitionDate: string;
   acquisitionCost: number;
   usefulLifeYears: number;
+  depreciationMethod?: DepreciationMethod;
+  /** Verknüpfte EÜR-Ausgabe des Kaufs; sie zählt dann nur über die AfA (Vorsteuer bleibt abziehbar). */
+  purchaseEuerEntryId?: UUID | null;
   status: FixedAssetStatus;
   disposalDate?: string;
   notes?: string;
@@ -1175,6 +1179,9 @@ export interface FixedAssetPayload {
   acquisitionDate: string;
   acquisitionCost: number;
   usefulLifeYears: number;
+  depreciationMethod?: DepreciationMethod;
+  /** null löst die Verknüpfung. */
+  purchaseEuerEntryId?: UUID | null;
   status?: FixedAssetStatus;
   disposalDate?: string;
   notes?: string;
