@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.8",
+      "version": "1.0.0-beta.1.8",
+      "title": "Neu in Version 1.0.0-beta.1.8",
+      "body": "- EÜR: Korrektur des Überschusses bei Regelbesteuerung. Vereinnahmte Umsatzsteuer und Vorsteuer fließen wieder ein; gezahlte Umsatzsteuer-Zahllast mindert den Überschuss nicht doppelt. Der Fehler aus 1.0.0-beta.1.7 ist behoben.\n- Anlagen: Abschreibungsmethode wählbar (lineare AfA, GWG bis 800 €, Sammelposten, digitale Wirtschaftsgüter). Ausgaben lassen sich als Anlagenkauf mit einer Anlage verknüpfen; so wird ein Kauf nicht doppelt abgezogen.\n- EÜR und Steuerprognose: Die AfA fließt in den Überschuss und in die Gewinnschätzung ein.\n- Belegerkennung: Englische Rechnungen liefern Belegdatum und Belegnummer; Fälligkeits- und Zahlungsdaten zählen nicht als Belegdatum.\n- Tabellen: Fixkosten und Anlagenverzeichnis sind sortierbar; die Buchungstabelle der EÜR passt sich schmalen Bildschirmen an.\n- Demo: Hinweis, wenn Demo-Unternehmen und Tätigkeitsprofil nicht zusammenpassen.",
+      "released_at": "2026-12-04T18:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.7",
       "version": "1.0.0-beta.1.7",
       "title": "Neu in Version 1.0.0-beta.1.7",
