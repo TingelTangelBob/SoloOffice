@@ -6,6 +6,16 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.0-beta.1.7 – Einnahmequellen, Belege und Darstellung (4. Dezember 2026)
+
+- Neu: Einnahmequellen lassen sich unter Einstellungen → Steuern anlegen und umbenennen. In der EÜR lässt sich eine Einnahme optional einer Quelle zuordnen.
+- EÜR-Assistent: Filter und Sortierung bleiben beim Verlassen erhalten. Mehrere markierte Umsätze lassen sich gesammelt zuordnen.
+- EÜR: Export-Menü für Steuerberater (CSV, JSON, PDF).
+- Belege: Kategorie für mehrere ausgewählte Belege gesammelt setzen.
+- OCR: Zahlungsziele werden nicht mehr als Belegdatum oder Belegnummer erkannt. Tankstellen und Parkgebühren gelten nicht mehr als Fahrzeugkosten; Hosting und Webspace werden der Kategorie Software zugeordnet.
+- Darstellung: Akzentfarben müssen auf hellem und dunklem Hintergrund ausreichend lesbar sein; sehr dunkle Akzentfarben werden abgelehnt. Der dunkle Modus ist etwas heller abgestimmt.
+- Firmendaten: Demo-Unternehmen mit vollständigen Pflichtangaben (Betriebsart, Rechtsform). Das Speichern der Darstellung springt dadurch nicht mehr zu den Firmendaten.
+
 ## v1.0.0-beta.1.6 – EÜR-Zuordnung und Auswertung (3. Dezember 2026)
 
 - EÜR-Assistent: Bestätigte Belege lassen sich Kontoumsätzen zuordnen, ohne eine zweite Ausgabe anzulegen. Mehrdeutige Vorschläge werden nicht gesammelt gebucht; Überzahlungen bleiben zur Prüfung offen.
