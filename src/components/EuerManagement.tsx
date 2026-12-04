@@ -1106,7 +1106,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     doc.text('Einnahmenüberschussrechnung', 14, cursor);
     cursor += 8;
     doc.setFontSize(10);
-    doc.text(`${company?.name || 'Unternehmen'} · Geschäftsjahr ${year}`, 14, cursor);
+    doc.text(`${company?.name || 'Unternehmen'} · Geschäftsjahr ${year} · Erstellt am ${formatDate(new Date(), locale, company?.dateFormat)}`, 14, cursor);
     cursor += 6;
     doc.text(`Steuernummer: ${company?.taxIdentificationNumber || 'nicht hinterlegt'} · Betriebsart: ${taxBusinessTypeLabel(company?.taxBusinessType)} · Rechtsform: ${legalFormLabel(company?.legalForm)}`, 14, cursor);
     cursor += 10;
@@ -1214,7 +1214,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     cursor += 5;
     doc.setFontSize(9);
     doc.setTextColor(90);
-    doc.text('Werte nach Ist-Buchungen, ohne Prognose.', 14, cursor);
+    doc.text(`Werte nach Ist-Buchungen, ohne Prognose. Erstellt am ${formatDate(new Date(), locale, company?.dateFormat)}.`, 14, cursor);
     doc.setTextColor(0);
     cursor += 10;
     doc.setFontSize(9);

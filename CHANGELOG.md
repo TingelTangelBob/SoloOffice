@@ -9,6 +9,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 - Beleg prüfen: Die Zeile „Satz in % / Netto / Steuer / Brutto“ bleibt auf einer Linie, auch wenn ein „geändert“-Zeichen erscheint; Beschriftungen brechen nicht mehr um.
 - Beleg prüfen und EÜR-Buchung: Fehlende Beträge werden aus den übrigen Angaben vorgeschlagen (Brutto und Satz ergeben Netto und Steuer, Netto und Satz ergeben Steuer und Brutto, Netto und Brutto ergeben Steuer und einen üblichen Satz von 0, 7 oder 19 %). Eigene Eingaben bleiben unverändert.
 - EÜR: Der Prüfhinweis „weder Notiz noch Beleg“ erscheint nicht mehr bei Buchungen, die mit einem Beleg verknüpft sind. Prüfhinweise lassen sich einzeln ausblenden und über „ausgeblendete Hinweise anzeigen“ wiederherstellen; der Steuerberater-Export enthält weiterhin alle Hinweise.
+- EÜR-PDF: Jahres- und Monatsübersicht nennen das Erstellungsdatum.
 
 ## v1.0.0-beta.1.9 – Teilzahlungen für Belege und Sammelzuordnung (4. Dezember 2026)
 
