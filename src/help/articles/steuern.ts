@@ -29,7 +29,7 @@ export const steuernArticles: HelpArticle[] = [
           'Öffnen Sie in der Seitenleiste **Steuern** und dann **EÜR**.',
           'Wählen Sie oben im Feld **Jahr auswählen** das Steuerjahr.',
           'Klicken Sie auf **Buchung** und wählen Sie die passende Buchungsart, zum Beispiel **Rechnungszahlung** oder **Manuelle Buchung**.',
-          'Alternativ lesen Sie über die Kachel **EÜR starten** den Kontoauszug des Jahres ein, bei Barzahlungen auch eine Tabelle mit Einnahmen und Ausgaben. Der Assistent schlägt vor, welcher Umsatz zu welcher Rechnung oder welchem Beleg gehört, und bucht nach Ihrer Bestätigung.',
+          'Alternativ lesen Sie über die Kachel **EÜR starten** den Kontoauszug des Jahres ein, bei Barzahlungen auch eine Tabelle mit Einnahmen und Ausgaben. Der Assistent schlägt vor, welcher Umsatz zu welcher Rechnung oder welchem Beleg gehört, und bucht nach Ihrer Bestätigung. Der eingelesene Kontoauszug bleibt gespeichert: Die Kachel heißt dann **Kontoauszug**, und offene Umsätze, auch nach gelöschten Buchungen, stehen oben als Hinweis. Belege ohne Buchung zeigt die EÜR ebenfalls an.',
           'Prüfen Sie die Buchungen in der Liste und beheben Sie eventuelle Hinweise.',
         ],
       },

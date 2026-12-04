@@ -1243,7 +1243,7 @@ export function JobManagement({ onNavigate, initialFilter, initialSearchTerm, in
                           </ActionMenu>
                         </div>
                         
-                        <p className="mb-2 block min-w-0 truncate whitespace-nowrap text-sm text-gray-500">
+                        <p className="mb-2 block min-w-0 truncate whitespace-nowrap text-sm text-gray-500" title={job.description || undefined}>
                           {job.description}
                         </p>
                         
@@ -1305,8 +1305,8 @@ export function JobManagement({ onNavigate, initialFilter, initialSearchTerm, in
                     <SortableTableHeader label="Datum" sortKey="date" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-28 px-3 py-3 xl:px-2 xl:py-2 2xl:px-3 2xl:py-3" />
                     <SortableTableHeader label="Nr." sortKey="jobNumber" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-32 px-3 py-3 xl:px-2 xl:py-2 2xl:px-3 2xl:py-3" />
                     <SortableTableHeader label={terminology.work.singular} sortKey="title" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="px-3 py-3 xl:px-2 xl:py-2 2xl:px-3 2xl:py-3" />
-                    <SortableTableHeader label={terminology.entity.singular} sortKey="customer" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-40 px-3 py-3 xl:px-2 xl:py-2 2xl:px-3 2xl:py-3" />
-                    <SortableTableHeader label="Std." sortKey="hours" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} align="right" className="w-20 px-3 py-3 xl:px-2 xl:py-2 2xl:px-3 2xl:py-3" />
+                    <SortableTableHeader label={terminology.entity.singular} sortKey="customer" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-32 px-3 py-3 xl:w-40 xl:px-2 xl:py-2 2xl:px-3 2xl:py-3" />
+                    <SortableTableHeader label="Std." sortKey="hours" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} align="right" className="w-16 px-3 py-3 xl:w-20 xl:px-2 xl:py-2 2xl:px-3 2xl:py-3" />
                     <th style={{ width: (showInlineActions ? actionColumnWidth(7) : ACTION_MENU_COLUMN_WIDTH) + JOB_STATUS_INDICATOR_WIDTH }} className="sticky right-0 z-20 bg-gray-50 px-3 py-3 xl:px-2 xl:py-2 2xl:px-3 2xl:py-3 table-head text-right text-gray-500">
                       <span className="sr-only">Aktionen</span>
                     </th>
@@ -1359,7 +1359,7 @@ export function JobManagement({ onNavigate, initialFilter, initialSearchTerm, in
                         </div>
                       </td>
                       <td className="px-3 py-2.5 xl:px-2 xl:py-2 2xl:px-3 2xl:py-2.5">
-                        <div className="text-sm font-medium text-gray-900 truncate">
+                        <div className="text-sm font-medium text-gray-900 truncate" title={job.jobNumber}>
                           {job.jobNumber}
                         </div>
                         {job.sourceQuoteNumber && (
@@ -1369,7 +1369,7 @@ export function JobManagement({ onNavigate, initialFilter, initialSearchTerm, in
                       <td className="min-w-0 px-3 py-2.5 xl:px-2 xl:py-2 2xl:px-3 2xl:py-2.5">
                         <div className="min-w-0 max-w-full">
                           <div className="flex min-w-0 items-center gap-1.5">
-                            <div className="min-w-0 truncate whitespace-nowrap text-sm font-medium text-gray-900">
+                            <div className="min-w-0 truncate whitespace-nowrap text-sm font-medium text-gray-900" title={job.title}>
                               {job.title}
                             </div>
                             {recurrenceGroup && isGroupHeader && (
@@ -1380,14 +1380,14 @@ export function JobManagement({ onNavigate, initialFilter, initialSearchTerm, in
                           </div>
                           {/* Status als Text vor der Beschreibung: Der farbige Punkt in der
                               Aktionsspalte allein war ohne Legende nicht lesbar. */}
-                          <div className="block max-w-full min-w-0 truncate whitespace-nowrap text-xs text-gray-500">
+                          <div className="block max-w-full min-w-0 truncate whitespace-nowrap text-xs text-gray-500" title={[getStatusText(job.status), job.description].filter(Boolean).join(' · ')}>
                             <span className="font-medium text-gray-700">{getStatusText(job.status)}</span>
                             {job.description && <> · {job.description}</>}
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 xl:px-2 xl:py-2 2xl:px-3 2xl:py-2.5 w-40">
-                        <span className="text-sm text-gray-900 truncate block">{job.customerName}</span>
+                      <td className="w-32 px-3 py-2.5 xl:w-40 xl:px-2 xl:py-2 2xl:px-3 2xl:py-2.5">
+                        <span className="text-sm text-gray-900 truncate block" title={job.customerName}>{job.customerName}</span>
                       </td>
                       <td className="hidden">
                         <label className="relative inline-flex items-center gap-2" title={getNotePreview(job.notes) ? `Status: ${getStatusText(job.status)} · Hinweis: ${getNotePreview(job.notes)}` : getStatusText(job.status)}>
@@ -1416,7 +1416,7 @@ export function JobManagement({ onNavigate, initialFilter, initialSearchTerm, in
                           </select>
                         </label>
                       </td>
-                      <td className="px-3 py-2.5 xl:px-2 xl:py-2 2xl:px-3 2xl:py-2.5 w-20">
+                      <td className="w-16 px-3 py-2.5 xl:w-20 xl:px-2 xl:py-2 2xl:px-3 2xl:py-2.5">
                         <span className="block text-right text-sm tabular-nums text-gray-900">{formatNumber(calculateTotalHours(job), locale, company?.numberFormat, 1)}h</span>
                       </td>
                       <td style={{ width: (showInlineActions ? actionColumnWidth(7) : ACTION_MENU_COLUMN_WIDTH) + JOB_STATUS_INDICATOR_WIDTH }} className="sticky right-0 z-10 bg-white px-3 py-2.5 text-right xl:py-2 2xl:py-2.5">

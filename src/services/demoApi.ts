@@ -3713,7 +3713,8 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     if (parts[2] === 'create-euer' && id && method === 'POST') {
       const receipt = receipts.find(item => item.id === id);
       if (!receipt) throw new Error('Beleg nicht gefunden.');
-      if (receipt.linkedEuerEntryId) throw new Error('Der Beleg ist bereits mit einer EÜR-Buchung verknüpft.');
+      const linkedEntry = receipt.linkedEuerEntryId ? state.euerEntries.find(entry => entry.id === receipt.linkedEuerEntryId) : undefined;
+      if (linkedEntry && linkedEntry.status !== 'voided') throw new Error('Der Beleg ist bereits mit einer EÜR-Buchung verknüpft.');
       if (state.euerEntries.some(entry => entry.sourceType === 'receipt' && entry.sourceId === id && entry.status === 'active')) {
         throw new Error('Der Beleg ist bereits mit einer aktiven EÜR-Buchung verknüpft.');
       }

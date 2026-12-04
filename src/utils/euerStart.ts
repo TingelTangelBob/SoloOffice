@@ -61,6 +61,78 @@ export function euerStartProgress(state: EuerStartState) {
   return { total: inYear.length, done, open: inYear.length - done };
 }
 
+/** Was der Abgleich über die aktuellen EÜR-Buchungen und Belege wissen muss. */
+export interface EuerStartReconcileContext {
+  entries: Array<{ id: string; entryType: string; entryDate: string | Date; amount: number; sourceType?: string; sourceId?: string; status?: string }>;
+  receipts: Array<{ id: string; linkedEuerEntryId?: string | null }>;
+}
+
+const toCents = (value: number) => Math.round(Math.abs(Number(value)) * 100);
+
+/**
+ * Gleicht die gemerkten Zuordnungen mit dem tatsächlichen Stand ab. Wurde eine Buchung nach dem Zuordnen
+ * gelöscht oder storniert, ist der Kontoumsatz wieder offen und der Beleg wieder frei. Nur „Nicht buchen (privat)“
+ * bleibt, weil dahinter keine Buchung steht.
+ */
+export function reconcileDecisions(state: EuerStartState, context: EuerStartReconcileContext) {
+  const active = context.entries.filter(entry => (entry.status || 'active') === 'active');
+  const activeById = new Map(active.map(entry => [entry.id, entry]));
+  const receiptsById = new Map(context.receipts.map(receipt => [receipt.id, receipt]));
+  const transactionsById = new Map(state.transactions.map(transaction => [transaction.id, transaction]));
+  const decisions: Record<string, EuerStartDecision> = {};
+  const reopened: string[] = [];
+  const invoiceMembers = new Map<string, string[]>();
+
+  Object.entries(state.decisions).forEach(([id, decision]) => {
+    let keep = true;
+    if (decision.kind === 'manual' || decision.kind === 'booked') {
+      if (decision.ref) keep = activeById.has(decision.ref);
+      else if (decision.kind === 'booked') {
+        const transaction = transactionsById.get(id);
+        keep = !transaction || active.some(entry => entry.entryType === (transaction.amount > 0 ? 'income' : 'expense')
+          && String(entry.entryDate).slice(0, 10) === transaction.date && toCents(entry.amount) === toCents(transaction.amount));
+      }
+    } else if (decision.kind === 'receipt') {
+      const linked = decision.ref ? receiptsById.get(decision.ref)?.linkedEuerEntryId : undefined;
+      keep = !!linked && activeById.has(linked);
+    } else if (decision.kind === 'invoice' && decision.ref) {
+      invoiceMembers.set(decision.ref, [...(invoiceMembers.get(decision.ref) ?? []), id]);
+    }
+    if (decision.kind !== 'invoice' || !decision.ref) {
+      if (keep) decisions[id] = decision; else reopened.push(id);
+    }
+  });
+
+  // Zahlungen einer Rechnung: Die Umsätze bleiben zugeordnet, solange aktive Zahlungsbuchungen sie decken.
+  invoiceMembers.forEach((members, invoiceId) => {
+    let covered = active.filter(entry => entry.sourceType === 'invoice_payment' && entry.sourceId === invoiceId)
+      .reduce((sum, entry) => sum + toCents(entry.amount), 0);
+    members
+      .sort((left, right) => (transactionsById.get(left)?.date ?? '').localeCompare(transactionsById.get(right)?.date ?? '') || left.localeCompare(right))
+      .forEach(id => {
+        const transaction = transactionsById.get(id);
+        const cents = transaction ? toCents(transaction.amount) : 0;
+        if (!transaction || cents <= covered + 1) {
+          decisions[id] = state.decisions[id];
+          covered = Math.max(0, covered - cents);
+        } else reopened.push(id);
+      });
+  });
+
+  return { decisions, reopened };
+}
+
+const transactionsInYear = (state: EuerStartState, id: string) => state.transactions.some(transaction => transaction.id === id && transaction.date.startsWith(String(state.year)));
+
+/** Fortschritt eines gemerkten Kontoauszugs nach dem Abgleich mit den aktuellen Buchungen. */
+export function euerStartStatus(state: EuerStartState, context: EuerStartReconcileContext) {
+  const { decisions, reopened } = reconcileDecisions(state, context);
+  const progress = euerStartProgress({ ...state, decisions });
+  const openTransactions = state.transactions.filter(transaction => transaction.date.startsWith(String(state.year)) && !decisions[transaction.id]);
+  return { ...progress, reopened: reopened.filter(id => transactionsInYear(state, id)).length, openTransactions };
+}
+
+
 /** Ansicht des Assistenten (Filter und Sortierung), bleibt je Workspace im Browser erhalten. */
 export interface EuerStartView {
   filter: 'open' | 'done' | 'all';
