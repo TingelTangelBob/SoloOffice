@@ -52,6 +52,8 @@ import { dismissNotice, isNoticeDismissed } from '../utils/dismissedNoticeStorag
 import { Notice } from './Notice';
 import { HintPanel } from './HintPanel';
 import { ActionMenu, ActionMenuItem } from './ActionMenu';
+import { SortableTableHeader } from './SortableTableHeader';
+import { sortByTableState, type SortState } from '../utils/tableSort';
 import { DialogShell } from './DialogShell';
 import { EuerForecastDialog } from './EuerForecastDialog';
 import { useElementWidth } from '../hooks/useElementWidth';
@@ -231,6 +233,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
   const [vatIncompleteOnly, setVatIncompleteOnly] = useState(initialAction === 'vat-incomplete');
   const [showVoided, setShowVoided] = useState(false);
+  const [bookingSort, setBookingSort] = useState<SortState>({ key: 'date', direction: 'desc' });
   const [allEntries, setEntries] = useState<EuerEntry[]>([]);
   const [forecastPlans, setForecastPlans] = useState<EuerForecastPlan[]>([]);
   const [forecastDraft, setForecastDraft] = useState<Omit<EuerForecastPlan, 'id'>>({ entryType: 'expense', date: `${currentYear}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01`, description: '', category: null, amount: 0 });
@@ -419,6 +422,18 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   });
   const incompleteCount = incompleteRows.length;
   const visibleRows = vatIncompleteOnly ? incompleteRows : monthFilteredRows;
+  // Sortierung nur für die Anzeige; Summen und Exporte bleiben in der Reihenfolge des Jahres.
+  const sortedVisibleRows = useMemo(() => sortByTableState(visibleRows, bookingSort, (row, key) => {
+    if (key === 'description') return row.description;
+    if (key === 'category') return categoryLabels[row.category];
+    if (key === 'source') return row.sourceLabel || 'Manuell';
+    if (key === 'amount') return row.entryType === 'expense' ? -Math.abs(row.amount) : row.amount;
+    return row.entryDate;
+  }), [bookingSort, visibleRows]);
+  const handleBookingSort = (key: string) => setBookingSort(current => ({
+    key,
+    direction: current.key === key ? (current.direction === 'asc' ? 'desc' : 'asc') : (key === 'date' || key === 'amount' ? 'desc' : 'asc'),
+  }));
   const monthPrefix = selectedMonth === null ? null : `Im ${monthLabel(locale, year, selectedMonth)}`;
   const hasEuerYearShift = activeEntries.some(entry => entry.euerYear && entry.euerYear !== Number(dateKey(entry.entryDate).slice(0, 4)));
   const emptyBookingsMessage = vatIncompleteOnly
@@ -996,6 +1011,93 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     setNotice('PDF der Einnahmenüberschussrechnung wurde erstellt.');
   };
 
+  // Monatsübersicht als eigener Export: nur die Tabelle mit Ist-Werten (ohne Prognose), ohne Buchungsliste.
+  const monthlyTotals = {
+    income: Math.round(monthly.reduce((sum, item) => sum + item.income, 0) * 100) / 100,
+    expenses: Math.round(monthly.reduce((sum, item) => sum + item.expenses, 0) * 100) / 100,
+    vatBalance: Math.round(monthly.reduce((sum, item) => sum + item.vatBalance, 0) * 100) / 100,
+    profit: Math.round(monthly.reduce((sum, item) => sum + item.profit, 0) * 100) / 100,
+  };
+  const monthlyIncomeLabel = isSmallBusiness ? 'Einnahmen' : incompleteSummaryCount ? 'Einnahmen (vorläufig)' : 'Einnahmen (netto)';
+  const monthlyExpenseLabel = isSmallBusiness ? 'Ausgaben' : incompleteSummaryCount ? 'Ausgaben (vorläufig)' : 'Ausgaben (netto)';
+
+  const exportMonthlyCsv = () => {
+    const header = isSmallBusiness
+      ? ['Monat', 'Einnahmen', 'Ausgaben', 'Überschuss']
+      : ['Monat', monthlyIncomeLabel, monthlyExpenseLabel, 'USt-Saldo', 'Überschuss'];
+    const amount = (value: number) => value.toFixed(2).replace('.', ',');
+    const bodyRows = monthly.map(item => [
+      monthLabel(locale, year, item.month),
+      amount(item.income),
+      amount(item.expenses),
+      ...(isSmallBusiness ? [] : [amount(item.vatBalance)]),
+      amount(item.profit),
+    ]);
+    const totalRow = ['Summe',
+      amount(monthlyTotals.income),
+      amount(monthlyTotals.expenses),
+      ...(isSmallBusiness ? [] : [amount(monthlyTotals.vatBalance)]),
+      amount(monthlyTotals.profit),
+    ];
+    const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const content = '﻿' + [header, ...bodyRows, totalRow].map(row => row.map(escape).join(';')).join('\r\n');
+    download(content, `euer_${year}_monatsuebersicht.csv`, 'text/csv;charset=utf-8');
+    setNotice('CSV der Monatsübersicht wurde erstellt.');
+  };
+
+  const exportMonthlyPdf = () => {
+    const doc = new jsPDF({ orientation: 'portrait' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const right = pageWidth - 14;
+    const columns = isSmallBusiness
+      ? [{ label: monthlyIncomeLabel, x: 112 }, { label: monthlyExpenseLabel, x: 152 }, { label: 'Überschuss', x: right }]
+      : [{ label: monthlyIncomeLabel, x: 96 }, { label: monthlyExpenseLabel, x: 134 }, { label: 'USt-Saldo', x: 165 }, { label: 'Überschuss', x: right }];
+    let cursor = 16;
+    doc.setFontSize(16);
+    doc.text(`Monatsübersicht ${year}`, 14, cursor);
+    cursor += 7;
+    doc.setFontSize(10);
+    doc.text(`${company?.name || 'Unternehmen'} · Einnahmenüberschussrechnung ${year}`, 14, cursor);
+    cursor += 5;
+    doc.setFontSize(9);
+    doc.setTextColor(90);
+    doc.text('Werte nach Ist-Buchungen, ohne Prognose.', 14, cursor);
+    doc.setTextColor(0);
+    cursor += 10;
+    doc.setFontSize(9);
+    doc.text('Monat', 14, cursor);
+    columns.forEach(column => doc.text(column.label, column.x, cursor, { align: 'right' }));
+    cursor += 3;
+    doc.line(14, cursor, right, cursor);
+    cursor += 6;
+    const rowValues = (values: number[]) => values.map(value => formatAmount(value));
+    const writeRow = (label: string, values: string[], bold = false) => {
+      if (bold) doc.setFont('helvetica', 'bold');
+      doc.text(label, 14, cursor);
+      columns.forEach((column, index) => doc.text(values[index], column.x, cursor, { align: 'right' }));
+      if (bold) doc.setFont('helvetica', 'normal');
+      cursor += 6;
+    };
+    monthly.forEach(item => {
+      const values = isSmallBusiness
+        ? rowValues([item.income, item.expenses, item.profit])
+        : rowValues([item.income, item.expenses, item.vatBalance, item.profit]);
+      writeRow(monthLabel(locale, year, item.month), values);
+    });
+    cursor += 1;
+    doc.line(14, cursor - 3, right, cursor - 3);
+    writeRow('Summe', isSmallBusiness
+      ? rowValues([monthlyTotals.income, monthlyTotals.expenses, monthlyTotals.profit])
+      : rowValues([monthlyTotals.income, monthlyTotals.expenses, monthlyTotals.vatBalance, monthlyTotals.profit]), true);
+    if (incompleteSummaryCount) {
+      cursor += 2;
+      doc.setFontSize(8);
+      doc.text(doc.splitTextToSize(incompleteSummaryNotice, pageWidth - 28), 14, cursor);
+    }
+    doc.save(`euer_${year}_monatsuebersicht.pdf`);
+    setNotice('PDF der Monatsübersicht wurde erstellt.');
+  };
+
   return <div className="page-root space-y-6">
     <PageHeader icon={Calculator} title="Einnahmenüberschussrechnung" shortTitle="EÜR" subtitle="Einnahmen minus Betriebsausgaben – einfach online vorbereiten">
       <select value={year} onChange={event => setYear(Number(event.target.value))} className="form-input select-compact h-11 w-[5.25rem] shrink-0 pl-3 text-sm sm:w-auto" aria-label="Jahr auswählen" title="Jahr auswählen">
@@ -1191,6 +1293,8 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
               <ActionMenuItem icon={<FileText className="h-4 w-4" />} tone="blue" onClick={exportCsv}>Steuerberater-Export (CSV)</ActionMenuItem>
               <ActionMenuItem icon={<FileJson className="h-4 w-4" />} tone="indigo" onClick={exportJson}>Steuerberater-Export (JSON)</ActionMenuItem>
               <ActionMenuItem icon={<FileOutput className="h-4 w-4" />} tone="green" onClick={exportPdf}>PDF</ActionMenuItem>
+              <ActionMenuItem icon={<FileText className="h-4 w-4" />} tone="blue" onClick={exportMonthlyCsv}>Monatsübersicht (CSV)</ActionMenuItem>
+              <ActionMenuItem icon={<FileOutput className="h-4 w-4" />} tone="green" onClick={exportMonthlyPdf}>Monatsübersicht (PDF)</ActionMenuItem>
             </ActionMenu>
           </div>
         </div>
@@ -1280,11 +1384,11 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
               <col style={{ width: EUER_COLUMN_WIDTHS.amount }} />
               <col style={{ width: showInlineActions ? EUER_TABLE_LAYOUT.actionsColumnWidth : ACTION_MENU_COLUMN_WIDTH }} />
             </colgroup>
-            <thead className="bg-gray-50"><tr><th className="whitespace-nowrap px-3 py-3 text-left table-head text-gray-500">Datum</th><th className="whitespace-nowrap px-3 py-3 text-left table-head text-gray-500">Beschreibung</th><th className="whitespace-nowrap px-3 py-3 text-left table-head text-gray-500">Kategorie</th><th className="whitespace-nowrap px-3 py-3 text-left table-head text-gray-500">Quelle</th><th className="whitespace-nowrap px-3 py-3 text-right table-head text-gray-500">Betrag</th><th style={{ width: showInlineActions ? EUER_TABLE_LAYOUT.actionsColumnWidth : ACTION_MENU_COLUMN_WIDTH }} className={`sticky right-0 z-20 whitespace-nowrap bg-gray-50 py-3 text-left table-head text-gray-500 ${showInlineActions ? 'px-3' : 'px-2'}`}><span className="sr-only">Aktionen</span></th></tr></thead>
-            <tbody className="divide-y divide-gray-200 bg-white">{visibleRows.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-500">{emptyBookingsMessage}</td></tr>}{visibleRows.map(row => { const entry = entriesById.get(row.id); return <tr key={row.id} className={`group ${row.status === 'voided' ? 'bg-gray-50' : 'hover:bg-gray-50'}`}><td className="whitespace-nowrap px-3 py-2 text-sm text-gray-900">{formatDate(row.entryDate, locale, company?.dateFormat)}</td><td className="max-w-0 px-3 py-2 text-sm"><div className="flex min-w-0 items-center gap-1"><div className="min-w-0 truncate font-medium text-gray-900" title={row.description}>{row.description}</div>{row.invoiceId && <button type="button" onClick={() => void openInvoicePreview(row.invoiceId!)} disabled={previewLoadingInvoiceId === row.invoiceId} aria-label="PDF-Vorschau öffnen" title="PDF-Vorschau" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-primary-custom hover:bg-primary-light-custom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom disabled:opacity-60">{previewLoadingInvoiceId === row.invoiceId ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button>}</div>{row.status === 'voided' && <span className="mt-1 inline-block text-xs font-medium text-gray-500">Storniert · nicht in den Summen</span>}{row.notes && <div className="mt-1 truncate text-xs text-gray-500" title={row.notes}>{row.notes}</div>}{entry && isActiveEuerEntry(entry) && (!company?.isSmallBusiness && hasIncompleteEuerVat(entry)) && <div className="mt-1 text-xs text-amber-700">USt-Angaben unvollständig</div>}{entry?.euerYear && entry.euerYear !== Number(String(entry.entryDate).slice(0, 4)) && <div className="mt-1 text-xs text-gray-500">zählt zu {entry.euerYear} (§ 11 EStG)</div>}</td><td className="max-w-0 px-3 py-2 text-sm text-gray-600"><span className="block truncate" title={categoryLabels[row.category]}>{categoryLabels[row.category]}</span></td><td className="max-w-0 px-3 py-2 text-xs text-gray-500"><span className="block truncate" title={row.sourceLabel || 'Manuell'}>{row.sourceLabel || 'Manuell'}</span></td><td className={`whitespace-nowrap px-3 py-2 text-right text-sm font-medium ${row.status === 'voided' ? 'text-gray-500 line-through' : row.entryType === 'income' ? 'text-emerald-700' : 'text-rose-700'}`}>{row.entryType === 'expense' ? '-' : row.amount < 0 ? '-' : '+'}{formatAmount(Math.abs(row.amount))}</td><td style={{ width: showInlineActions ? EUER_TABLE_LAYOUT.actionsColumnWidth : ACTION_MENU_COLUMN_WIDTH }} className={`sticky right-0 z-10 bg-white py-2 text-sm transition-colors group-hover:bg-gray-50 ${showInlineActions ? 'px-3' : 'px-2'}`}>{entry && !isActiveEuerEntry(entry) ? <button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" aria-label="Änderungsverlauf der stornierten Buchung öffnen" title="Änderungsverlauf" disabled={busy}><History className="h-4 w-4" /></button> : entry && entry.sourceType === 'vat_payment' ? <button type="button" onClick={() => onNavigate?.('vat')} className="action-icon-button action-icon-blue" title="USt-Zahlung verwalten" aria-label="USt-Zahlung in der Umsatzsteuer-Übersicht verwalten"><Landmark className="h-4 w-4" /></button> : entry && (showInlineActions ? <div className="flex flex-nowrap items-center justify-end gap-1"><button type="button" onClick={() => openEdit(entry)} className="action-icon-button action-icon-indigo" title="Bearbeiten" disabled={busy}><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => openCorrection(entry)} className="action-icon-button action-icon-blue" title="Korrektur" disabled={busy}><RotateCcw className="h-4 w-4" /></button><button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" title="Historie" disabled={busy}><History className="h-4 w-4" /></button>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <button type="button" onClick={() => setExpenseTemplateEntry(entry)} className="action-icon-button action-icon-blue" title="Als Fixkosten speichern" disabled={busy}><CalendarClock className="h-4 w-4" /></button>}<button type="button" onClick={() => void remove(row)} className="action-icon-button action-icon-red" title="Stornieren" disabled={busy}><Trash2 className="h-4 w-4" /></button></div> : <ActionMenu triggerClassName="action-icon-button action-icon-blue"><ActionMenuItem icon={<Pencil className="h-4 w-4" />} tone="indigo" onClick={() => openEdit(entry)} disabled={busy}>Bearbeiten</ActionMenuItem><ActionMenuItem icon={<RotateCcw className="h-4 w-4" />} tone="blue" onClick={() => openCorrection(entry)} disabled={busy}>Korrektur</ActionMenuItem><ActionMenuItem icon={<History className="h-4 w-4" />} tone="blue" onClick={() => void openHistory(entry)} disabled={busy}>Historie</ActionMenuItem>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <ActionMenuItem icon={<CalendarClock className="h-4 w-4" />} tone="blue" onClick={() => setExpenseTemplateEntry(entry)} disabled={busy}>Als Fixkosten speichern</ActionMenuItem>}<ActionMenuItem icon={<Trash2 className="h-4 w-4" />} tone="red" onClick={() => void remove(row)} disabled={busy}>Stornieren</ActionMenuItem></ActionMenu>)}</td></tr>; })}</tbody>
+            <thead className="bg-gray-50"><tr><SortableTableHeader label="Datum" sortKey="date" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><SortableTableHeader label="Beschreibung" sortKey="description" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><SortableTableHeader label="Kategorie" sortKey="category" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><SortableTableHeader label="Quelle" sortKey="source" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><SortableTableHeader label="Betrag" sortKey="amount" align="right" activeKey={bookingSort.key} direction={bookingSort.direction} onSort={handleBookingSort} className="whitespace-nowrap px-3 py-3" /><th style={{ width: showInlineActions ? EUER_TABLE_LAYOUT.actionsColumnWidth : ACTION_MENU_COLUMN_WIDTH }} className={`sticky right-0 z-20 whitespace-nowrap bg-gray-50 py-3 text-left table-head text-gray-500 ${showInlineActions ? 'px-3' : 'px-2'}`}><span className="sr-only">Aktionen</span></th></tr></thead>
+            <tbody className="divide-y divide-gray-200 bg-white">{visibleRows.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-500">{emptyBookingsMessage}</td></tr>}{sortedVisibleRows.map(row => { const entry = entriesById.get(row.id); return <tr key={row.id} className={`group ${row.status === 'voided' ? 'bg-gray-50' : 'hover:bg-gray-50'}`}><td className="whitespace-nowrap px-3 py-2 text-sm text-gray-900">{formatDate(row.entryDate, locale, company?.dateFormat)}</td><td className="max-w-0 px-3 py-2 text-sm"><div className="flex min-w-0 items-center gap-1"><div className="min-w-0 truncate font-medium text-gray-900" title={row.description}>{row.description}</div>{row.invoiceId && <button type="button" onClick={() => void openInvoicePreview(row.invoiceId!)} disabled={previewLoadingInvoiceId === row.invoiceId} aria-label="PDF-Vorschau öffnen" title="PDF-Vorschau" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-primary-custom hover:bg-primary-light-custom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom disabled:opacity-60">{previewLoadingInvoiceId === row.invoiceId ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button>}</div>{row.status === 'voided' && <span className="mt-1 inline-block text-xs font-medium text-gray-500">Storniert · nicht in den Summen</span>}{row.notes && <div className="mt-1 truncate text-xs text-gray-500" title={row.notes}>{row.notes}</div>}{entry && isActiveEuerEntry(entry) && (!company?.isSmallBusiness && hasIncompleteEuerVat(entry)) && <div className="mt-1 text-xs text-amber-700">USt-Angaben unvollständig</div>}{entry?.euerYear && entry.euerYear !== Number(String(entry.entryDate).slice(0, 4)) && <div className="mt-1 text-xs text-gray-500">zählt zu {entry.euerYear} (§ 11 EStG)</div>}</td><td className="max-w-0 px-3 py-2 text-sm text-gray-600"><span className="block truncate" title={categoryLabels[row.category]}>{categoryLabels[row.category]}</span></td><td className="max-w-0 px-3 py-2 text-xs text-gray-500"><span className="block truncate" title={row.sourceLabel || 'Manuell'}>{row.sourceLabel || 'Manuell'}</span></td><td className={`whitespace-nowrap px-3 py-2 text-right text-sm font-medium ${row.status === 'voided' ? 'text-gray-500 line-through' : row.entryType === 'income' ? 'text-emerald-700' : 'text-rose-700'}`}>{row.entryType === 'expense' ? '-' : row.amount < 0 ? '-' : '+'}{formatAmount(Math.abs(row.amount))}</td><td style={{ width: showInlineActions ? EUER_TABLE_LAYOUT.actionsColumnWidth : ACTION_MENU_COLUMN_WIDTH }} className={`sticky right-0 z-10 bg-white py-2 text-sm transition-colors group-hover:bg-gray-50 ${showInlineActions ? 'px-3' : 'px-2'}`}>{entry && !isActiveEuerEntry(entry) ? <button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" aria-label="Änderungsverlauf der stornierten Buchung öffnen" title="Änderungsverlauf" disabled={busy}><History className="h-4 w-4" /></button> : entry && entry.sourceType === 'vat_payment' ? <button type="button" onClick={() => onNavigate?.('vat')} className="action-icon-button action-icon-blue" title="USt-Zahlung verwalten" aria-label="USt-Zahlung in der Umsatzsteuer-Übersicht verwalten"><Landmark className="h-4 w-4" /></button> : entry && (showInlineActions ? <div className="flex flex-nowrap items-center justify-end gap-1"><button type="button" onClick={() => openEdit(entry)} className="action-icon-button action-icon-indigo" title="Bearbeiten" disabled={busy}><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => openCorrection(entry)} className="action-icon-button action-icon-blue" title="Korrektur" disabled={busy}><RotateCcw className="h-4 w-4" /></button><button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" title="Historie" disabled={busy}><History className="h-4 w-4" /></button>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <button type="button" onClick={() => setExpenseTemplateEntry(entry)} className="action-icon-button action-icon-blue" title="Als Fixkosten speichern" disabled={busy}><CalendarClock className="h-4 w-4" /></button>}<button type="button" onClick={() => void remove(row)} className="action-icon-button action-icon-red" title="Stornieren" disabled={busy}><Trash2 className="h-4 w-4" /></button></div> : <ActionMenu triggerClassName="action-icon-button action-icon-blue"><ActionMenuItem icon={<Pencil className="h-4 w-4" />} tone="indigo" onClick={() => openEdit(entry)} disabled={busy}>Bearbeiten</ActionMenuItem><ActionMenuItem icon={<RotateCcw className="h-4 w-4" />} tone="blue" onClick={() => openCorrection(entry)} disabled={busy}>Korrektur</ActionMenuItem><ActionMenuItem icon={<History className="h-4 w-4" />} tone="blue" onClick={() => void openHistory(entry)} disabled={busy}>Historie</ActionMenuItem>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <ActionMenuItem icon={<CalendarClock className="h-4 w-4" />} tone="blue" onClick={() => setExpenseTemplateEntry(entry)} disabled={busy}>Als Fixkosten speichern</ActionMenuItem>}<ActionMenuItem icon={<Trash2 className="h-4 w-4" />} tone="red" onClick={() => void remove(row)} disabled={busy}>Stornieren</ActionMenuItem></ActionMenu>)}</td></tr>; })}</tbody>
           </table>
         </div>
-        <div className="divide-y divide-gray-100 xl:hidden">{visibleRows.length === 0 && <p className="py-8 text-center text-sm text-gray-500">{emptyBookingsMessage}</p>}{visibleRows.map(row => { const entry = entriesById.get(row.id); return <article key={row.id} className={`px-3 py-2 ${row.status === 'voided' ? 'bg-gray-50' : ''}`}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex min-w-0 items-center gap-1"><p className="min-w-0 break-words text-sm font-medium text-gray-900" title={row.description}>{row.description}</p>{row.invoiceId && <button type="button" onClick={() => void openInvoicePreview(row.invoiceId!)} disabled={previewLoadingInvoiceId === row.invoiceId} aria-label="PDF-Vorschau öffnen" title="PDF-Vorschau" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-primary-custom hover:bg-primary-light-custom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom disabled:opacity-60">{previewLoadingInvoiceId === row.invoiceId ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button>}</div>{row.status === 'voided' && <span className="mt-1 inline-block text-xs font-medium text-gray-500">Storniert · nicht in den Summen</span>}<p className="mt-0.5 break-words text-xs text-gray-500">{formatDate(row.entryDate, locale, company?.dateFormat)} · {categoryLabels[row.category]} · {row.sourceLabel || 'Manuell'}{row.automatic ? ' · Automatisch' : ''}</p></div><div className="flex shrink-0 items-start gap-2"><p className={`whitespace-nowrap text-sm font-semibold ${row.status === 'voided' ? 'text-gray-500 line-through' : row.entryType === 'income' ? 'text-emerald-700' : 'text-rose-700'}`}>{row.entryType === 'expense' ? '-' : row.amount < 0 ? '-' : '+'}{formatAmount(Math.abs(row.amount))}</p>{entry && !isActiveEuerEntry(entry) ? <button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" aria-label="Änderungsverlauf der stornierten Buchung öffnen" title="Änderungsverlauf" disabled={busy}><History className="h-4 w-4" /></button> : entry && entry.sourceType === 'vat_payment' ? <button type="button" onClick={() => onNavigate?.('vat')} className="action-icon-button action-icon-blue" title="USt-Zahlung verwalten" aria-label="USt-Zahlung in der Umsatzsteuer-Übersicht verwalten"><Landmark className="h-4 w-4" /></button> : entry && <ActionMenu containerClassName="self-center" triggerClassName="action-icon-button action-icon-blue"><ActionMenuItem icon={<Pencil className="h-4 w-4" />} tone="indigo" onClick={() => openEdit(entry)} disabled={busy}>Bearbeiten</ActionMenuItem><ActionMenuItem icon={<RotateCcw className="h-4 w-4" />} tone="blue" onClick={() => openCorrection(entry)} disabled={busy}>Korrektur</ActionMenuItem><ActionMenuItem icon={<History className="h-4 w-4" />} tone="blue" onClick={() => void openHistory(entry)} disabled={busy}>Historie</ActionMenuItem>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <ActionMenuItem icon={<CalendarClock className="h-4 w-4" />} tone="blue" onClick={() => setExpenseTemplateEntry(entry)} disabled={busy}>Als Fixkosten speichern</ActionMenuItem>}<ActionMenuItem icon={<Trash2 className="h-4 w-4" />} tone="red" onClick={() => void remove(row)} disabled={busy}>Stornieren</ActionMenuItem></ActionMenu>}</div></div>{row.notes && <p className="mt-2 line-clamp-2 text-xs text-gray-500">{row.notes}</p>}{entry && isActiveEuerEntry(entry) && (!company?.isSmallBusiness && hasIncompleteEuerVat(entry)) && <p className="mt-2 text-xs text-amber-700">USt-Angaben unvollständig</p>}</article>; })}</div>
+        <div className="divide-y divide-gray-100 xl:hidden">{visibleRows.length === 0 && <p className="py-8 text-center text-sm text-gray-500">{emptyBookingsMessage}</p>}{sortedVisibleRows.map(row => { const entry = entriesById.get(row.id); return <article key={row.id} className={`px-3 py-2 ${row.status === 'voided' ? 'bg-gray-50' : ''}`}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex min-w-0 items-center gap-1"><p className="min-w-0 break-words text-sm font-medium text-gray-900" title={row.description}>{row.description}</p>{row.invoiceId && <button type="button" onClick={() => void openInvoicePreview(row.invoiceId!)} disabled={previewLoadingInvoiceId === row.invoiceId} aria-label="PDF-Vorschau öffnen" title="PDF-Vorschau" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-primary-custom hover:bg-primary-light-custom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-custom disabled:opacity-60">{previewLoadingInvoiceId === row.invoiceId ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}</button>}</div>{row.status === 'voided' && <span className="mt-1 inline-block text-xs font-medium text-gray-500">Storniert · nicht in den Summen</span>}<p className="mt-0.5 break-words text-xs text-gray-500">{formatDate(row.entryDate, locale, company?.dateFormat)} · {categoryLabels[row.category]} · {row.sourceLabel || 'Manuell'}{row.automatic ? ' · Automatisch' : ''}</p></div><div className="flex shrink-0 items-start gap-2"><p className={`whitespace-nowrap text-sm font-semibold ${row.status === 'voided' ? 'text-gray-500 line-through' : row.entryType === 'income' ? 'text-emerald-700' : 'text-rose-700'}`}>{row.entryType === 'expense' ? '-' : row.amount < 0 ? '-' : '+'}{formatAmount(Math.abs(row.amount))}</p>{entry && !isActiveEuerEntry(entry) ? <button type="button" onClick={() => void openHistory(entry)} className="action-icon-button action-icon-blue" aria-label="Änderungsverlauf der stornierten Buchung öffnen" title="Änderungsverlauf" disabled={busy}><History className="h-4 w-4" /></button> : entry && entry.sourceType === 'vat_payment' ? <button type="button" onClick={() => onNavigate?.('vat')} className="action-icon-button action-icon-blue" title="USt-Zahlung verwalten" aria-label="USt-Zahlung in der Umsatzsteuer-Übersicht verwalten"><Landmark className="h-4 w-4" /></button> : entry && <ActionMenu containerClassName="self-center" triggerClassName="action-icon-button action-icon-blue"><ActionMenuItem icon={<Pencil className="h-4 w-4" />} tone="indigo" onClick={() => openEdit(entry)} disabled={busy}>Bearbeiten</ActionMenuItem><ActionMenuItem icon={<RotateCcw className="h-4 w-4" />} tone="blue" onClick={() => openCorrection(entry)} disabled={busy}>Korrektur</ActionMenuItem><ActionMenuItem icon={<History className="h-4 w-4" />} tone="blue" onClick={() => void openHistory(entry)} disabled={busy}>Historie</ActionMenuItem>{entry.entryType === 'expense' && entry.category !== 'allowance' && can('data.write') && <ActionMenuItem icon={<CalendarClock className="h-4 w-4" />} tone="blue" onClick={() => setExpenseTemplateEntry(entry)} disabled={busy}>Als Fixkosten speichern</ActionMenuItem>}<ActionMenuItem icon={<Trash2 className="h-4 w-4" />} tone="red" onClick={() => void remove(row)} disabled={busy}>Stornieren</ActionMenuItem></ActionMenu>}</div></div>{row.notes && <p className="mt-2 line-clamp-2 text-xs text-gray-500">{row.notes}</p>}{entry && isActiveEuerEntry(entry) && (!company?.isSmallBusiness && hasIncompleteEuerVat(entry)) && <p className="mt-2 text-xs text-amber-700">USt-Angaben unvollständig</p>}</article>; })}</div>
       </>}
     </section>
 
