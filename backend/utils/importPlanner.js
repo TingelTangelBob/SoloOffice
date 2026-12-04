@@ -905,7 +905,7 @@ function planInvoicePayments(rows, context) {
 
   rows.forEach((row, index) => {
     const currentRow = rowNumber(row, index);
-    const date = dateValue(row, ['entryDate', 'entry_date', 'paymentDate', 'payment_date', 'zahlungsdatum', 'buchungsdatum', 'belegdatum', 'date', 'datum', 'valuta']);
+    const date = dateValue(row, ['entryDate', 'entry_date', 'paymentDate', 'payment_date', 'zahlungsdatum', 'buchungsdatum', 'buchungstag', 'valuta', 'date', 'datum', 'belegdatum']);
     const serviceDate = parseDate(pick(row, ['serviceDate', 'service_date', 'leistungsdatum', 'unterrichtsdatum', 'kursdatum', 'jobDate', 'job_date']));
     const amount = amountValue(row, ['amount', 'paymentAmount', 'payment_amount', 'zahlungsbetrag', 'betrag', 'paidAmount', 'paid_amount', 'brutto', 'grossAmount', 'gross_amount']);
     const notes = text(pick(row, ['notes', 'note', 'notizen', 'bemerkung', 'anmerkung', 'verwendungszweck', 'zweck']));
@@ -1071,7 +1071,7 @@ function planEuerEntries(rows, context, options) {
     const currentRow = rowNumber(row, index);
     const messages = [];
     const infos = [];
-    const date = dateValue(row, ['entryDate', 'entry_date', 'date', 'datum', 'buchungsdatum', 'belegdatum', 'zahlungsdatum', 'valuta']);
+    const date = dateValue(row, ['entryDate', 'entry_date', 'date', 'datum', 'buchungsdatum', 'buchungstag', 'zahlungsdatum', 'valuta', 'belegdatum']);
     if (!date.value) {
       entries.push(entry([currentRow], 'error', date.raw === undefined ? 'Datum fehlt' : `Datum „${text(date.raw)}“ ist ungültig`));
       return;

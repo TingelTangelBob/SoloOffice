@@ -563,6 +563,9 @@ function scoreHeader(header: string, field: ImportFieldDefinition): number {
   if (!normalizedHeader) return 0;
   const aliases = Array.from(new Set([field.key, ...field.aliases].map(normaliseHeader).filter(Boolean)));
   const exact = aliases.find(alias => alias === normalizedHeader);
+  // „Belegdatum“ ist das Beleg- bzw. Rechnungsdatum, kein Zahlungs- oder Bankdatum.
+  // Als Zahlungsdatum bleibt es die letzte Option, sonst gewinnt es gegen Valuta oder Buchungstag.
+  if (exact === 'belegdatum' && field.key === 'entryDate') return 50;
   if (exact) return 100 + exact.length;
 
   // Very short partial matches such as "id" or "art" are too unspecific for

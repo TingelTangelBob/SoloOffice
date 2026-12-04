@@ -32,6 +32,18 @@ test('Zahlungsimport ordnet die Rechnungsnummer automatisch zu', () => {
   assert.equal(result.mapping.amount, 'Zahlungsbetrag');
 });
 
+test('Belegdatum ist nie das Zahlungsdatum, wenn eine Zahlungs- oder Bankdatumsspalte vorhanden ist', () => {
+  for (const resource of ['invoicePayments', 'euerEntries']) {
+    const definition = getImportDefinition(resource);
+    const withValuta = analyseHeaderMapping(['Belegdatum', 'Valuta', 'Betrag'], definition);
+    assert.equal(withValuta.mapping.entryDate, 'Valuta', `${resource}: Valuta muss vor Belegdatum gewinnen`);
+    const withBuchungstag = analyseHeaderMapping(['Belegdatum', 'Buchungstag', 'Betrag'], definition);
+    assert.equal(withBuchungstag.mapping.entryDate, 'Buchungstag', `${resource}: Buchungstag muss vor Belegdatum gewinnen`);
+    const onlyBeleg = analyseHeaderMapping(['Belegdatum', 'Betrag'], definition);
+    assert.equal(onlyBeleg.mapping.entryDate, 'Belegdatum', `${resource}: Belegdatum bleibt als letzte Option erhalten`);
+  }
+});
+
 test('Stundensatzspalten werden im Import als Preis und nie als Name zugeordnet', () => {
   for (const resource of ['hourlyRates', 'positions']) {
     const result = analyseHeaderMapping(['Bezeichnung', 'Stundensatz'], getImportDefinition(resource));
