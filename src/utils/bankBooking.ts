@@ -56,11 +56,14 @@ export function buildReceiptPaymentPayload(
   const vatError = validateVatAmounts({ amount, ...vat });
   if (vatError) return { error: vatError };
   const description = data.vendorName?.trim() || receipt.name.replace(/\.[^.]+$/, '');
+  // Ist der Umsatz kleiner als der Beleg, ist es eine Teilzahlung (Rate); der Rest bleibt am Beleg offen.
+  const gross = data.grossAmount != null ? Number(data.grossAmount) : NaN;
+  const partial = Number.isFinite(gross) && amount < cents(gross) - 0.005;
   return {
     payload: {
       entryType: 'expense', entryDate: transaction.date, description,
       category: data.suggestedCategory || 'other_expense', amount, taxRate: rate,
-      notes: [`Beleg: ${receipt.name}`, data.documentNumber ? `Belegnummer: ${data.documentNumber}` : '', note(transaction)].filter(Boolean).join(' · '),
+      notes: [`Beleg: ${receipt.name}`, data.documentNumber ? `Belegnummer: ${data.documentNumber}` : '', partial ? 'Teilzahlung' : '', note(transaction)].filter(Boolean).join(' · '),
       sourceType: 'receipt', sourceId: receipt.id,
       documentDate: data.documentDate && data.documentDate !== transaction.date ? data.documentDate : null,
       ...vat,

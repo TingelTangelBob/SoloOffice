@@ -162,7 +162,7 @@ function AppContent({ currentPageState, onPageChange }: AppContentProps) {
       case 'euer':
         return <EuerManagement onNavigate={onPageChange} initialAction={currentPageState.filter} />;
       case 'euer-start':
-        return <EuerStartWizard onNavigate={onPageChange} />;
+        return <EuerStartWizard onNavigate={onPageChange} initialAction={currentPageState.filter} />;
       case 'vat':
         return <VatOverview onNavigate={onPageChange} />;
       case 'fixed-costs':

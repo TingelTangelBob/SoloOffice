@@ -5,6 +5,7 @@ import { createInvoice } from '../services/invoiceService.js';
 import { normalizeEuerVatFields } from '../utils/euerVatValidation.js';
 import { assertDateOnly } from '../shared/recurrence.js';
 import { resolveStoredContentType } from '../utils/fileTypes.js';
+import { receiptGrossAmount, receiptPaidAmount, receiptPaymentCapError, receiptPaymentColumns, syncReceiptLink } from '../utils/receiptPayments.js';
 
 const router = express.Router();
 const MAX_RECEIPT_SIZE = 25 * 1024 * 1024;
@@ -13,7 +14,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3
 
 const receiptFields = `
   id, name, content_type, size, ocr_status, ocr_text, ocr_confidence,
-  ocr_error, extracted_data, ocr_extracted_data, linked_euer_entry_id, billed_invoice_id, created_at, updated_at
+  ocr_error, extracted_data, ocr_extracted_data, linked_euer_entry_id, billed_invoice_id, created_at, updated_at,
+  ${receiptPaymentColumns}
 `;
 
 function toReceipt(row, includeContent = false) {
@@ -30,6 +32,9 @@ function toReceipt(row, includeContent = false) {
     extractedData: row.extracted_data || {},
     ocrExtractedData: row.ocr_extracted_data || row.extracted_data || {},
     linkedEuerEntryId: row.linked_euer_entry_id,
+    // Summe und Anzahl der aktiven Zahlungen (Teilzahlungen); der offene Rest ergibt sich aus Brutto minus bezahlt.
+    paidAmount: Number(row.paid_amount ?? 0),
+    paymentCount: Number(row.payment_count ?? 0),
     billedInvoiceId: row.billed_invoice_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -259,23 +264,12 @@ router.post('/:id/create-euer', async (req, res, next) => {
       return res.status(404).json({ error: 'Beleg nicht gefunden.' });
     }
     const receipt = receiptResult.rows[0];
-    if (receipt.linked_euer_entry_id) {
-      // Eine Verknüpfung mit einer stornierten oder nicht mehr vorhandenen Buchung blockiert den Beleg nicht.
-      const linkedEntryResult = await client.query('SELECT status FROM euer_entries WHERE id = $1', [receipt.linked_euer_entry_id]);
-      if (linkedEntryResult.rows[0] && linkedEntryResult.rows[0].status !== 'voided') {
-        await client.query('ROLLBACK');
-        return res.status(409).json({ error: 'Der Beleg ist bereits mit einer EÜR-Buchung verknüpft.' });
-      }
-    }
-    const existingEntryResult = await client.query(`
-      SELECT id
-      FROM euer_entries
-      WHERE source_type = 'receipt' AND source_id = $1 AND status = 'active'
-      LIMIT 1
-    `, [req.params.id]);
-    if (existingEntryResult.rows.length) {
+    // Mehrere Zahlungen je Beleg sind erlaubt (Ratenzahlung); die Summe darf den Belegbetrag nicht übersteigen.
+    const paid = await receiptPaidAmount(client.query.bind(client), req.params.id);
+    const capError = receiptPaymentCapError({ gross: receiptGrossAmount(receipt.extracted_data), paid, amount: Number(req.body?.amount) });
+    if (capError) {
       await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'Der Beleg ist bereits mit einer aktiven EÜR-Buchung verknüpft.' });
+      return res.status(409).json({ error: capError });
     }
 
     const entryType = String(req.body?.entryType || 'expense');
@@ -321,12 +315,8 @@ router.post('/:id/create-euer', async (req, res, next) => {
       vatFields.values.inputTaxDeductible,
     ]);
     const entry = entryResult.rows[0];
-    const linkedReceiptResult = await client.query(`
-      UPDATE receipts
-      SET linked_euer_entry_id = $1, updated_at = NOW()
-      WHERE id = $2
-      RETURNING ${receiptFields}
-    `, [entry.id, req.params.id]);
+    await syncReceiptLink(client.query.bind(client), req.params.id);
+    const linkedReceiptResult = await client.query(`SELECT ${receiptFields} FROM receipts WHERE id = $1`, [req.params.id]);
     await client.query('COMMIT');
 
     res.status(201).json({
@@ -451,17 +441,9 @@ router.post('/:id/link-euer', async (req, res, next) => {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Die EÜR-Buchung gehört nicht zu diesem Beleg.' });
     }
-    if (receipt.linked_euer_entry_id && receipt.linked_euer_entry_id !== euerEntryId) {
-      await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'Der Beleg ist bereits mit einer anderen EÜR-Buchung verknüpft.' });
-    }
-
-    const result = await client.query(`
-      UPDATE receipts
-      SET linked_euer_entry_id = $1, updated_at = NOW()
-      WHERE id = $2
-      RETURNING ${receiptFields}
-    `, [euerEntryId, req.params.id]);
+    // Bei mehreren Zahlungen bleibt die maßgebliche Buchung erhalten; die neue gehört trotzdem zum Beleg.
+    await syncReceiptLink(client.query.bind(client), req.params.id);
+    const result = await client.query(`SELECT ${receiptFields} FROM receipts WHERE id = $1`, [req.params.id]);
     await client.query('COMMIT');
     res.json(toReceipt(result.rows[0]));
   } catch (error) {

@@ -5,6 +5,8 @@ export interface EuerStartDecision {
   kind: 'invoice' | 'receipt' | 'manual' | 'ignored' | 'booked';
   /** Rechnungs- oder Beleg-ID, falls verknüpft. */
   ref?: string;
+  /** Bei Belegen: die EÜR-Buchung dieses Umsatzes (ein Beleg kann mehrere Teilzahlungen haben). */
+  entryId?: string;
   label?: string;
 }
 
@@ -93,7 +95,8 @@ export function reconcileDecisions(state: EuerStartState, context: EuerStartReco
           && String(entry.entryDate).slice(0, 10) === transaction.date && toCents(entry.amount) === toCents(transaction.amount));
       }
     } else if (decision.kind === 'receipt') {
-      const linked = decision.ref ? receiptsById.get(decision.ref)?.linkedEuerEntryId : undefined;
+      // Mit eigener Buchung (Teilzahlung): maßgeblich ist diese Buchung; ältere Zuordnungen folgen dem Verweis des Belegs.
+      const linked = decision.entryId ?? (decision.ref ? receiptsById.get(decision.ref)?.linkedEuerEntryId : undefined);
       keep = !!linked && activeById.has(linked);
     } else if (decision.kind === 'invoice' && decision.ref) {
       invoiceMembers.set(decision.ref, [...(invoiceMembers.get(decision.ref) ?? []), id]);
@@ -135,7 +138,7 @@ export function euerStartStatus(state: EuerStartState, context: EuerStartReconci
 
 /** Ansicht des Assistenten (Filter und Sortierung), bleibt je Workspace im Browser erhalten. */
 export interface EuerStartView {
-  filter: 'open' | 'done' | 'all';
+  filter: 'open' | 'done' | 'manual' | 'all';
   sortMode: 'date' | 'name' | 'group' | 'amount';
 }
 
@@ -145,7 +148,7 @@ const viewStorageKey = (workspaceId: string | null | undefined) => `solooffice:e
 export function readEuerStartView(workspaceId: string | null | undefined): EuerStartView {
   try {
     const parsed = JSON.parse(localStorage.getItem(viewStorageKey(workspaceId)) || 'null') as Partial<EuerStartView> | null;
-    const filter = parsed?.filter === 'done' || parsed?.filter === 'all' ? parsed.filter : 'open';
+    const filter = parsed?.filter === 'done' || parsed?.filter === 'manual' || parsed?.filter === 'all' ? parsed.filter : 'open';
     const sortMode = SORT_MODES.find(mode => mode === parsed?.sortMode) ?? 'date';
     return { filter, sortMode };
   } catch {

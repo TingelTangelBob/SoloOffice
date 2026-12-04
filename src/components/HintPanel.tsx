@@ -13,6 +13,8 @@ interface HintPanelProps {
   /** Mit `children` klappt das Feld auf; zu Beginn zu. */
   defaultOpen?: boolean;
   onDismiss?: () => void;
+  /** Hauptaktion rechts neben dem Text, zum Beispiel ein Button mit Pfeil. Nur ohne aufklappbaren Inhalt. */
+  action?: ReactNode;
   children?: ReactNode;
 }
 
@@ -21,7 +23,7 @@ interface HintPanelProps {
  * Ersetzt große farbige Warnflächen: Farbe trägt nur das Symbol, der Inhalt
  * klappt bei Bedarf auf.
  */
-export function HintPanel({ icon: Icon, title, count, summary, tone = 'info', defaultOpen = false, onDismiss, children }: HintPanelProps) {
+export function HintPanel({ icon: Icon, title, count, summary, tone = 'info', defaultOpen = false, onDismiss, action, children }: HintPanelProps) {
   const head = (
     <>
       <Icon className="hint-panel-icon h-4 w-4 shrink-0" aria-hidden="true" />
@@ -44,6 +46,7 @@ export function HintPanel({ icon: Icon, title, count, summary, tone = 'info', de
             </p>
             {summary && <p className="hint-panel-text">{summary}</p>}
           </div>
+          {action && <div className="ml-auto flex shrink-0 items-center self-center">{action}</div>}
           {onDismiss && (
             <button type="button" onClick={onDismiss} className="hint-panel-dismiss" aria-label="Hinweis schließen">
               <X className="h-4 w-4 shrink-0" aria-hidden="true" />

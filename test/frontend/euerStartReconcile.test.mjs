@@ -85,3 +85,14 @@ test('Belegauswahl wird nach Aussteller und Datum sortiert', () => {
   ]);
   assert.deepEqual(sorted.map(item => item.id), ['a1', 'a2', 'b']);
 });
+
+test('Raten eines Belegs: jede Zahlung bleibt nur mit ihrer eigenen aktiven Buchung zugeordnet', () => {
+  const current = state([transaction('a', '2026-03-01', -10), transaction('b', '2026-04-01', -10), transaction('c', '2026-05-01', -10)], {
+    a: { kind: 'receipt', ref: 'r1', entryId: 'e1' }, b: { kind: 'receipt', ref: 'r1', entryId: 'e2' }, c: { kind: 'receipt', ref: 'r1' },
+  });
+  const receipts = [{ id: 'r1', linkedEuerEntryId: 'e1' }];
+  // e2 storniert: nur Umsatz b wird wieder offen; c ohne eigene Buchung folgt dem Verweis des Belegs (e1).
+  const result = reconcileDecisions(current, { entries: [entry('e1')], receipts });
+  assert.deepEqual(Object.keys(result.decisions).sort(), ['a', 'c']);
+  assert.deepEqual(result.reopened, ['b']);
+});
