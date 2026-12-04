@@ -6,8 +6,9 @@
  *
  * - Regelbesteuerung: Einnahmen und Ausgaben netto; vereinnahmte Umsatzsteuer,
  *   gezahlte Vorsteuer, an das Finanzamt gezahlte und erstattete Umsatzsteuer
- *   erscheinen als eigene Positionen. Der Überschuss bleibt die Summe aller
- *   Einnahmen minus aller Ausgaben und ist damit unverändert.
+ *   erscheinen als eigene Positionen. Der Überschuss ist netto: Einnahmen netto
+ *   minus Ausgaben netto, abzüglich gezahlter und zuzüglich erstatteter
+ *   Umsatzsteuer. Vereinnahmte Umsatzsteuer und Vorsteuer gehen nicht ein.
  * - Kleinunternehmer (§ 19 UStG): keine Umsatzsteuer auf Einnahmen, kein
  *   Vorsteuerabzug; Ausgaben zählen brutto.
  */
@@ -108,6 +109,9 @@ export function summarizeEuer(entries: readonly EuerSummaryEntry[], options: { s
   for (const key of ['income', 'vatCollected', 'vatRefunded', 'expenses', 'inputTax', 'vatPaid', 'totalIncome', 'totalExpenses'] as const) {
     result[key] = cents(result[key]);
   }
-  result.profit = cents(result.totalIncome - result.totalExpenses);
+  // Kleinunternehmer: alles brutto. Regelbesteuerung: netto, die USt-Zahlungen bleiben als Zahlungen im Überschuss.
+  result.profit = options.smallBusiness
+    ? cents(result.totalIncome - result.totalExpenses)
+    : cents(result.income - result.expenses - result.vatPaid + result.vatRefunded);
   return result;
 }
