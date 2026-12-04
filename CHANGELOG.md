@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.0-beta.1.8 – EÜR-Korrektur, Anlagen und Steuerprognose (4. Dezember 2026)
+
 - EÜR: Korrektur aus v1.0.0-beta.1.7 – der Überschuss bei Regelbesteuerung enthält wieder vereinnahmte Umsatzsteuer und Vorsteuer (Zufluss minus Abfluss, § 4 Abs. 3 EStG). Vorher wurde die gezahlte Zahllast abgezogen, die vereinnahmte Umsatzsteuer aber nicht angesetzt; der Überschuss war dadurch zu niedrig.
 - Anlagen: Abschreibungsmethode wählbar (lineare AfA, GWG-Sofortabschreibung bis 800 €, Sammelposten über 250 € bis 1.000 €, digitales Wirtschaftsgut). Bei Abgang im Anschaffungsjahr zählt der Abgangsmonat, der Restbuchwert wird im Abgangsjahr angesetzt.
 - EÜR und Steuerprognose: Die AfA des Jahres fließt in den Überschuss und in die Gewinnschätzung ein.
@@ -18,6 +20,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 - Belegerkennung: Englische Rechnungen (häufig bei Software-Diensten) liefern jetzt Belegdatum („March 3, 2026“, „Date of issue“, „Issued“) und Belegnummer („Invoice #…“, „Receipt number“). Fälligkeits- und Zahlungsdaten („Date due“, „Date paid“) zählen nicht als Belegdatum. Bei Daten mit Schrägstrich entscheidet eine Zahl über 12 über die Reihenfolge; sind beide Zahlen bis 12 (03/04/2026), gilt das eingestellte Datumsformat der Firma, und die Erkennung weist darauf hin. Belege ohne erkannten Betrag erscheinen in der EÜR mit Hinweis „Prüfen“, statt unsichtbar zu bleiben.
 - Beleg buchen: Eine Verknüpfung mit einer stornierten Buchung blockiert den Beleg nicht mehr.
 - Tabellen: Fixkosten und Anlagenverzeichnis lassen sich wie die übrigen Listen über die Spaltenköpfe sortieren; ohne Klick bleibt die bisherige Reihenfolge. Die Auftragsliste lässt bei Tablet-Breite mehr Platz für den Auftragstitel. Gekürzte Texte in Aufträgen, Belegen, Positionen und Auswertungen zeigen den vollen Wortlaut als Tooltip.
+- Demo: Die Prognose meldet, wenn Betriebsart des Demo-Unternehmens und Tätigkeitsprofil nicht zusammenpassen.
 
 ## v1.0.0-beta.1.7 – Einnahmequellen, Belege und Darstellung (4. Dezember 2026)
 
