@@ -15,6 +15,9 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 - OCR: Zahlungsziele werden nicht mehr als Belegdatum oder Belegnummer erkannt. Tankstellen und Parkgebühren gelten nicht mehr als Fahrzeugkosten; Hosting und Webspace werden der Kategorie Software zugeordnet.
 - Darstellung: Akzentfarben müssen auf hellem und dunklem Hintergrund ausreichend lesbar sein; sehr dunkle Akzentfarben werden abgelehnt. Der dunkle Modus ist etwas heller abgestimmt.
 - Firmendaten: Demo-Unternehmen mit vollständigen Pflichtangaben (Betriebsart, Rechtsform). Das Speichern der Darstellung springt dadurch nicht mehr zu den Firmendaten.
+- EÜR: Der Überschuss bei Regelbesteuerung ist netto (Einnahmen netto minus Ausgaben netto, abzüglich gezahlter und zuzüglich erstatteter Umsatzsteuer). Vereinnahmte Umsatzsteuer und Vorsteuer fließen nicht mehr in den Überschuss ein. Kleinunternehmer rechnen weiter brutto.
+- EÜR: Die Buchungstabelle lässt sich nach Spalten sortieren, wie in den anderen Listen der App. Der Export „Monatsübersicht“ (CSV oder PDF) enthält nur die Monatsübersicht.
+- Import: Ist neben dem Belegdatum eine Valuta- oder Buchungstagsspalte vorhanden, wird das Zahlungsdatum daraus übernommen und nicht mehr aus dem Belegdatum.
 
 ## v1.0.0-beta.1.6 – EÜR-Zuordnung und Auswertung (3. Dezember 2026)
 
