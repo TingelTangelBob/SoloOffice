@@ -13,8 +13,6 @@ interface HintPanelProps {
   /** Mit `children` klappt das Feld auf; zu Beginn zu. */
   defaultOpen?: boolean;
   onDismiss?: () => void;
-  /** Hauptaktion rechts neben dem Text, zum Beispiel ein Button mit Pfeil. Nur ohne aufklappbaren Inhalt. */
-  action?: ReactNode;
   children?: ReactNode;
 }
 
@@ -23,7 +21,7 @@ interface HintPanelProps {
  * Ersetzt große farbige Warnflächen: Farbe trägt nur das Symbol, der Inhalt
  * klappt bei Bedarf auf.
  */
-export function HintPanel({ icon: Icon, title, count, summary, tone = 'info', defaultOpen = false, onDismiss, action, children }: HintPanelProps) {
+export function HintPanel({ icon: Icon, title, count, summary, tone = 'info', defaultOpen = false, onDismiss, children }: HintPanelProps) {
   const head = (
     <>
       <Icon className="hint-panel-icon h-4 w-4 shrink-0" aria-hidden="true" />
@@ -46,7 +44,6 @@ export function HintPanel({ icon: Icon, title, count, summary, tone = 'info', de
             </p>
             {summary && <p className="hint-panel-text">{summary}</p>}
           </div>
-          {action && <div className="hint-panel-action">{action}</div>}
           {onDismiss && (
             <button type="button" onClick={onDismiss} className="hint-panel-dismiss" aria-label="Hinweis schließen">
               <X className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -58,10 +55,10 @@ export function HintPanel({ icon: Icon, title, count, summary, tone = 'info', de
   }
 
   return (
-    <details className="hint-panel group" data-tone={tone} open={defaultOpen}>
+    <details className="hint-panel" data-tone={tone} open={defaultOpen}>
       <summary className="hint-panel-head hint-panel-toggle">
         {head}
-        <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-gray-500 transition-transform group-open:rotate-180" aria-hidden="true" />
+        <ChevronDown className="hint-panel-chevron ml-auto h-4 w-4 shrink-0 text-gray-500 transition-transform" aria-hidden="true" />
       </summary>
       <div className="hint-panel-body">{children}</div>
     </details>

@@ -6,6 +6,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- EÜR: Die Seite ist verdichtet. Eine Aktionsleiste („EÜR starten“ bzw. „Kontoauszug“, „Buchung erfassen“, „Beleg hochladen“) ersetzt die großen Kacheln, „Ihre EÜR“ mit der Aufstellung und alle Hinweise (Zahlungen, Belege, Fixkosten, Prüfhinweise, USt-Angaben) sind je ein einklappbares Feld, und die Monatsübersicht steht direkt darunter. Mobil zeigt sie zunächst drei Monate. Belege lassen sich direkt von der Seite hochladen.
 - Beleg prüfen: Die Zeile „Satz in % / Netto / Steuer / Brutto“ bleibt auf einer Linie, auch wenn ein „geändert“-Zeichen erscheint; Beschriftungen brechen nicht mehr um.
 - Beleg prüfen und EÜR-Buchung: Fehlende Beträge werden aus den übrigen Angaben vorgeschlagen (Brutto und Satz ergeben Netto und Steuer, Netto und Satz ergeben Steuer und Brutto, Netto und Brutto ergeben Steuer und einen üblichen Satz von 0, 7 oder 19 %). Eigene Eingaben bleiben unverändert.
 - EÜR: Der Prüfhinweis „weder Notiz noch Beleg“ erscheint nicht mehr bei Buchungen, die mit einem Beleg verknüpft sind. Prüfhinweise lassen sich einzeln ausblenden und über „ausgeblendete Hinweise anzeigen“ wiederherstellen; der Steuerberater-Export enthält weiterhin alle Hinweise.

@@ -1,6 +1,7 @@
 import { apiService } from '../services/api';
 import type { Receipt } from '../types';
 import { fileToBase64 } from './fileUtils';
+import { sessionWriteBoundary } from './sessionWriteBoundary';
 
 export const MAX_RECEIPT_FILE_SIZE = 25 * 1024 * 1024;
 export const RECEIPT_UPLOAD_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';
@@ -29,6 +30,7 @@ export function getReceiptContentType(file: File): string {
 export async function uploadReceiptFiles(files: File[]): Promise<ReceiptUploadResult> {
   const created: Receipt[] = [];
   const errors: string[] = [];
+  const sessionScope = sessionWriteBoundary.capture();
 
   for (const file of files) {
     const contentType = getReceiptContentType(file);
@@ -42,9 +44,14 @@ export async function uploadReceiptFiles(files: File[]): Promise<ReceiptUploadRe
     }
 
     try {
+      const content = await fileToBase64(file);
+      if (!sessionWriteBoundary.isCurrent(sessionScope)) {
+        errors.push('Die Sitzung hat sich geändert. Bitte wählen Sie die Datei erneut aus.');
+        break;
+      }
       created.push(await apiService.createReceipt({
         name: file.name,
-        content: await fileToBase64(file),
+        content,
         contentType,
         size: file.size,
       }));
