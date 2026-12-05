@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.0-beta.1.10 – EÜR verdichtet, Auswertungen und Dashboard (5. Dezember 2026)
+
 - Fixkosten: „Heute“ (Zahlungsdatum, Fälligkeiten, Ende/Pause) gilt in der Zeitzone des Unternehmens statt als UTC-Tag. Zwischen 0 und 2 Uhr deutscher Zeit wurde sonst noch der Vortag eingetragen. Oberfläche, Demo und Server rechnen gleich.
 - Serienrechnungen: Monats-, Quartals- und Jahresserien halten den Kalendertag des Startdatums. Eine Serie ab 30. Januar läuft jetzt 28. Februar, 30. März, 30. April statt über den 31. März zu springen. Serien ab Monatsende bleiben am Monatsende. Von Hand verschobene Termine setzen die Serie vom gewählten Tag aus fort.
 - E-Mail-Verlauf: Eine langsamere ältere Antwort überschreibt die Liste einer neueren Suche oder Seite nicht mehr.
@@ -21,6 +23,10 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 - Auswertungen: Seite überarbeitet. Jahresfilter und Kennzahlen (Rechnungen, Zahlungseingänge, Ausgaben, Überschuss ohne AfA, Überfällig) stehen oben; das Diagramm „Einnahmen und Ausgaben pro Monat“ mit Monatstabelle und die Kategorien-Auswertung folgen, danach Top-Kunden und Rechnungsjournal. Alle Diagramme nutzen dieselben Farben im hellen und dunklen Modus (Einnahmen in der Akzentfarbe, Ausgaben in Rot); Jahre ohne Buchungen zeigen einen leeren Zustand mit Link zur EÜR. Kategorien und Monatswerte lassen sich als CSV exportieren.
 - Dashboard: Die Ausgabenbalken in „Einnahmen und Ausgaben“ sind rot statt grau, passend zur neuen Ausgaben-Linie und zu den Auswertungen.
 - Belegerkennung: Alibaba-Quittungen (und ähnliche Marktplatz-Belege) werden erkannt. Der Verkäufer kommt aus „Sold by“, die Bestellnummer dient als Belegnummer, das Bestelldatum als Belegdatum. Nennt ein Beleg EUR und USD, gilt die Währung der Zahlung; Preise „excl. tax“ ohne Steuerzeile werden mit Steuer 0 und Prüfhinweis übernommen.
+
+- Registrierung: Nach dem Klick auf den Bestätigungslink geht es direkt weiter zum Formular für Name und Passwort, ein zweiter Link per E-Mail entfällt. Der Bestätigungslink bleibt bis zu seinem Ablauf gültig und stellt bei jedem weiteren Aufruf einen frischen Einrichtungslink aus, solange es zur Adresse noch kein Konto gibt; so überstehen verlorene Antworten und Mailscanner den Ablauf. Die Beta-Einladung kommt im Stil der übrigen Systemmails.
+- Anmeldung: Die Anmeldeseite folgt der zuletzt gewählten Darstellung (hell oder dunkel) dieses Browsers, sonst dem System, mit eigenen Feld- und Autofill-Farben statt dunkler Felder auf heller Karte.
+- Kleinigkeiten aus der Projektprüfung: Angebot lässt sich aus dem Kundenprofil starten, Erinnerungen vergleichen Kalendertage, das Journal-PDF nutzt die zentralen Statusbezeichnungen, die Einstellungsnavigation ist mobil eine Auswahl, und das Zahlungsdatum einer Monatsausgabe ist auf den Monat begrenzt. Ungenutzte Exporte sind entfernt.
 
 ## v1.0.0-beta.1.9 – Teilzahlungen für Belege und Sammelzuordnung (4. Dezember 2026)
 
