@@ -6,6 +6,10 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Fixkosten: „Heute“ (Zahlungsdatum, Fälligkeiten, Ende/Pause) gilt in der Zeitzone des Unternehmens statt als UTC-Tag. Zwischen 0 und 2 Uhr deutscher Zeit wurde sonst noch der Vortag eingetragen. Oberfläche, Demo und Server rechnen gleich.
+- Serienrechnungen: Monats-, Quartals- und Jahresserien halten den Kalendertag des Startdatums. Eine Serie ab 30. Januar läuft jetzt 28. Februar, 30. März, 30. April statt über den 31. März zu springen. Serien ab Monatsende bleiben am Monatsende. Von Hand verschobene Termine setzen die Serie vom gewählten Tag aus fort.
+- E-Mail-Verlauf: Eine langsamere ältere Antwort überschreibt die Liste einer neueren Suche oder Seite nicht mehr.
+- Dokumentation: `docs/Aktueller_Stand.md` verweist auf Changelog und Releases; der Stand vom Oktober ist als historisch gekennzeichnet.
 - EÜR: Die Seite ist verdichtet. Eine Aktionsleiste („EÜR starten“ bzw. „Kontoauszug“, „Buchung erfassen“, „Beleg hochladen“) ersetzt die großen Kacheln, „Ihre EÜR“ mit der Aufstellung und alle Hinweise (Zahlungen, Belege, Fixkosten, Prüfhinweise, USt-Angaben) sind je ein einklappbares Feld, und die Monatsübersicht steht direkt darunter. Mobil zeigt sie zunächst drei Monate. Belege lassen sich direkt von der Seite hochladen.
 - Beleg prüfen: Die Zeile „Satz in % / Netto / Steuer / Brutto“ bleibt auf einer Linie, auch wenn ein „geändert“-Zeichen erscheint; Beschriftungen brechen nicht mehr um.
 - Beleg prüfen und EÜR-Buchung: Fehlende Beträge werden aus den übrigen Angaben vorgeschlagen (Brutto und Satz ergeben Netto und Steuer, Netto und Satz ergeben Steuer und Brutto, Netto und Brutto ergeben Steuer und einen üblichen Satz von 0, 7 oder 19 %). Eigene Eingaben bleiben unverändert.

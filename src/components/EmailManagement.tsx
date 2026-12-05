@@ -180,7 +180,9 @@ export function EmailManagement({ onClose, embedded = false }: EmailManagementPr
   // Messages State
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
 
+  const emailLoadVersion = useRef(0);
   const loadEmails = useCallback(async (page = currentPage) => {
+    const requestId = ++emailLoadVersion.current;
     setIsLoading(true);
     try {
       const data = await apiService.getEmailHistory<EmailHistoryItem>({
@@ -190,6 +192,8 @@ export function EmailManagement({ onClose, embedded = false }: EmailManagementPr
         search: searchTerm
       });
       
+      // Eine langsamere ältere Antwort darf die neuere Suche oder Seite nicht überschreiben.
+      if (requestId !== emailLoadVersion.current) return;
       if (data.success) {
         setEmails(data.emails);
         setTotalPages(data.pagination.totalPages);
@@ -198,10 +202,11 @@ export function EmailManagement({ onClose, embedded = false }: EmailManagementPr
         setMessage({ type: 'error', text: data.message || 'Fehler beim Laden der E-Mail-Historie' });
       }
     } catch (error) {
+      if (requestId !== emailLoadVersion.current) return;
       logger.error('Error loading emails:', error);
       setMessage({ type: 'error', text: 'Fehler beim Laden der E-Mail-Historie' });
     } finally {
-      setIsLoading(false);
+      if (requestId === emailLoadVersion.current) setIsLoading(false);
     }
   }, [currentPage, searchTerm, statusFilter]);
 
