@@ -254,12 +254,14 @@ export const accountMails = {
 
 /** Die Systemmails der Fachanwendung. Jede liefert {subject, html, text}. */
 export const systemMails = {
-  verification({ email, link, name }) {
+  verification({ email, link, name, signup = false }) {
     const body = renderSystemEmail({
       title: 'E-Mail-Adresse bestätigen',
-      preheader: 'Ein Klick, dann ist Ihr SoloOffice-Zugang aktiv.',
+      preheader: signup ? 'Ein Klick, dann legen Sie Name und Passwort fest.' : 'Ein Klick, dann ist Ihr SoloOffice-Zugang aktiv.',
       greeting: greetingFor(name),
-      paragraphs: ['vielen Dank für Ihre Registrierung bei SoloOffice. Bitte bestätigen Sie Ihre E-Mail-Adresse, damit wir Sie bei Einladungen, Passwort-Zurücksetzungen und Hinweisen erreichen können.'],
+      paragraphs: signup
+        ? ['vielen Dank für Ihre Registrierung bei SoloOffice. Bitte bestätigen Sie Ihre E-Mail-Adresse. Direkt danach richten wir Ihren Arbeitsbereich ein, und Sie legen Ihren Namen und Ihr Passwort fest.']
+        : ['vielen Dank für Ihre Registrierung bei SoloOffice. Bitte bestätigen Sie Ihre E-Mail-Adresse, damit wir Sie bei Einladungen, Passwort-Zurücksetzungen und Hinweisen erreichen können.'],
       cta: { label: 'E-Mail-Adresse bestätigen', url: link },
       outro: ['Falls Sie kein Konto angelegt haben, ignorieren Sie diese Nachricht einfach – ohne Bestätigung passiert nichts.'],
       reason: 'Sie erhalten diese E-Mail, weil mit dieser Adresse ein SoloOffice-Zugang angelegt wurde.',

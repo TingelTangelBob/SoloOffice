@@ -150,6 +150,11 @@ test('Vertragsformat Anfrage, Mails und Vorgangs-Hash', () => {
   const invitation = betaInvitationMail({ link: 'https://app.solooffice.de/?einladung=abc', validUntil: new Date('2026-12-16T10:00:00Z') });
   assert.match(invitation.text, /\?einladung=abc/);
   assert.match(invitation.text, /16\.12\.2026/);
+  // Stil der übrigen Systemmails: Sie-Form, Knopf mit dem Link, keine Du-Ansprache.
+  assert.equal(invitation.subject, 'SoloOffice: Ihre Einladung zur Beta');
+  assert.match(invitation.html, /Konto anlegen/);
+  assert.match(invitation.html, /href="https:\/\/app\.solooffice\.de\/\?einladung=abc"/);
+  assert.doesNotMatch(invitation.text, /\b(du|dein|deine)\b/i);
   assert.ok(betaRejectionMail().subject);
   assert.match(betaRequestMail({ kind: 'einladung', email: 'a@b.de', usage: 'allein', message: '' }).subject, /Einladungscode/);
   assert.equal(betaRequestRecipient({}), 'info@solooffice.de');

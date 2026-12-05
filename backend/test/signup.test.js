@@ -228,6 +228,29 @@ test('verify: weiter zur Workspace-Anlage mit Status-Token, ungültiger Link 400
   });
 });
 
+test('verify: direkt zum Einrichtungsformular nur mit relativem /?invite=-Link, sonst Warteseite; login ohne Link', async () => {
+  const link = `/?invite=${'a'.repeat(43)}`;
+  await withServer({ answers: { verify: { verified: true, next: 'setup', setupLink: link } } }, async ({ request }) => {
+    assert.deepEqual((await request('POST', '/verify', { token: TOKEN })).body, { verified: true, next: 'setup', setupLink: link });
+  });
+  for (const fremd of ['https://evil.example/?invite=' + 'a'.repeat(43), '//evil.example/?invite=' + 'a'.repeat(43), '/?invite=kurz', `/?invite=${'a'.repeat(43)}&next=x`]) {
+    await withServer({ answers: { verify: { verified: true, next: 'setup', setupLink: fremd, statusToken: TOKEN } } }, async ({ request }) => {
+      const body = (await request('POST', '/verify', { token: TOKEN })).body;
+      assert.equal(body.next, 'workspace');
+      assert.equal(body.setupLink, undefined);
+    });
+  }
+  await withServer({ answers: { verify: { verified: true, next: 'login' } } }, async ({ request }) => {
+    assert.deepEqual((await request('POST', '/verify', { token: TOKEN })).body, { verified: true, next: 'login' });
+  });
+  await withServer({ answers: { status: { state: 'invitation_sent', setupLink: link } } }, async ({ request }) => {
+    assert.equal((await request('GET', `/status?token=${TOKEN}`)).body.setupLink, link);
+  });
+  await withServer({ answers: { status: { state: 'creating_workspace', setupLink: link } } }, async ({ request }) => {
+    assert.equal((await request('GET', `/status?token=${TOKEN}`)).body.setupLink, undefined);
+  });
+});
+
 test('status: Token aus Header oder ?token=, Testfeld ownerInvitation wird durchgereicht, abgelaufen 404', async () => {
   await withServer({ answers: { status: { state: 'creating_workspace' } } }, async ({ request, calls }) => {
     assert.equal((await request('GET', '/status')).status, 404);
