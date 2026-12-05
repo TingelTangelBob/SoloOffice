@@ -16,7 +16,10 @@ export const NEUTRAL_START_MESSAGE = 'Wenn die Angaben stimmen, haben wir Ihnen 
 export const NEUTRAL_RESEND_MESSAGE = 'Wenn zu dieser Adresse eine Registrierung offen ist, haben wir die E-Mail erneut gesendet.';
 
 export const SIGNUP_STATES = ['awaiting_payment', 'creating_workspace', 'invitation_sent', 'failed'];
-export const VERIFY_NEXT = ['checkout', 'workspace', 'awaiting_access'];
+export const VERIFY_NEXT = ['checkout', 'workspace', 'awaiting_access', 'setup', 'login'];
+// Einrichtungslink der Eigentümer-Einladung: nur relativ auf diese App, nie eine fremde Adresse.
+const SETUP_LINK_PATTERN = /^\/\?invite=[A-Za-z0-9_-]{32,200}$/;
+const setupLink = value => (typeof value === 'string' && SETUP_LINK_PATTERN.test(value) ? value : null);
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PLAN_ID_PATTERN = /^[A-Za-z0-9_-]{1,80}$/;
@@ -108,7 +111,8 @@ export function mapResendResponse(raw) {
 }
 
 /**
- * `verify`: `next` (checkout | workspace | awaiting_access), bei `checkout`
+ * `verify`: `next` (checkout | workspace | awaiting_access | setup | login),
+ * bei `setup` der relative Einrichtungslink `/?invite=…`, bei `checkout`
  * die geprüfte Zahlungsadresse, dazu das Fortsetzungs-Token der Warteseite.
  * Ist die Adresse nicht zulässig, bleibt `url` weg (`checkout` ohne Adresse:
  * die Oberfläche holt sie über `status` mit `resumeCheckout` nach).
@@ -126,6 +130,11 @@ export function mapVerifyResponse(raw, env = process.env) {
     const url = safeReturnUrl(raw?.url, env);
     if (url) result.url = url;
   }
+  if (next === 'setup') {
+    const link = setupLink(raw?.setupLink);
+    // Ohne gültigen Link wartet die Seite auf `status`.
+    if (link) result.setupLink = link; else result.next = 'workspace';
+  }
   return result;
 }
 
@@ -133,6 +142,8 @@ export function mapVerifyResponse(raw, env = process.env) {
 export function mapStatusResponse(raw, env = process.env) {
   const state = SIGNUP_STATES.includes(raw?.state) ? raw.state : 'failed';
   const result = { state };
+  const link = state === 'invitation_sent' ? setupLink(raw?.setupLink) : null;
+  if (link) result.setupLink = link;
   // Testbetrieb: Einladungslink der Gegenseite unverändert durchreichen (nie in der Oberfläche anzeigen).
   if (testTokensExposed() && typeof raw?.ownerInvitation?.link === 'string' && raw.ownerInvitation.link) result.ownerInvitation = { link: raw.ownerInvitation.link.slice(0, 2000) };
   if (state === 'awaiting_payment') {
