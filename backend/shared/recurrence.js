@@ -108,3 +108,54 @@ export function isRecurringExpenseDue(expense, dueDate) {
   if (!Number.isInteger(interval) || interval < 1) return false;
   return occurrenceOnOrAfter(start, due, interval, unit) === due;
 }
+
+const MONTH_STEPS = { monthly: 1, quarterly: 3, semiannual: 6, annual: 12 };
+
+function lastDayOfMonth(year, monthIndex) {
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+}
+
+/**
+ * Nächster Termin einer Serie (Rechnungen) nach `dateValue`.
+ *
+ * Monats- und Jahresschritte halten den Kalendertag des Startdatums: Eine Serie ab
+ * 30. Januar läuft 28. Februar, 30. März, 30. April. Beginnt sie am Monatsletzten
+ * (31. Januar, 28. Februar), bleibt sie am Monatsletzten. Liegt ein Termin
+ * nicht auf diesem Raster (von Hand verschoben), setzt die Serie vom gewählten Tag aus fort.
+ * Demo und Server nutzen dieselbe Regel.
+ */
+export function nextScheduleDate(dateValue, { frequency, intervalValue = 1, intervalUnit = 'month', startDate } = {}) {
+  const date = new Date(`${assertDateOnly(dateValue)}T00:00:00.000Z`);
+  const step = Math.max(1, Number(intervalValue) || 1);
+  let months = MONTH_STEPS[frequency];
+  if (months === undefined && frequency !== 'daily' && frequency !== 'weekly') {
+    if (intervalUnit === 'month') months = step;
+    else if (intervalUnit === 'year') months = step * 12;
+  }
+  if (months !== undefined) {
+    const day = date.getUTCDate();
+    const sourceLastDay = lastDayOfMonth(date.getUTCFullYear(), date.getUTCMonth());
+    let anchor = day;
+    let endOfMonth = day === sourceLastDay;
+    if (startDate) {
+      const start = new Date(`${assertDateOnly(startDate)}T00:00:00.000Z`);
+      const startDay = start.getUTCDate();
+      const startsAtMonthEnd = startDay === lastDayOfMonth(start.getUTCFullYear(), start.getUTCMonth());
+      const onGrid = startsAtMonthEnd ? day === sourceLastDay : day === Math.min(startDay, sourceLastDay);
+      if (onGrid) { anchor = startDay; endOfMonth = startsAtMonthEnd; }
+    }
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() + months);
+    const lastDay = lastDayOfMonth(date.getUTCFullYear(), date.getUTCMonth());
+    date.setUTCDate(endOfMonth ? lastDay : Math.min(anchor, lastDay));
+  } else if (frequency === 'daily') {
+    date.setUTCDate(date.getUTCDate() + 1);
+  } else if (frequency === 'weekly') {
+    date.setUTCDate(date.getUTCDate() + 7);
+  } else if (intervalUnit === 'day') {
+    date.setUTCDate(date.getUTCDate() + step);
+  } else if (intervalUnit === 'week') {
+    date.setUTCDate(date.getUTCDate() + step * 7);
+  }
+  return date.toISOString().slice(0, 10);
+}

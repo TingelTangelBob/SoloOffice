@@ -13,7 +13,7 @@ import type { MoneyItem } from '../../backend/utils/documentMoney.js';
 import { normalizeDashboardPreferences } from '../utils/dashboardPreferences';
 import { demoDefaultTaxProfile, demoExtensionId, demoExtensionList, demoSeedTaxProfile, demoTaxesEnabled } from './demoFinance';
 import { addDays, canAccessDemoFinance, demoExpenseDueDates, demoLevyFromRun, demoRunRecord, validateDemoExpense, validateDemoLevy, validateDemoTaxProfile, validateDemoVatPayment } from '../../backend/shared/financeDemo.js';
-import { isRecurringExpenseDue, occurrenceOnOrAfter } from '../../backend/shared/recurrence.js';
+import { isRecurringExpenseDue, nextScheduleDate, occurrenceOnOrAfter } from '../../backend/shared/recurrence.js';
 import { checkManualTransition } from '../../backend/shared/stateMachines.js';
 import { jobBulkDeleteProblem, jobDeleteProblem, jobEditProblem } from '../../backend/shared/jobChangeRules.js';
 import { quoteStatusAfterJobConversion, quoteToJobData, quoteToJobProblem } from '../../backend/shared/quoteToJob.js';
@@ -1000,30 +1000,8 @@ function dateOnly(value: unknown): string {
   return new Date(String(value)).toISOString().split('T')[0];
 }
 
-function addScheduleInterval(value: string, frequency: string, intervalValue = 1, intervalUnit = 'month'): string {
-  const date = new Date(`${value}T00:00:00`);
-  if (frequency === 'daily') date.setDate(date.getDate() + 1);
-  else if (frequency === 'weekly') date.setDate(date.getDate() + 7);
-  else if (frequency === 'monthly' || frequency === 'quarterly' || frequency === 'semiannual' || frequency === 'annual' || intervalUnit === 'month' || intervalUnit === 'year') {
-    const day = date.getDate();
-    const sourceLastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-    const preserveEndOfMonth = day === sourceLastDay;
-    const monthOffset = frequency === 'monthly' ? 1
-      : frequency === 'quarterly' ? 3
-        : frequency === 'semiannual' ? 6
-          : frequency === 'annual' ? 12
-            : intervalUnit === 'year' ? Math.max(1, intervalValue) * 12
-              : Math.max(1, intervalValue);
-    date.setDate(1);
-    date.setMonth(date.getMonth() + monthOffset);
-    const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-    date.setDate(preserveEndOfMonth ? lastDay : Math.min(day, lastDay));
-  }
-  else if (intervalUnit === 'day') date.setDate(date.getDate() + Math.max(1, intervalValue));
-  else if (intervalUnit === 'week') date.setDate(date.getDate() + Math.max(1, intervalValue) * 7);
-  // Lokale Datumsteile verwenden: toISOString() rechnet in UTC und verschiebt
-  // lokale Mitternacht östlich von UTC auf den Vortag.
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+function addScheduleInterval(value: string, frequency: string, intervalValue = 1, intervalUnit = 'month', startDate?: string): string {
+  return nextScheduleDate(value, { frequency, intervalValue, intervalUnit, startDate });
 }
 
 const demoRecurringFrequencies = new Set(['monthly', 'quarterly', 'semiannual', 'annual', 'custom']);
@@ -3975,7 +3953,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         createdAt: isoDate(),
       };
 
-      const nextRunDate = addScheduleInterval(runDate, String(recurring.frequency), Number(recurring.intervalValue || 1), String(recurring.intervalUnit || 'month'));
+      const nextRunDate = addScheduleInterval(runDate, String(recurring.frequency), Number(recurring.intervalValue || 1), String(recurring.intervalUnit || 'month'), recurring.startDate ? String(recurring.startDate) : undefined);
       const hasEnded = Boolean(recurring.endDate && nextRunDate > dateOnly(recurring.endDate));
       const run = {
         id: generateUUID(),

@@ -3,7 +3,7 @@ import { pool } from '../database.js';
 import logger from '../utils/logger.js';
 import { createInvoice } from '../services/invoiceService.js';
 import { findInvoiceById } from '../queries/invoiceQueries.js';
-import { assertDateOnly as assertCalendarDate } from '../shared/recurrence.js';
+import { assertDateOnly as assertCalendarDate, nextScheduleDate } from '../shared/recurrence.js';
 
 const router = express.Router();
 const frequencies = ['monthly', 'quarterly', 'semiannual', 'annual', 'custom'];
@@ -21,26 +21,12 @@ function mapRecurring(row) {
 }
 
 function nextRunDate(date, recurring) {
-  const next = new Date(`${date}T00:00:00Z`);
-  let value = recurring.interval_value;
-  let unit = recurring.interval_unit;
-  if (recurring.frequency === 'monthly') { value = 1; unit = 'month'; }
-  if (recurring.frequency === 'quarterly') { value = 3; unit = 'month'; }
-  if (recurring.frequency === 'semiannual') { value = 6; unit = 'month'; }
-  if (recurring.frequency === 'annual') { value = 1; unit = 'year'; }
-  if (unit === 'day') next.setUTCDate(next.getUTCDate() + value);
-  if (unit === 'week') next.setUTCDate(next.getUTCDate() + value * 7);
-  if (unit === 'month' || unit === 'year') {
-    const day = next.getUTCDate();
-    const sourceLastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
-    const preserveEndOfMonth = day === sourceLastDay;
-    const targetMonth = next.getUTCMonth() + (unit === 'month' ? value : value * 12);
-    next.setUTCDate(1);
-    next.setUTCMonth(targetMonth);
-    const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
-    next.setUTCDate(preserveEndOfMonth ? lastDay : Math.min(day, lastDay));
-  }
-  return next.toISOString().slice(0, 10);
+  return nextScheduleDate(date, {
+    frequency: recurring.frequency,
+    intervalValue: recurring.interval_value,
+    intervalUnit: recurring.interval_unit,
+    startDate: dateInput(recurring.start_date),
+  });
 }
 
 function assertDateOnly(value, label) {

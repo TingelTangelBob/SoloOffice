@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { assertDateOnly as assertCalendarDate } from '../shared/recurrence.js';
+import { assertDateOnly as assertCalendarDate, nextScheduleDate } from '../shared/recurrence.js';
 
 // Execute the real route handlers with isolated dependencies: no pool or network is opened.
 const routeSource = readFileSync(new URL('../routes/recurringInvoices.js', import.meta.url), 'utf8')
   .replace(/^import .*;\n/gm, '')
   .replace('export default router;', 'return router;');
-const loadRouter = new Function('express', 'pool', 'logger', 'createInvoice', 'findInvoiceById', 'assertCalendarDate', routeSource);
+const loadRouter = new Function('express', 'pool', 'logger', 'createInvoice', 'findInvoiceById', 'assertCalendarDate', 'nextScheduleDate', routeSource);
 
 function template(overrides = {}) {
   return {
@@ -41,7 +41,7 @@ function fixture(row, lockedRow = row) {
     const invoice = { ...payload, id: 'invoice-1' };
     await hook({ query }, invoice);
     return invoice;
-  }, async () => null, assertCalendarDate);
+  }, async () => null, assertCalendarDate, nextScheduleDate);
   return {
     queries, invoices,
     async invoke(method, path, body = {}) {
@@ -136,4 +136,27 @@ test('Ungültiger Ausführungstag bleibt ein Validierungsfehler ohne Rechnungser
   const response = await state.invoke('post', '/:id/generate', { scheduledDate: '2026-02-30' });
   assert.equal(response.statusCode, 400);
   assert.equal(state.invoices.length, 0);
+});
+
+test('Serientermine halten den Kalendertag des Startdatums', () => {
+  const run = (start, count, schedule = { frequency: 'monthly' }) => {
+    const dates = [];
+    let current = start;
+    for (let index = 0; index < count; index += 1) {
+      current = nextScheduleDate(current, { ...schedule, startDate: start });
+      dates.push(current);
+    }
+    return dates;
+  };
+  assert.deepEqual(run('2026-01-30', 4), ['2026-02-28', '2026-03-30', '2026-04-30', '2026-05-30']);
+  assert.deepEqual(run('2026-01-31', 4), ['2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31']);
+  assert.deepEqual(run('2026-02-28', 2), ['2026-03-31', '2026-04-30']);
+  assert.deepEqual(run('2026-01-31', 2, { frequency: 'quarterly' }), ['2026-04-30', '2026-07-31']);
+  assert.deepEqual(run('2024-02-29', 2, { frequency: 'annual' }), ['2025-02-28', '2026-02-28']);
+  assert.deepEqual(run('2026-01-15', 2, { frequency: 'custom', intervalValue: 2, intervalUnit: 'week' }), ['2026-01-29', '2026-02-12']);
+});
+
+test('Ein von Hand verschobener Termin setzt die Serie vom gewählten Tag aus fort', () => {
+  assert.equal(nextScheduleDate('2026-01-15', { frequency: 'monthly', startDate: '2026-01-01' }), '2026-02-15');
+  assert.equal(nextScheduleDate('2026-01-30', { frequency: 'monthly' }), '2026-02-28');
 });
