@@ -46,7 +46,8 @@ test('digestDecision: sendet einmal je Tag ab der eingestellten Stunde', () => {
   assert.equal(digestDecision(base, { day: '2026-09-18', hour: 8 }), 'send');
   assert.equal(digestDecision(base, { day: '2026-09-18', hour: 22 }), 'send');
   assert.equal(digestDecision({ ...base, last_digest_day: '2026-09-18' }, { day: '2026-09-18', hour: 9 }), 'already_sent');
-  assert.equal(digestDecision({ ...base, last_digest_day: new Date('2026-09-17T00:00:00Z') }, { day: '2026-09-18', hour: 9 }), 'send');
+  assert.equal(digestDecision({ ...base, last_digest_day: new Date(2026, 8, 18) }, { day: '2026-09-18', hour: 9 }), 'already_sent');
+  assert.equal(digestDecision({ ...base, last_digest_day: new Date(2026, 8, 17) }, { day: '2026-09-18', hour: 9 }), 'send');
 });
 
 test('renderSystemEmail escaped Inhalte und liefert Text- und HTML-Fassung ohne Bilder', () => {

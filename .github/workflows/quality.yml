@@ -85,7 +85,9 @@ jobs:
 
       - name: Shell-Skripte und Archiv-Provenienz prüfen
         run: |
-          bash -n deploy-instance.sh manage-instances.sh scripts/*.sh deploy/*.sh
+          for script in deploy-instance.sh manage-instances.sh scripts/*.sh deploy/*.sh; do
+            bash -n "$script"
+          done
           bash manage-instances.sh help > /dev/null
           archived_commit="$(git archive --format=tar HEAD BUILD_COMMIT | tar -xOf - BUILD_COMMIT | tr -d '[:space:]')"
           test "$archived_commit" = "$GITHUB_SHA"

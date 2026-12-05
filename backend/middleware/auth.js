@@ -119,15 +119,6 @@ export function hasPermission(auth, permission) {
   return auth.role === 'member' && permission === 'data.write';
 }
 
-export function requirePermission(permission) {
-  return (req, res, next) => {
-    if (!hasPermission(req.auth, permission)) {
-      return res.status(403).json({ error: 'Keine Berechtigung für diese Aktion', code: 'FORBIDDEN' });
-    }
-    return next();
-  };
-}
-
 export function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.auth || !roles.includes(req.auth.role)) {

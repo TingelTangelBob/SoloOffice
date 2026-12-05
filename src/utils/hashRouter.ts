@@ -16,7 +16,8 @@ type SettingsTab = SettingsArea;
 function normalizePageState(page: string, filter?: string, searchTerm?: string, invoiceId?: string, jobSeriesId?: string): PageState {
   if (page === 'receipts') return { page: 'documents', filter: filter || 'receipts', searchTerm };
   if (page === 'incoming-e-invoices') return { page: 'documents', filter: filter || 'incoming', searchTerm };
-  return { page, filter, searchTerm, quoteId: page === 'quote-editor' ? filter : undefined, invoiceId, jobSeriesId };
+  const quoteId = page === 'quote-editor' && filter !== 'new' ? filter : undefined;
+  return { page, filter, searchTerm, quoteId, invoiceId, jobSeriesId };
 }
 
 function readSettingsTab(url: URL): SettingsTab | undefined {

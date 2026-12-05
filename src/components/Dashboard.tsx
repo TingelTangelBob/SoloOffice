@@ -1,7 +1,7 @@
 import React, { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { statusDotClass, statusLabel } from '../utils/statusDisplay';
 import logger from '../utils/logger';
-import { Banknote, Briefcase, CalendarDays, ChevronRight, FileCheck, FilePlus2, FileText, GraduationCap, Import, MoreHorizontal, Send, SlidersHorizontal, Upload, Users, Wallet } from 'lucide-react';
+import { Banknote, Briefcase, CalendarDays, ChevronRight, FileCheck, FilePlus2, FileScan, FileText, GraduationCap, Import, MoreHorizontal, Send, SlidersHorizontal, Users, Wallet } from 'lucide-react';
 import { useCustomers } from '../context/CustomerContext';
 import { useInvoices } from '../context/InvoiceContext';
 import { useJobs } from '../context/JobContext';
@@ -729,7 +729,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
    * ------------------------------------------------------------------ */
   const quickActions: Record<DashboardQuickItemId, { label: string; ariaLabel: string; description: string; icon: ReactNode; available: boolean; onClick: () => void }> = {
     'quick-invoice': { label: 'Rechnung schreiben', ariaLabel: 'Neue Rechnung schreiben', description: 'Neue Rechnung anlegen', icon: <FileText className="h-7 w-7" />, available: true, onClick: () => onNavigate('invoices', 'new') },
-    'quick-receipt': { label: 'Beleg hochladen', ariaLabel: 'Beleg hochladen', description: 'Beleg hochladen und auslesen', icon: <Upload className="h-7 w-7" />, available: true, onClick: () => onNavigate('documents', 'receipts') },
+    'quick-receipt': { label: 'Belege öffnen', ariaLabel: 'Belege öffnen', description: 'Belege ansehen und hochladen', icon: <FileScan className="h-7 w-7" />, available: true, onClick: () => onNavigate('documents') },
     'quick-customer': { label: terminology.entity.newLabel, ariaLabel: terminology.entity.newLabel, description: `${terminology.entity.singular} anlegen`, icon: <Users className="h-7 w-7" />, available: true, onClick: () => onNavigate('customers', 'new') },
     'quick-course': { label: terminology.work.newLabel, ariaLabel: `Neuen ${terminology.work.singular} anlegen`, description: `${terminology.work.singular} anlegen`, icon: <Briefcase className="h-7 w-7" />, available: jobsEnabled, onClick: () => onNavigate('jobs', 'new') },
     'quick-quote': { label: 'Angebot schreiben', ariaLabel: 'Neues Angebot schreiben', description: 'Neues Angebot anlegen', icon: <FileCheck className="h-7 w-7" />, available: quotesEnabled, onClick: () => onNavigate('quote-editor') },
@@ -1634,7 +1634,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             ) : (
               <DashboardEmptyState variant="receipts" title="Noch keine Belege"
                 description="Hochgeladene Belege werden lokal ausgelesen und erscheinen hier."
-                action={{ label: 'Beleg hochladen', onClick: () => onNavigate('documents', 'receipts') }} />
+                action={{ label: 'Belege öffnen', onClick: () => onNavigate('documents') }} />
             )}
             <MetricCardFooterAction onClick={() => onNavigate('documents', 'receipts')}>Alle Belege</MetricCardFooterAction>
           </MetricCard>

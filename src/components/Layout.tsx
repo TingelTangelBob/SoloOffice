@@ -514,7 +514,7 @@ export function Layout({ children, currentPage, onPageChange }: LayoutProps) {
   ];
 
   const normalizedSearchQuery = searchQuery.trim().toLocaleLowerCase('de-DE');
-  const searchResults: SearchResult[] = normalizedSearchQuery
+  const searchResults: SearchResult[] = !pageSearch && normalizedSearchQuery
     ? [
         ...allNavItems
           .filter((item) => item.label.toLocaleLowerCase('de-DE').includes(normalizedSearchQuery))

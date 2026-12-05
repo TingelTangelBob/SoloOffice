@@ -295,6 +295,11 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const [dialogEntry, setDialogEntry] = useState<EuerEntry | null | undefined>(undefined);
   const [quickExpenseMonth, setQuickExpenseMonth] = useState<number | null>(null);
   const isQuickExpense = quickExpenseMonth !== null && !dialogEntry;
+  const quickExpenseDates = quickExpenseMonth === null ? null : {
+    label: `${monthLabel(locale, year, quickExpenseMonth)} ${year}`,
+    firstDay: new Date(Date.UTC(year, quickExpenseMonth, 1)).toISOString().slice(0, 10),
+    lastDay: new Date(Date.UTC(year, quickExpenseMonth + 1, 0)).toISOString().slice(0, 10),
+  };
   const [draft, setDraft] = useState<EntryDraft>(emptyDraft());
   const [incomeSources, setIncomeSources] = useState<IncomeSource[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
@@ -914,6 +919,10 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     const taxRate = parseLocalizedNumber(draft.taxRate, locale, company?.numberFormat);
     if (!draft.entryDate || !draft.description.trim() || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
       setError('Bitte Datum, Beschreibung, Betrag und MwSt.-Satz prüfen.');
+      return;
+    }
+    if (quickExpenseDates && (draft.entryDate < quickExpenseDates.firstDay || draft.entryDate > quickExpenseDates.lastDay)) {
+      setError(`Das Zahlungsdatum muss im gewählten Monat liegen (${quickExpenseDates.label}).`);
       return;
     }
     if (!dialogEntry && draft.sourceType !== 'invoice_payment' && draft.sourceType !== 'vat_payment' && !company?.isSmallBusiness && !draft.vatFields.vatTreatment) { setError('Bitte die Umsatzsteuer-Behandlung auswählen.'); return; }
@@ -1650,7 +1659,18 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
                 {!isQuickExpense && <h3 id="euer-entry-data-title" className="mb-3 text-base font-semibold text-gray-900">Buchungsdaten</h3>}
                 <div className="grid gap-4 sm:grid-cols-2">
                   {!isQuickExpense && <label className="text-base font-medium text-gray-700">Art<select disabled={dialogEntry?.sourceType === 'invoice_payment'} value={draft.entryType} onChange={event => { const entryType = event.target.value as EuerEntryType; setDraft(current => ({ ...current, entryType, category: entryType === 'income' ? 'other_income' : current.category === 'other_income' ? 'office' : current.category })); }} className="form-input mt-1 w-full"><option value="expense">Ausgabe</option><option value="income">Einnahme</option></select></label>}
-                  <label className="text-base font-medium text-gray-700">{draft.sourceType === 'invoice_payment' ? 'Zahlungsdatum' : 'Datum'}<input required type="date" value={draft.entryDate} onChange={event => setDraft(current => ({ ...current, entryDate: event.target.value }))} className="form-input mt-1 w-full" /></label>
+                  <label className="text-base font-medium text-gray-700">
+                    {quickExpenseDates ? `Zahlungsdatum · ${quickExpenseDates.label}` : draft.sourceType === 'invoice_payment' ? 'Zahlungsdatum' : 'Datum'}
+                    <input
+                      required
+                      type="date"
+                      min={quickExpenseDates?.firstDay}
+                      max={quickExpenseDates?.lastDay}
+                      value={draft.entryDate}
+                      onChange={event => setDraft(current => ({ ...current, entryDate: event.target.value }))}
+                      className="form-input mt-1 w-full"
+                    />
+                  </label>
                   <label className="text-base font-medium text-gray-700 sm:col-span-2">Beschreibung<input required value={draft.description} onChange={event => setDraft(current => ({ ...current, description: event.target.value, category: current.entryType === 'expense' && (current.category === 'office' || current.category === 'other_expense') ? suggestCategory(event.target.value) : current.category }))} className="form-input mt-1 w-full" placeholder="z. B. Büromaterial" /></label>
                   <label className="text-base font-medium text-gray-700">Kategorie<select value={draft.category} onChange={event => setDraft(current => ({ ...current, category: event.target.value as EuerEntryCategory }))} className="form-input mt-1 w-full">{(draft.entryType === 'income' ? [draft.sourceType === 'invoice_payment' ? 'operating_income' : 'other_income'] : expenseCategories).map(category => <option key={category} value={category}>{categoryLabels[category as EuerEntryCategory]}</option>)}</select></label>
                   {draft.entryType === 'expense' && draft.sourceType !== 'invoice_payment' && draft.sourceType !== 'correction' && receiptOptions.length > 0 && (

@@ -46,7 +46,7 @@ export function HintPanel({ icon: Icon, title, count, summary, tone = 'info', de
             </p>
             {summary && <p className="hint-panel-text">{summary}</p>}
           </div>
-          {action && <div className="ml-auto flex shrink-0 items-center self-center">{action}</div>}
+          {action && <div className="hint-panel-action">{action}</div>}
           {onDismiss && (
             <button type="button" onClick={onDismiss} className="hint-panel-dismiss" aria-label="Hinweis schließen">
               <X className="h-4 w-4 shrink-0" aria-hidden="true" />

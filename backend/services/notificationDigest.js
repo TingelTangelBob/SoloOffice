@@ -1,5 +1,6 @@
 import { pool, query } from '../database.js';
 import { runWithRequestContext } from '../utils/requestContext.js';
+import { assertDateOnly } from '../shared/recurrence.js';
 import { sendSystemEmail } from './emailService.js';
 import { systemMails } from './emailTemplates.js';
 import logger from '../utils/logger.js';
@@ -92,7 +93,7 @@ export function localClock(now, timeZone) {
 export function digestDecision(settings, { day, hour }) {
   const active = settings.jobs_completed || settings.invoice_drafts || settings.invoices_overdue;
   if (!active) return 'disabled';
-  const lastDay = settings.last_digest_day ? String(settings.last_digest_day).slice(0, 10) : null;
+  const lastDay = settings.last_digest_day ? assertDateOnly(settings.last_digest_day) : null;
   if (lastDay === day) return 'already_sent';
   if (hour < Number(settings.digest_hour)) return 'too_early';
   return 'send';

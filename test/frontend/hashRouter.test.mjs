@@ -74,3 +74,11 @@ test('Query-Anteil im Hash (Rückkehr von Stripe) gehört nicht zum Bereichsname
   assert.equal(readPageState(new URL('https://app.example.test/#settings/billing/tarif?checkout=cancelled')).searchTerm, 'tarif');
   assert.equal(readPageState(new URL('https://app.example.test/#settings?x=1')).page, 'settings');
 });
+
+test('Ein neues Angebot für einen Kunden wird von einem bestehenden Angebot unterschieden', () => {
+  const newQuote = readPageState(new URL('https://app.example.test/#quote-editor/new/kunde-1'));
+  assert.equal(newQuote.filter, 'new');
+  assert.equal(newQuote.searchTerm, 'kunde-1');
+  assert.equal(newQuote.quoteId, undefined);
+  assert.equal(readPageState(new URL('https://app.example.test/#quote-editor/angebot-1')).quoteId, 'angebot-1');
+});

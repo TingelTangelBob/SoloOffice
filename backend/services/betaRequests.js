@@ -31,7 +31,6 @@ export const BETA_REQUEST_KINDS = Object.freeze({
   warteliste: 'Warteliste für das gehostete SoloOffice',
 });
 export const BETA_REQUEST_USAGE = Object.freeze({ allein: 'allein', team: 'im Team' });
-export const BETA_STATUS = Object.freeze(['offen', 'angenommen', 'abgelehnt']);
 export const BETA_PAGE_SIZE = 200;
 const CONFIRMATION_WINDOW_HOURS = 24;
 
