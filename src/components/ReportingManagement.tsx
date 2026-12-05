@@ -341,7 +341,7 @@ export function ReportingManagement({ onNavigate }: ReportingManagementProps) {
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <label htmlFor="reporting-year" className="block text-xs font-medium text-gray-600">Jahr</label>
-            <selec
+            <select
               id="reporting-year"
               value={selectedYear}
               onChange={(e) => setSelectedYear(parseInt(e.target.value))}
@@ -684,7 +684,7 @@ export function ReportingManagement({ onNavigate }: ReportingManagementProps) {
                 <label className="block text-xs font-medium text-gray-700 mb-1">
                   Von Datum
                 </label>
-                <inpu
+                <input
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
@@ -695,7 +695,7 @@ export function ReportingManagement({ onNavigate }: ReportingManagementProps) {
                 <label className="block text-xs font-medium text-gray-700 mb-1">
                   Bis Datum
                 </label>
-                <inpu
+                <input
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
@@ -706,7 +706,7 @@ export function ReportingManagement({ onNavigate }: ReportingManagementProps) {
                 <label className="block text-xs font-medium text-gray-700 mb-1">
                   {terminology.entity.singular}
                 </label>
-                <selec
+                <select
                   value={selectedCustomer}
                   onChange={(e) => setSelectedCustomer(e.target.value)}
                   className="form-input form-input-compact text-sm"
