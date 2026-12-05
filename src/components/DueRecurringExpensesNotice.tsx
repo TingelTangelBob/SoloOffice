@@ -4,6 +4,7 @@ import type { RecurringExpenseRun } from '../types/finance';
 import { financeApi } from '../services/financeApi';
 import { useAuth } from '../context/AuthContext';
 import { useCompany } from '../context/CompanyContext';
+import { calendarToday } from '../../backend/shared/calendarToday.js';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { HintPanel } from './HintPanel';
 
@@ -13,11 +14,12 @@ interface Props {
   onSettled?: () => void;
   onActiveChange?: (active: boolean) => void;
 }
-const today = () => new Date().toISOString().slice(0, 10);
 
 export function DueRecurringExpensesNotice({ onBooked, onSettled, onActiveChange }: Props) {
   const { workspace, can } = useAuth();
   const { company } = useCompany();
+  const timeZone = company?.timeZone;
+  const today = useCallback(() => calendarToday(timeZone), [timeZone]);
   const workspaceId = workspace?.id ?? null;
   const canWrite = can('data.write');
   const [dueRuns, setDueRuns] = useState<RecurringExpenseRun[]>([]);
@@ -48,7 +50,7 @@ export function DueRecurringExpensesNotice({ onBooked, onSettled, onActiveChange
       setError('');
     } catch (e) { if (version.current === current && activeWorkspace.current === workspaceId) setError(e instanceof Error ? e.message : 'Fällige Fixkosten konnten nicht geladen werden.'); }
     finally { if (version.current === current) onSettledRef.current?.(); }
-  }, [workspaceId]);
+  }, [workspaceId, today]);
 
   useLayoutEffect(() => {
     setDueRuns([]); setNames(new Map()); setPaidDates({}); setError(''); setGenerationError(''); setBusy('');
@@ -70,7 +72,7 @@ export function DueRecurringExpensesNotice({ onBooked, onSettled, onActiveChange
     };
     void ensureRuns();
     return () => { cancelled = true; version.current += 1; };
-  }, [workspaceId, canWrite, load]);
+  }, [workspaceId, canWrite, load, today]);
 
   useEffect(() => {
     const refresh = () => { void load(); };
