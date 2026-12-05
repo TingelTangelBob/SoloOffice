@@ -1122,28 +1122,37 @@ export function Dashboard({ onNavigate }: DashboardProps) {
           </MetricCard>
         );
 
-      case 'recent-invoices':
+      case 'recent-invoices': {
+        const invoiceSize = dashboardItemSize(layout.items.find(item => item.id === 'recent-invoices') ?? { id: 'recent-invoices', visible: true });
+        const narrowInvoices = DASHBOARD_SIZE_SPANS[invoiceSize] <= 6;
         return (
           <MetricCard>
-            <MetricCardHeader>
-              <div className="min-w-0">
-                <MetricCardTitle>Aktuelle Rechnungen</MetricCardTitle>
-                <MetricCardDescription className="mt-1">Die fünf neuesten Rechnungen nach Rechnungsdatum</MetricCardDescription>
+            <MetricCardHeader bordered>
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="shrink-0 rounded-lg bg-primary-custom/10 p-2 text-primary-custom">
+                  <FileText className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <MetricCardTitle>Aktuelle Rechnungen</MetricCardTitle>
+                  <MetricCardDescription className="mt-1">Die fünf neuesten Rechnungen nach Rechnungsdatum</MetricCardDescription>
+                </div>
               </div>
+              <MetricBadge tone="neutral">{periodInvoices.length}</MetricBadge>
             </MetricCardHeader>
 
             {recentInvoices.length > 0 ? (
               <>
-                {/* Tabelle ab Tablet */}
-                <div className="hidden w-full max-w-full overflow-x-auto tablet:block">
-                  <table className="w-full min-w-[700px] border-t border-gray-200">
+                {/* Tabelle ab Tablet, bei halber Kachelbreite erst ab 2xl (sonst Kartenliste) */}
+                <div className={`hidden w-full max-w-full overflow-x-auto ${narrowInvoices ? '2xl:block' : 'tablet:block'}`}>
+                  <table className="w-full">
                     <thead>
                       <tr className="border-b border-gray-200">
-                        <th scope="col" className="whitespace-nowrap px-3 py-2 pl-4 text-left text-xs font-medium text-gray-500 lg:pl-6">Datum</th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2 text-left text-xs font-medium text-gray-500">Rechnung</th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2 text-left text-xs font-medium text-gray-500">{terminology.entity.singular}</th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2 text-right text-xs font-medium text-gray-500">Betrag</th>
-                        <th scope="col" className="sticky right-0 z-20 w-14 bg-white px-2 py-2 text-left text-xs font-medium text-gray-500 2xl:w-44 2xl:px-3">
+                        <th scope="col" className="w-px whitespace-nowrap px-3 py-2 pl-4 text-left text-xs font-medium text-gray-500 lg:pl-6">Datum</th>
+                        <th scope="col" className="w-px whitespace-nowrap px-3 py-2 text-left text-xs font-medium text-gray-500">Rechnung</th>
+                        <th scope="col" className="px-3 py-2 text-left text-xs font-medium text-gray-500">{terminology.entity.singular}</th>
+                        <th scope="col" className="w-px whitespace-nowrap px-3 py-2 text-right text-xs font-medium text-gray-500">Betrag</th>
+                        <th scope="col" className="w-px whitespace-nowrap px-3 py-2 text-right text-xs font-medium text-gray-500">Status</th>
+                        <th scope="col" className="sticky right-0 z-20 w-px bg-white px-2 py-2 pr-4 text-left text-xs font-medium text-gray-500 lg:pr-6">
                           <span className="sr-only">Aktionen</span>
                         </th>
                       </tr>
@@ -1160,25 +1169,25 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                             {formatDate(invoice.issueDate, locale, company?.dateFormat)}
                           </td>
                           <td className="whitespace-nowrap px-3 py-2">
-                            <span className="inline-flex items-center gap-2">
-                              <span className="rounded border border-gray-200 bg-gray-50 px-1.5 py-px font-mono text-xs font-medium text-primary-custom">
-                                {invoice.invoiceNumber}
-                              </span>
-                              <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
-                                <span className={`h-2 w-2 shrink-0 rounded-full ${getStatusDotColor(invoice.status)}`} aria-hidden="true" />
-                                {getStatusLabel(invoice.status)}
-                              </span>
+                            <span className="rounded border border-gray-200 bg-gray-50 px-1.5 py-px font-mono text-xs font-medium text-primary-custom">
+                              {invoice.invoiceNumber}
                             </span>
                           </td>
-                          <td className="max-w-[220px] truncate px-3 py-2 text-xs text-gray-700">
+                          <td className="max-w-0 truncate px-3 py-2 text-xs text-gray-700">
                             {invoice.customerName}
                           </td>
                           <td className="whitespace-nowrap px-3 py-2 text-right text-xs font-medium text-gray-900 tabular-nums">
                             {money(invoice.total)}
                           </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right">
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs font-medium text-gray-700">
+                              <span className={`h-2 w-2 shrink-0 rounded-full ${getStatusDotColor(invoice.status)}`} aria-hidden="true" />
+                              {getStatusLabel(invoice.status)}
+                            </span>
+                          </td>
                           {/* Eine Zeile hat höchstens eine Aktion. Ein Drei-Punkte-Menü
                               würde bei bezahlten Rechnungen leer aufklappen. */}
-                          <td className="sticky right-0 z-10 w-14 whitespace-nowrap bg-white px-2 py-2">
+                          <td className="sticky right-0 z-10 w-px whitespace-nowrap bg-white px-2 py-2 pr-4 lg:pr-6">
                             <div
                               className="flex items-center justify-end gap-1"
                               onClick={(e: React.MouseEvent) => e.stopPropagation()}
@@ -1219,8 +1228,8 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                   </table>
                 </div>
 
-                {/* Karten unterhalb von Tablet */}
-                <div className="border-t border-gray-200 tablet:hidden">
+                {/* Karten, wo die Tabelle nicht angezeigt wird */}
+                <div className={`border-t border-gray-200 ${narrowInvoices ? '2xl:hidden' : 'tablet:hidden'}`}>
                   {recentInvoices.map((invoice) => (
                     <div
                       key={invoice.id}
@@ -1296,6 +1305,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             )}
           </MetricCard>
         );
+      }
 
       case 'course-series':
         return (
