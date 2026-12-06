@@ -1482,5 +1482,5 @@ export interface SignupPlan { id: string; name: string; description: string; pri
 export interface SignupConfig { registrationMode: string; inviteRequired: boolean; stripeConfigured: boolean; betaSignupEnabled?: boolean; betaSignupAvailable?: boolean; plans: SignupPlan[] }
 export interface SignupStartPayload { email: string; name: string; planId?: string; inviteToken?: string; referralToken?: string; acceptTerms: boolean; acceptPrivacy: boolean }
 export type SignupServerState = 'awaiting_payment' | 'creating_workspace' | 'invitation_sent' | 'failed'
-export interface SignupVerifyResult { verified: boolean; next: 'checkout' | 'workspace' | 'awaiting_access'; url?: string; statusToken?: string; statusTokenExpiresInSeconds?: number }
-export interface SignupStatusResult { state: SignupServerState; url?: string; checkoutError?: boolean }
+export interface SignupVerifyResult { verified: boolean; next: 'checkout' | 'workspace' | 'awaiting_access' | 'setup' | 'login'; setupLink?: string; url?: string; statusToken?: string; statusTokenExpiresInSeconds?: number }
+export interface SignupStatusResult { state: SignupServerState; setupLink?: string; url?: string; checkoutError?: boolean }

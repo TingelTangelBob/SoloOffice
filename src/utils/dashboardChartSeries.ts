@@ -3,12 +3,15 @@ import type { RevenueChartOverlay, RevenuePoint } from '../components/RevenueAre
 import { aggregateRevenue, type DashboardRevenueRecord } from './dashboardMetrics';
 import type { DashboardPreferences } from './dashboardPreferences';
 import { TAX_TEXTS } from '../../backend/shared/taxTexts.js';
+import { buildAllTimeSeries, buildYearSeries, type DatedAmount } from './dashboardTimeSeries';
 
 export interface RevenueSeriesContext {
   preferences: DashboardPreferences;
   allYears: boolean;
   year: number | 'all';
   records: DashboardRevenueRecord[];
+  /** Ausgaben nach Zahlungsdatum (Zufluss-Abfluss-Prinzip wie in der EÜR), Teilzahlungen einzeln. */
+  expenseRecords?: DatedAmount[];
   locale: string;
   forecast?: ForecastResult | null;
   taxesEnabled?: boolean;
@@ -107,7 +110,32 @@ function activeSeries(id: string, preference: keyof DashboardPreferences, isPriv
   };
 }
 
+/** Ausgabenlinie: gleiche Achse und Auflösung wie der Umsatz, damit beide Linien vergleichbar sind. */
+function buildExpenseOverlay({ allYears, year, records, expenseRecords = [], locale, preferences }: RevenueSeriesContext): RevenueChartOverlay | null {
+  if (!preferences.showExpenses) return null;
+  const points = allYears || year === 'all'
+    ? buildAllTimeSeries([records, expenseRecords], preferences.chartResolution, locale).series[1]
+    : buildYearSeries(expenseRecords, year, locale);
+  if (!points.some(point => point.value !== 0)) return null;
+  return {
+    key: 'expenses',
+    label: 'Ausgaben',
+    points,
+    kind: 'line',
+    dashed: false,
+    color: '#e11d48',
+    tooltip: 'Ausgaben nach Zahlungsdatum aus der EÜR (brutto, Teilzahlungen einzeln), wie in der EÜR gebucht.',
+  };
+}
+
 export const REVENUE_CHART_SERIES: RevenueSeriesDefinition[] = [
+  {
+    id: 'expenses', group: 'comparison', menuLabel: 'Ausgaben im Diagramm',
+    unavailableReason: () => null,
+    isActive: preferences => preferences.showExpenses,
+    toggle: preferences => ({ ...preferences, showExpenses: !preferences.showExpenses }),
+    build: buildExpenseOverlay,
+  },
   {
     id: 'previous-period', group: 'comparison', menuLabel: 'Mit Vorzeitraum vergleichen',
     unavailableReason: ({ allYears }) => allYears ? 'Für den gesamten Zeitraum gibt es keinen einzelnen Vorzeitraum.' : null,

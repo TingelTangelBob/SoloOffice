@@ -12,3 +12,4 @@ export declare function isRecurringExpenseDue(expense: {
   status?: 'active' | 'paused' | 'ended'; pauses?: RecurrencePause[]; intervalCount?: number; intervalValue?: number; interval_value?: number;
   intervalUnit?: string; interval_unit?: string;
 }, dueDate: string): boolean;
+export declare function nextScheduleDate(dateValue: string, schedule: { frequency?: string; intervalValue?: number | null; intervalUnit?: string | null; startDate?: string | null }): string;

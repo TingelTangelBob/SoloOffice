@@ -54,7 +54,7 @@ test('Warteseite: Zahlung, Einrichtung, Einladung verschickt', () => {
   assert.equal(waitView(state).heading, 'Ihr Arbeitsbereich wird eingerichtet');
   state = nextWaitState(state, { type: 'response', state: 'invitation_sent' });
   assert.equal(state.phase, 'done');
-  assert.match(waitView(state).message, /E-Mail mit einem Link zum Einrichten Ihres Zugangs/);
+  assert.match(waitView(state).message, /Bestätigungslink aus Ihrer E-Mail erneut/);
   assert.equal(nextPollDelay(state, 0), null);
   // Ein beendeter Zustand bleibt.
   assert.equal(nextWaitState(state, { type: 'response', state: 'failed' }), state);
@@ -66,7 +66,7 @@ test('Warteseite: failed, Zeitablauf, Token abgelaufen, wiederholte Netzfehler',
   assert.equal(nextWaitState(initialWaitState, { type: 'tick', elapsedMs: POLL_MAX_MS - 1 }).phase, 'polling');
   const timeout = nextWaitState(initialWaitState, { type: 'tick', elapsedMs: POLL_MAX_MS });
   assert.equal(timeout.phase, 'timeout');
-  assert.match(waitView(timeout).message, /Support/);
+  assert.match(waitView(timeout).message, /Bestätigungslink aus Ihrer E-Mail erneut/);
   assert.equal(nextWaitState(initialWaitState, { type: 'error', status: 404 }).phase, 'expired');
   let state = initialWaitState;
   for (let i = 0; i < 4; i += 1) state = nextWaitState(state, { type: 'error', status: 502 });

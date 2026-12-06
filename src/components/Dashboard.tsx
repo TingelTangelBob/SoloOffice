@@ -1,7 +1,7 @@
 import React, { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { statusDotClass, statusLabel } from '../utils/statusDisplay';
 import logger from '../utils/logger';
-import { Banknote, Briefcase, CalendarDays, ChevronRight, FileCheck, FilePlus2, FileText, GraduationCap, Import, MoreHorizontal, Send, SlidersHorizontal, Upload, Users, Wallet } from 'lucide-react';
+import { Banknote, Briefcase, CalendarDays, ChevronRight, FileCheck, FilePlus2, FileScan, FileText, GraduationCap, Import, MoreHorizontal, Send, SlidersHorizontal, Users, Wallet } from 'lucide-react';
 import { useCustomers } from '../context/CustomerContext';
 import { useInvoices } from '../context/InvoiceContext';
 import { useJobs } from '../context/JobContext';
@@ -73,6 +73,10 @@ import { RevenueAreaChart, type RevenuePoint } from './RevenueAreaChart';
 import { DashboardMonthSelector } from './DashboardMonthSelector';
 import { MonthlyRevenueChart, type MonthlyRevenueComparisonRow } from './MonthlyRevenueChart';
 import { IncomeExpenseChart } from './IncomeExpenseChart';
+import { CategoryBreakdownList } from './CategoryBreakdownList';
+import { ChartResolutionSelect } from './ChartResolutionSelect';
+import { euerCategoryLabels } from '../utils/euerCategories';
+import { breakdownByCategory, buildAllIncomeExpensePoints, buildAllTimeSeries, entriesToRecords, limitCategoryRows } from '../utils/dashboardTimeSeries';
 import { DashboardEmptyState } from './DashboardEmptyState';
 import { DashboardEditItem, DashboardEditToolbar, DashboardSortableGroup } from './DashboardEditMode';
 import { FloatingInfoTooltip } from './InfoTooltip';
@@ -556,7 +560,12 @@ export function Dashboard({ onNavigate }: DashboardProps) {
     const records = year === 'all' ? revenueRecords : revenueRecords.filter(record => record.date.getFullYear() === year);
     return preferences.monthView ? filterDashboardRecordsByMonth(records, selectedMonth, record => record.date) : records;
   };
-  const annualRevenuePoints = aggregateRevenue(revenueRecords, allYears ? 'all' : selectedPeriodYear, locale);
+  // Ausgaben nach Zahlungsdatum wie in der EÜR (Teilzahlungen einzeln). „Gesamter Zeitraum“ wählt die Auflösung
+  // (Monate, Quartale, Jahre) nach der Länge des Zeitraums, Umsatz und Ausgaben teilen sich dieselbe Achse.
+  const expenseRecords = entriesToRecords(euerEntries, 'expense');
+  const allTimeSeries = allYears ? buildAllTimeSeries([revenueRecords, expenseRecords], preferences.chartResolution, locale) : null;
+  const annualRevenuePoints = allTimeSeries ? allTimeSeries.series[0] : aggregateRevenue(revenueRecords, selectedPeriodYear, locale);
+  const resolvedResolution = allTimeSeries?.resolution ?? 'month';
   const revenuePoints = preferences.monthView ? filterDashboardPointsByMonth(annualRevenuePoints, selectedMonth) : annualRevenuePoints;
   const previousPoints = !allYears && preferences.comparePrevious
     ? aggregateRevenue(revenueRecords, Number(dashboardYear) - 1, locale) : [];
@@ -637,7 +646,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
   const comparisonYearForecast = comparisonYear === selectedPeriodYear
     ? yearForecast
     : comparisonForecast && comparisonForecast.year === comparisonYear && comparisonForecast.profileComplete ? comparisonForecast : null;
-  const seriesContext = { preferences, allYears, year: periodYear, records: revenueRecords, locale, forecast: yearForecast, taxesEnabled };
+  const seriesContext = { preferences, allYears, year: periodYear, records: revenueRecords, expenseRecords, locale, forecast: yearForecast, taxesEnabled };
   const unavailableSeries = new Map(REVENUE_CHART_SERIES.map(series => [series.id,
     series.group === 'levies' && includeUnpaidInvoices
       ? 'Die Umsatzreihe mit offenen Rechnungen wird nicht mit Zahlungs- und Forecastwerten kombiniert.'
@@ -678,7 +687,16 @@ export function Dashboard({ onNavigate }: DashboardProps) {
     };
   })];
   const openInvoices = summarizeOpenInvoices(periodInvoices, euerEntries, today);
-  const incomeExpenseBase = summarizeIncomeExpense({ invoices, euerEntries, year: periodYear, locale });
+  const incomeExpenseBase = allYears ? (() => {
+    const { points } = buildAllIncomeExpensePoints(euerEntries, preferences.chartResolution, locale);
+    const income = Math.round(points.reduce((sum, point) => sum + point.income, 0) * 100) / 100;
+    const expenses = Math.round(points.reduce((sum, point) => sum + point.expenses, 0) * 100) / 100;
+    return { points, income, expenses, result: Math.round((income - expenses) * 100) / 100 };
+  })() : summarizeIncomeExpense({ invoices, euerEntries, year: periodYear, locale });
+  // Kategorien im gewählten Zeitraum: EÜR-Jahr, in der Monatsansicht der Zahlungsmonat.
+  const categoryPeriod = { year: periodYear, month: preferences.monthView ? selectedMonth : null } as const;
+  const incomeCategories = breakdownByCategory(euerEntries, { entryType: 'income', ...categoryPeriod, labels: euerCategoryLabels, fallbackLabel: 'Sonstige Einnahmen' });
+  const expenseCategories = breakdownByCategory(euerEntries, { entryType: 'expense', ...categoryPeriod, labels: euerCategoryLabels, fallbackLabel: 'Sonstige Betriebsausgaben' });
   const incomeExpense = preferences.monthView ? (() => {
     const point = incomeExpenseBase.points.find(item => item.key === selectedMonth);
     const selected = point ? [point] : [];
@@ -711,7 +729,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
    * ------------------------------------------------------------------ */
   const quickActions: Record<DashboardQuickItemId, { label: string; ariaLabel: string; description: string; icon: ReactNode; available: boolean; onClick: () => void }> = {
     'quick-invoice': { label: 'Rechnung schreiben', ariaLabel: 'Neue Rechnung schreiben', description: 'Neue Rechnung anlegen', icon: <FileText className="h-7 w-7" />, available: true, onClick: () => onNavigate('invoices', 'new') },
-    'quick-receipt': { label: 'Beleg hochladen', ariaLabel: 'Beleg hochladen', description: 'Beleg hochladen und auslesen', icon: <Upload className="h-7 w-7" />, available: true, onClick: () => onNavigate('documents', 'receipts') },
+    'quick-receipt': { label: 'Belege öffnen', ariaLabel: 'Belege öffnen', description: 'Belege ansehen und hochladen', icon: <FileScan className="h-7 w-7" />, available: true, onClick: () => onNavigate('documents') },
     'quick-customer': { label: terminology.entity.newLabel, ariaLabel: terminology.entity.newLabel, description: `${terminology.entity.singular} anlegen`, icon: <Users className="h-7 w-7" />, available: true, onClick: () => onNavigate('customers', 'new') },
     'quick-course': { label: terminology.work.newLabel, ariaLabel: `Neuen ${terminology.work.singular} anlegen`, description: `${terminology.work.singular} anlegen`, icon: <Briefcase className="h-7 w-7" />, available: jobsEnabled, onClick: () => onNavigate('jobs', 'new') },
     'quick-quote': { label: 'Angebot schreiben', ariaLabel: 'Neues Angebot schreiben', description: 'Neues Angebot anlegen', icon: <FileCheck className="h-7 w-7" />, available: quotesEnabled, onClick: () => onNavigate('quote-editor') },
@@ -730,6 +748,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
     'course-series': { label: seriesTitle, description: 'Regelmäßige Termine im Überblick', available: jobsEnabled },
     'open-invoices': { label: 'Offene Posten', description: 'Offene und überfällige Rechnungen zum heutigen Tag', available: true },
     'income-expense': { label: 'Einnahmen und Ausgaben', description: 'Einnahmen und Ausgaben aus der EÜR im Zeitraum', available: true },
+    'category-stats': { label: 'Kategorien', description: 'Einnahmen und Ausgaben nach EÜR-Kategorie im Zeitraum', available: true },
     'upcoming-jobs': { label: 'Nächste Termine', description: 'Die nächsten geplanten Termine ab heute', available: jobsEnabled },
     'open-quotes': { label: 'Offene Angebote', description: 'Versendete Angebote ohne Antwort', available: quotesEnabled },
     'unbilled-jobs': { label: 'Noch nicht abgerechnet', description: `Abgeschlossene ${terminology.work.plural} ohne Rechnung`, available: jobsEnabled },
@@ -883,6 +902,8 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                   label={preferences.monthView ? `ggü. ${comparisonMonthLabel}` : `ggü. ${Number(dashboardYear) - 1}`}
                 />
               )}
+              {allYears && <ChartResolutionSelect id="dashboard-resolution-revenue" value={preferences.chartResolution} resolved={resolvedResolution}
+                onChange={chartResolution => savePreferences({ ...preferences, chartResolution })} className="shrink-0" />}
             </MetricCardHeader>
             <MetricCardContent className="flex flex-1 flex-col px-2 pb-2 lg:px-4">
               {financialSeriesActive && <p className="px-2 pb-2 text-xs text-gray-500">Diagramm: EÜR-Zahlungen und Prognose. Die Umsatzkennzahl zeigt Rechnungszahlungen.</p>}
@@ -1101,28 +1122,37 @@ export function Dashboard({ onNavigate }: DashboardProps) {
           </MetricCard>
         );
 
-      case 'recent-invoices':
+      case 'recent-invoices': {
+        const invoiceSize = dashboardItemSize(layout.items.find(item => item.id === 'recent-invoices') ?? { id: 'recent-invoices', visible: true });
+        const narrowInvoices = DASHBOARD_SIZE_SPANS[invoiceSize] <= 6;
         return (
           <MetricCard>
-            <MetricCardHeader>
-              <div className="min-w-0">
-                <MetricCardTitle>Aktuelle Rechnungen</MetricCardTitle>
-                <MetricCardDescription className="mt-1">Die fünf neuesten Rechnungen nach Rechnungsdatum</MetricCardDescription>
+            <MetricCardHeader bordered>
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="shrink-0 rounded-lg bg-primary-custom/10 p-2 text-primary-custom">
+                  <FileText className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <MetricCardTitle>Aktuelle Rechnungen</MetricCardTitle>
+                  <MetricCardDescription className="mt-1">Die fünf neuesten Rechnungen nach Rechnungsdatum</MetricCardDescription>
+                </div>
               </div>
+              <MetricBadge tone="neutral">{periodInvoices.length}</MetricBadge>
             </MetricCardHeader>
 
             {recentInvoices.length > 0 ? (
               <>
-                {/* Tabelle ab Tablet */}
-                <div className="hidden w-full max-w-full overflow-x-auto tablet:block">
-                  <table className="w-full min-w-[700px] border-t border-gray-200">
+                {/* Tabelle ab Tablet, bei halber Kachelbreite erst ab 2xl (sonst Kartenliste) */}
+                <div className={`hidden w-full max-w-full overflow-x-auto ${narrowInvoices ? '2xl:block' : 'tablet:block'}`}>
+                  <table className="w-full">
                     <thead>
                       <tr className="border-b border-gray-200">
-                        <th scope="col" className="whitespace-nowrap px-3 py-2 pl-4 text-left text-xs font-medium text-gray-500 lg:pl-6">Datum</th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2 text-left text-xs font-medium text-gray-500">Rechnung</th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2 text-left text-xs font-medium text-gray-500">{terminology.entity.singular}</th>
-                        <th scope="col" className="whitespace-nowrap px-3 py-2 text-right text-xs font-medium text-gray-500">Betrag</th>
-                        <th scope="col" className="sticky right-0 z-20 w-14 bg-white px-2 py-2 text-left text-xs font-medium text-gray-500 2xl:w-44 2xl:px-3">
+                        <th scope="col" className="w-px whitespace-nowrap px-3 py-2 pl-4 text-left text-xs font-medium text-gray-500 lg:pl-6">Datum</th>
+                        <th scope="col" className="w-px whitespace-nowrap px-3 py-2 text-left text-xs font-medium text-gray-500">Rechnung</th>
+                        <th scope="col" className="px-3 py-2 text-left text-xs font-medium text-gray-500">{terminology.entity.singular}</th>
+                        <th scope="col" className="w-px whitespace-nowrap px-3 py-2 text-right text-xs font-medium text-gray-500">Betrag</th>
+                        <th scope="col" className="w-px whitespace-nowrap px-3 py-2 text-right text-xs font-medium text-gray-500">Status</th>
+                        <th scope="col" className="sticky right-0 z-20 w-px bg-white px-2 py-2 pr-4 text-left text-xs font-medium text-gray-500 lg:pr-6">
                           <span className="sr-only">Aktionen</span>
                         </th>
                       </tr>
@@ -1139,25 +1169,25 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                             {formatDate(invoice.issueDate, locale, company?.dateFormat)}
                           </td>
                           <td className="whitespace-nowrap px-3 py-2">
-                            <span className="inline-flex items-center gap-2">
-                              <span className="rounded border border-gray-200 bg-gray-50 px-1.5 py-px font-mono text-xs font-medium text-primary-custom">
-                                {invoice.invoiceNumber}
-                              </span>
-                              <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
-                                <span className={`h-2 w-2 shrink-0 rounded-full ${getStatusDotColor(invoice.status)}`} aria-hidden="true" />
-                                {getStatusLabel(invoice.status)}
-                              </span>
+                            <span className="rounded border border-gray-200 bg-gray-50 px-1.5 py-px font-mono text-xs font-medium text-primary-custom">
+                              {invoice.invoiceNumber}
                             </span>
                           </td>
-                          <td className="max-w-[220px] truncate px-3 py-2 text-xs text-gray-700">
+                          <td className="max-w-0 truncate px-3 py-2 text-xs text-gray-700">
                             {invoice.customerName}
                           </td>
                           <td className="whitespace-nowrap px-3 py-2 text-right text-xs font-medium text-gray-900 tabular-nums">
                             {money(invoice.total)}
                           </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right">
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs font-medium text-gray-700">
+                              <span className={`h-2 w-2 shrink-0 rounded-full ${getStatusDotColor(invoice.status)}`} aria-hidden="true" />
+                              {getStatusLabel(invoice.status)}
+                            </span>
+                          </td>
                           {/* Eine Zeile hat höchstens eine Aktion. Ein Drei-Punkte-Menü
                               würde bei bezahlten Rechnungen leer aufklappen. */}
-                          <td className="sticky right-0 z-10 w-14 whitespace-nowrap bg-white px-2 py-2">
+                          <td className="sticky right-0 z-10 w-px whitespace-nowrap bg-white px-2 py-2 pr-4 lg:pr-6">
                             <div
                               className="flex items-center justify-end gap-1"
                               onClick={(e: React.MouseEvent) => e.stopPropagation()}
@@ -1198,8 +1228,8 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                   </table>
                 </div>
 
-                {/* Karten unterhalb von Tablet */}
-                <div className="border-t border-gray-200 tablet:hidden">
+                {/* Karten, wo die Tabelle nicht angezeigt wird */}
+                <div className={`border-t border-gray-200 ${narrowInvoices ? '2xl:hidden' : 'tablet:hidden'}`}>
                   {recentInvoices.map((invoice) => (
                     <div
                       key={invoice.id}
@@ -1275,6 +1305,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             )}
           </MetricCard>
         );
+      }
 
       case 'course-series':
         return (
@@ -1381,6 +1412,8 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                   Ergebnis {periodLabel} · Einnahmen {money(incomeExpense.income)} · Ausgaben {money(incomeExpense.expenses)}
                 </MetricCardDescription>
               </div>
+              {allYears && <ChartResolutionSelect id="dashboard-resolution-income-expense" value={preferences.chartResolution} resolved={resolvedResolution}
+                onChange={chartResolution => savePreferences({ ...preferences, chartResolution })} className="shrink-0" />}
             </MetricCardHeader>
             <MetricCardContent className="flex flex-1 flex-col px-2 pb-2 lg:px-4">
               {financialSeriesActive && <p className="px-2 pb-2 text-xs text-gray-500">Diagramm: EÜR-Zahlungen und Prognose. Die Umsatzkennzahl zeigt Rechnungszahlungen.</p>}
@@ -1396,6 +1429,41 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             <MetricCardFooterAction onClick={() => onNavigate('euer')}>Zur EÜR</MetricCardFooterAction>
           </MetricCard>
         );
+
+      case 'category-stats': {
+        const hasData = incomeCategories.rows.length > 0 || expenseCategories.rows.length > 0;
+        return (
+          <MetricCard>
+            <MetricCardHeader>
+              <div className="flex min-w-0 flex-col">
+                <MetricCardTitle>Kategorien {periodLabel}</MetricCardTitle>
+                <MetricCardDescription>Einnahmen {money(incomeCategories.total)} · Ausgaben {money(expenseCategories.total)} · nach EÜR-Kategorie</MetricCardDescription>
+              </div>
+            </MetricCardHeader>
+            <MetricCardContent className="flex flex-1 flex-col px-4 pb-4">
+              {hasData ? (
+                <div className="grid gap-6 sm:grid-cols-2">
+                  <section aria-labelledby="dashboard-income-categories">
+                    <h3 id="dashboard-income-categories" className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">Einnahmen</h3>
+                    {incomeCategories.rows.length ? <CategoryBreakdownList rows={limitCategoryRows(incomeCategories.rows, 5)} formatValue={money} tone="income"
+                      ariaLabel={`Einnahmen ${periodLabel} nach Kategorie`} /> : <p className="text-sm text-gray-500">Keine Einnahmen in diesem Zeitraum.</p>}
+                  </section>
+                  <section aria-labelledby="dashboard-expense-categories">
+                    <h3 id="dashboard-expense-categories" className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">Ausgaben</h3>
+                    {expenseCategories.rows.length ? <CategoryBreakdownList rows={limitCategoryRows(expenseCategories.rows, 5)} formatValue={money} tone="expense"
+                      ariaLabel={`Ausgaben ${periodLabel} nach Kategorie`} /> : <p className="text-sm text-gray-500">Keine Ausgaben in diesem Zeitraum.</p>}
+                  </section>
+                </div>
+              ) : (
+                <DashboardEmptyState variant="bars" title={`Noch keine Buchungen ${allYears ? 'erfasst' : preferences.monthView ? `im ${selectedMonthLabel}` : `in ${dashboardYear}`}`}
+                  description="Einnahmen und Ausgaben aus der EÜR erscheinen hier nach Kategorie."
+                  action={{ label: 'Ausgabe erfassen', onClick: () => onNavigate('euer', 'new') }} />
+              )}
+            </MetricCardContent>
+            <MetricCardFooterAction onClick={() => onNavigate(company.reportingEnabled ? 'reporting' : 'euer')}>{company.reportingEnabled ? 'Zu den Auswertungen' : 'Zur EÜR'}</MetricCardFooterAction>
+          </MetricCard>
+        );
+      }
 
       case 'upcoming-jobs':
         return (
@@ -1576,7 +1644,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             ) : (
               <DashboardEmptyState variant="receipts" title="Noch keine Belege"
                 description="Hochgeladene Belege werden lokal ausgelesen und erscheinen hier."
-                action={{ label: 'Beleg hochladen', onClick: () => onNavigate('documents', 'receipts') }} />
+                action={{ label: 'Belege öffnen', onClick: () => onNavigate('documents') }} />
             )}
             <MetricCardFooterAction onClick={() => onNavigate('documents', 'receipts')}>Alle Belege</MetricCardFooterAction>
           </MetricCard>

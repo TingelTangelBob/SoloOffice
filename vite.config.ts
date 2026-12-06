@@ -17,9 +17,31 @@ function productHtml() {
   };
 }
 
+// Lokale Frontend-Entwicklung gegen ein echtes Backend (z. B. den LAN-Testserver
+// über einen SSH-Tunnel): SO_PROXY_TARGET=http://127.0.0.1:8090 leitet /api dorthin.
+// SO_PROXY_ORIGIN muss in CORS_ORIGIN des Backends stehen, weil der Dev-Server
+// auf einem anderen Port läuft. Ohne SO_PROXY_TARGET bleibt alles wie bisher (Demo).
+const proxyTarget = process.env.SO_PROXY_TARGET;
+const proxyOrigin = process.env.SO_PROXY_ORIGIN || 'http://localhost:8090';
+
 export default defineConfig({
   plugins: [react(), productHtml()],
   optimizeDeps: {
     exclude: ['lucide-react'],
   },
+  server: proxyTarget
+    ? {
+        proxy: {
+          '/api': {
+            target: proxyTarget,
+            changeOrigin: true,
+            configure: (proxy) => {
+              proxy.on('proxyReq', (proxyReq) => {
+                if (proxyReq.getHeader('origin')) proxyReq.setHeader('origin', proxyOrigin);
+              });
+            },
+          },
+        },
+      }
+    : undefined,
 });

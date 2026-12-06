@@ -12,6 +12,7 @@ import {
   nextPollDelay,
   nextWaitState,
   readStatusToken,
+  safeSetupLink,
   stripSignupParams,
   validateSignupForm,
   verifyFailureText,
@@ -141,6 +142,10 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
     }
     request.then(result => {
       if (!active) return;
+      const setupLink = result.next === 'setup' ? safeSetupLink(result.setupLink) : null;
+      // Direkt weiter zum Formular für Name und Passwort (Eigentümer-Einladung).
+      if (setupLink) { window.location.assign(setupLink); return; }
+      if (result.next === 'login') { window.location.assign('/'); return; }
       if (result.statusToken) writeStatusToken(result.statusToken);
       if (result.next === 'checkout') { setCheckoutUrl(result.url || ''); setStep('checkout'); }
       else if (result.next === 'workspace') setStep('wait');
@@ -166,6 +171,8 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
     const poll = async () => {
       try {
         const result = await apiService.getSignupStatus(token);
+        const setupLink = safeSetupLink(result.setupLink);
+        if (setupLink && !cancelled) { clearStatusToken(); window.location.assign(setupLink); return; }
         state = nextWaitState(state, { type: 'response', state: result.state });
       } catch (error) {
         state = nextWaitState(state, { type: 'error', status: error instanceof ApiResponseError ? error.status : undefined });
@@ -413,8 +420,8 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
     body = (
       <>
         {heading('Vielen Dank')}
-        <p role="status" className="text-sm text-gray-700">Ihre Angaben sind bei uns eingegangen. Wir richten Ihren Arbeitsbereich ein und schicken Ihnen danach eine E-Mail mit einem Link zum Einrichten Ihres Zugangs.</p>
-        <p className="mt-3 text-sm text-gray-700">Sie müssen jetzt nichts weiter tun. Bitte warten Sie auf diese E-Mail und prüfen Sie dabei auch den Spam-Ordner. Falls Sie den Bestätigungslink auf einem anderen Gerät oder in einem anderen Browser geöffnet haben als bei der Registrierung, kann diese Seite keinen Fortschritt anzeigen. Sobald Ihr Zugang eingerichtet ist, können Sie sich hier anmelden.</p>
+        <p role="status" className="text-sm text-gray-700">Ihre E-Mail-Adresse ist bestätigt. Wir richten gerade Ihren Arbeitsbereich ein.</p>
+        <p className="mt-3 text-sm text-gray-700">Öffnen Sie den Bestätigungslink aus Ihrer E-Mail in ein paar Minuten erneut. Dann geht es direkt weiter zum Einrichten Ihres Zugangs mit Name und Passwort. Der Link gilt 24 Stunden.</p>
         {back('Zur Anmeldung')}
       </>
     );

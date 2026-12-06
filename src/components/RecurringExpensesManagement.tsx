@@ -4,6 +4,7 @@ import type { LevyKind, LevyPayment, LevyPaymentPayload, RecurringExpense, Recur
 import { financeApi } from '../services/financeApi';
 import { useAuth } from '../context/AuthContext';
 import { useCompany } from '../context/CompanyContext';
+import { calendarToday } from '../../backend/shared/calendarToday.js';
 import { useExtensions } from '../hooks/useExtensions';
 import { useFeedback } from '../context/FeedbackContext';
 import { formatCurrency } from '../utils/formatters';
@@ -24,7 +25,6 @@ import { compareTableValues, sortByTableState, type SortState } from '../utils/t
 
 interface Props { onNavigate?: (page: string, filter?: string) => void }
 type Tab = 'business' | 'private';
-const today = () => new Date().toISOString().slice(0, 10);
 const dateOnlyLabel = (value: string) => { const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return match ? `${match[3]}.${match[2]}.${match[1]}` : value; };
 const ustLegacyLabel = 'Umsatzsteuer (bitte unter Steuern → Umsatzsteuer erfassen)';
 const kinds: Array<[LevyKind, string]> = [['kv', 'Krankenversicherung'], ['pv', 'Pflegeversicherung'], ['rv', 'Rentenversicherung'], ['av', 'Arbeitslosenversicherung'], ['ksk', 'Künstlersozialkasse'], ['est_vz', 'Einkommensteuer-Vorauszahlung'], ['gewst_vz', 'Gewerbesteuer-Vorauszahlung'], ['ust', ustLegacyLabel]];
@@ -34,6 +34,8 @@ export function RecurringExpensesManagement(props: Props) {
   void props;
   const { workspace, can } = useAuth();
   const { company } = useCompany();
+  const timeZone = company?.timeZone;
+  const today = useCallback(() => calendarToday(timeZone), [timeZone]);
   const { isEnabled } = useExtensions();
   const { confirm } = useFeedback();
   const workspaceId = workspace?.id || null;
@@ -82,7 +84,7 @@ export function RecurringExpensesManagement(props: Props) {
     setExpenses([]); setRuns([]); setPayments([]); setLoading(true); setBusy(''); setError(''); setNotice('');
     setDialog(null); setLevyDialog(undefined); setPaidLevyDialog(null); setRunPaidDates({}); setPaidLevyOn(today());
     setTab('business'); void load(); return () => { requestVersion.current += 1; };
-  }, [load]);
+  }, [load, today]);
   useEffect(() => { if (!privateAllowed && tab === 'private') setTab('business'); }, [privateAllowed, tab]);
   useEffect(() => {
     const refresh = () => { void load(); };

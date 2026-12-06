@@ -27,9 +27,6 @@ export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml
 export const DOC = 'application/msword';
 export const XLS = 'application/vnd.ms-excel';
 
-/** Typen, die der Browser direkt anzeigen darf (Vorschau, neuer Tab). */
-export const INLINE_SAFE_TYPES = new Set([PDF, PNG, JPEG, GIF, WEBP]);
-
 const ZIP_OFFICE_TYPES = new Set([DOCX, XLSX]);
 const CFB_OFFICE_TYPES = new Set([DOC, XLS]);
 const DETECTED_MARKUP = 'markup';
@@ -70,8 +67,6 @@ const RESTORE_POLICY_BY_TABLE = Object.freeze({
   invoice_original_documents: 'originalDocument',
   incoming_e_invoices: 'eInvoice',
 });
-
-export const FILE_TABLES = new Set(Object.keys(RESTORE_POLICY_BY_TABLE));
 
 const DECLARED_ALIASES = new Map([
   ['image/jpg', JPEG],

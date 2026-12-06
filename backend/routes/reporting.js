@@ -1,6 +1,7 @@
 import express from 'express';
 import { query } from '../database.js';
 import logger from '../utils/logger.js';
+import { stateLabel } from '../shared/stateMachines.js';
 import PDFDocument from 'pdfkit';
 
 const router = express.Router();
@@ -397,14 +398,6 @@ router.post('/invoice-journal/pdf', async (req, res) => {
 
       const issueDate = formatReportDate(invoice.issue_date, company);
       
-      // Status translation
-      const statusMap = {
-        'draft': 'Entwurf',
-        'sent': 'Gesendet',
-        'paid': 'Bezahlt',
-        'overdue': 'Überfällig'
-      };
-
       // Berechne Nettosumme nach Rabatten
       const subtotal = parseFloat(invoice.subtotal);
       const itemDiscounts = parseFloat(invoice.item_discounts_total || 0);
@@ -419,7 +412,7 @@ router.post('/invoice-journal/pdf', async (req, res) => {
          .text(formatAmount(discountedSubtotal), 320, yPosition)
          .text(formatAmount(invoice.tax_amount), 380, yPosition)
          .text(formatAmount(invoice.total), 440, yPosition)
-         .text(statusMap[invoice.status] || invoice.status, 500, yPosition);
+         .text(stateLabel('invoice', invoice.status), 500, yPosition);
 
       yPosition += 15;
     });

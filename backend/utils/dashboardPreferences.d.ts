@@ -6,7 +6,7 @@ export type DashboardQuickItemId =
 
 export type DashboardCardItemId =
   | 'revenue' | 'top-customers' | 'week-calendar' | 'recent-jobs' | 'recent-invoices' | 'course-series'
-  | 'open-invoices' | 'income-expense' | 'upcoming-jobs' | 'open-quotes' | 'unbilled-jobs'
+  | 'open-invoices' | 'income-expense' | 'category-stats' | 'upcoming-jobs' | 'open-quotes' | 'unbilled-jobs'
   | 'average-invoice' | 'active-customers' | 'recent-receipts'
   | 'taxes' | 'tax-reserve' | 'tax-position' | 'small-business' | 'fixed-costs' | 'tax-advances' | 'health-backpayment' | 'vat-return';
 
@@ -39,6 +39,8 @@ export interface DashboardPreferences {
   showTaxReserve: boolean;
   showVatReserve: boolean;
   showAvailable: boolean;
+  showExpenses: boolean;
+  chartResolution: 'auto' | 'month' | 'quarter' | 'year';
   monthView: boolean;
   month: string | null;
   compareMonth: string | null;

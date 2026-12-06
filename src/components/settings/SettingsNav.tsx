@@ -100,43 +100,35 @@ function SettingsSearch({ onSelectResult, hiddenAreas }: Pick<SettingsNavProps, 
   );
 }
 
-/**
- * Seitennavigation der Einstellungen. Ab `lg` eine gruppierte Leiste links.
- * Darunter zeigen schmale Geräte alle Bereiche als Chips, die in Zeilen
- * umbrechen: Jeder Bereich ist mit einem Tipp erreichbar, ohne Auswahlfeld
- * und ohne waagerecht scrollende Reiter. Die Gruppenüberschriften entfallen
- * dort, damit die Chips dicht stehen und der Inhalt früher beginnt.
- */
 export function SettingsNav({ activeArea, dirtyAreas, hiddenAreas, onSelectArea, onSelectResult }: SettingsNavProps) {
   return (
     <nav aria-label="Einstellungsbereiche" className="settings-nav">
-      <SettingsSearch onSelectResult={onSelectResult} hiddenAreas={hiddenAreas} />
-
-      <ul className="mt-3 flex flex-wrap gap-2 lg:hidden">
-              {SETTINGS_GROUPS.flatMap(group => group.areas).filter(area => !hiddenAreas.has(area)).map(area => {
-                const Icon = AREA_ICONS[area];
-                const active = area === activeArea;
-                const dirty = dirtyAreas.has(area);
-                return (
-                  <li key={area}>
-                    <a
-                      href={`#settings/${area}`}
-                      onClick={event => {
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-                        event.preventDefault();
-                        onSelectArea(area);
-                      }}
-                      aria-current={active ? 'page' : undefined}
-                      className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${active ? 'border-transparent bg-[var(--accent-tint)] text-[var(--primary-on-surface,var(--primary-color))]' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>{SETTINGS_AREA_DEFINITIONS[area].label}</span>
-                      {dirty && <span className="settings-dirty-dot" title="Ungespeicherte Änderungen" aria-label="ungespeichert" />}
-                    </a>
-                  </li>
-                );
-              })}
-      </ul>
+      <div className="grid gap-2 sm:grid-cols-2 sm:items-center lg:block">
+        <label className="block min-w-0 lg:hidden">
+          <span className="sr-only">Einstellungsbereich auswählen</span>
+          <select
+            value={activeArea}
+            onChange={event => onSelectArea(event.target.value as SettingsArea)}
+            className="form-input select-compact min-h-11 w-full min-w-0 text-sm font-medium"
+          >
+            {hiddenAreas.has(activeArea) && <option value={activeArea} disabled>{SETTINGS_AREA_DEFINITIONS[activeArea].label}</option>}
+            {SETTINGS_GROUPS.map(group => {
+              const visibleAreas = group.areas.filter(area => !hiddenAreas.has(area));
+              if (!visibleAreas.length) return null;
+              return (
+                <optgroup key={group.id} label={group.label}>
+                  {visibleAreas.map(area => (
+                    <option key={area} value={area}>
+                      {SETTINGS_AREA_DEFINITIONS[area].label}{dirtyAreas.has(area) ? ' · ungespeichert' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </select>
+        </label>
+        <SettingsSearch onSelectResult={onSelectResult} hiddenAreas={hiddenAreas} />
+      </div>
 
       <div className="mt-4 hidden space-y-4 lg:block">
         {SETTINGS_GROUPS.map(group => (

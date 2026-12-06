@@ -149,3 +149,34 @@ test('Finanzdiagramm kann die EÜR-Istbasis nutzen und stimmt mit der Verfügbar
   assert.equal(revenue[0].forecast, false, 'erfasste EÜR-Einnahmen bleiben Ist');
   assert.equal(revenue[8].forecast, true);
 });
+
+test('Ausgaben-Reihe: standardmäßig aktiv, abschaltbar, leer ohne Ausgaben und im Gesamtzeitraum auf Umsatz ausgerichtet', async t => {
+  const { module, temp } = await loadChartSeries();
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const { DEFAULT_DASHBOARD_PREFERENCES } = await import('../../.test-dist/utils/dashboardPreferences.js');
+  const series = module.REVENUE_CHART_SERIES.find(entry => entry.id === 'expenses');
+  const expenseRecords = [{ date: new Date('2026-03-10T12:00:00'), amount: 120 }, { date: new Date('2026-03-20T12:00:00'), amount: 30 }, { date: new Date('2026-05-02T12:00:00'), amount: 50 }];
+  const preferences = { ...DEFAULT_DASHBOARD_PREFERENCES, year: 2026 };
+  assert.equal(series.isActive(preferences), true);
+  assert.equal(series.unavailableReason(contextFor({ preferences })), null);
+  const overlay = series.build(contextFor({ preferences, expenseRecords }));
+  assert.equal(overlay.points.length, 12);
+  assert.equal(overlay.points[2].value, 150);
+  assert.equal(overlay.points[4].value, 50);
+  assert.equal(overlay.points[0].value, 0);
+  assert.equal(series.build(contextFor({ preferences, expenseRecords: [] })), null, 'ohne Ausgaben keine leere Linie');
+  const off = series.toggle(preferences);
+  assert.equal(off.showExpenses, false);
+  assert.equal(series.build(contextFor({ preferences: off, expenseRecords })), null);
+  assert.equal(series.toggle(off).showExpenses, true);
+
+  const revenueRecords = [{ date: new Date('2024-02-01T12:00:00'), amount: 100 }, { date: new Date('2026-11-01T12:00:00'), amount: 200 }];
+  const allContext = contextFor({ preferences: { ...preferences, year: 'all' }, allYears: true, year: 'all', records: revenueRecords, expenseRecords });
+  const all = series.build(allContext);
+  assert.equal(all.points.length, 36, '2024–2026 = 36 Monate, monatlich aufgelöst');
+  assert.equal(all.points[0].key, '2024-01');
+  assert.equal(all.points[26].value, 150, 'März 2026');
+  const quarterly = series.build({ ...allContext, preferences: { ...allContext.preferences, chartResolution: 'year' } });
+  assert.deepEqual(quarterly.points.map(point => point.key), ['2024', '2025', '2026']);
+  assert.equal(quarterly.points[2].value, 200);
+});

@@ -122,6 +122,14 @@ export function nextWaitState(state: WaitState, event: WaitEvent): WaitState {
   return event.elapsedMs >= POLL_MAX_MS ? { ...state, phase: 'timeout' } : state;
 }
 
+/**
+ * Einrichtungslink der Eigentümer-Einladung (Formular für Name und
+ * Passwort). Nur ein relativer Pfad dieser App wird befolgt.
+ */
+export function safeSetupLink(value: unknown): string | null {
+  return typeof value === 'string' && /^\/\?invite=[A-Za-z0-9_-]{32,200}$/.test(value) ? value : null;
+}
+
 export interface WaitView {
   heading: string;
   message: string;
@@ -130,19 +138,20 @@ export interface WaitView {
 }
 
 const SUPPORT_HINT = 'Sie müssen nichts weiter tun: Unser Support meldet sich bei Ihnen. Sie können uns auch jederzeit selbst über den Support erreichen.';
+const REOPEN_HINT = 'Öffnen Sie dazu einfach den Bestätigungslink aus Ihrer E-Mail erneut, dann geht es direkt weiter. Der Link gilt 24 Stunden.';
 
 export function waitView(state: WaitState): WaitView {
   switch (state.phase) {
     case 'done':
-      return { heading: 'Fast geschafft', message: 'Wir haben Ihnen eine E-Mail mit einem Link zum Einrichten Ihres Zugangs geschickt.', busy: false, tone: 'success' };
+      return { heading: 'Fast geschafft', message: `Ihr Arbeitsbereich ist bereit. Jetzt fehlen nur noch Ihr Name und ein Passwort. ${REOPEN_HINT}`, busy: false, tone: 'success' };
     case 'failed':
       return { heading: 'Das dauert länger als erwartet', message: `Die Einrichtung Ihres Arbeitsbereichs ist nicht sofort gelungen. ${SUPPORT_HINT}`, busy: false, tone: 'calm' };
     case 'timeout':
-      return { heading: 'Das dauert länger als erwartet', message: `Ihr Arbeitsbereich ist noch nicht bereit. Sobald er fertig ist, schicken wir Ihnen eine E-Mail mit dem Link zum Einrichten Ihres Zugangs. ${SUPPORT_HINT}`, busy: false, tone: 'calm' };
+      return { heading: 'Das dauert länger als erwartet', message: `Ihr Arbeitsbereich ist noch nicht bereit. Versuchen Sie es in einigen Minuten noch einmal. ${REOPEN_HINT}`, busy: false, tone: 'calm' };
     case 'unreachable':
       return { heading: 'Status gerade nicht abrufbar', message: `Wir erreichen den Dienst im Moment nicht. Ihre Anmeldung geht dadurch nicht verloren. ${SUPPORT_HINT}`, busy: false, tone: 'calm' };
     case 'expired':
-      return { heading: 'Statusanzeige abgelaufen', message: 'Diese Statusanzeige ist nicht mehr gültig. Sobald Ihr Arbeitsbereich bereit ist, erhalten Sie eine E-Mail mit dem Link zum Einrichten Ihres Zugangs. Sie können sich auch an den Support wenden.', busy: false, tone: 'calm' };
+      return { heading: 'Statusanzeige abgelaufen', message: `Diese Statusanzeige ist nicht mehr gültig. ${REOPEN_HINT} Ist der Link abgelaufen, fordern Sie über „Konto erstellen“ mit derselben Adresse einen neuen an.`, busy: false, tone: 'calm' };
     default:
       return state.serverState === 'awaiting_payment'
         ? { heading: 'Zahlung wird bestätigt', message: 'Wir warten auf die Bestätigung Ihrer Zahlung. Das dauert meist nur wenige Sekunden.', busy: true, tone: 'progress' }

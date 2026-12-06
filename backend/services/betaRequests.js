@@ -4,7 +4,7 @@ import { pool } from '../database.js';
 import logger from '../utils/logger.js';
 import { publicAppBaseUrl } from '../utils/publicAppUrl.js';
 import { sendAccountEmail } from './emailService.js';
-import { escapeHtml } from './emailTemplates.js';
+import { escapeHtml, renderSystemEmail } from './emailTemplates.js';
 import { INVITE_VALID_DAYS, createInviteToken, inviteUrl } from './registrationInvites.js';
 
 /**
@@ -31,7 +31,6 @@ export const BETA_REQUEST_KINDS = Object.freeze({
   warteliste: 'Warteliste für das gehostete SoloOffice',
 });
 export const BETA_REQUEST_USAGE = Object.freeze({ allein: 'allein', team: 'im Team' });
-export const BETA_STATUS = Object.freeze(['offen', 'angenommen', 'abgelehnt']);
 export const BETA_PAGE_SIZE = 200;
 const CONFIRMATION_WINDOW_HOURS = 24;
 
@@ -115,14 +114,24 @@ export function betaRequestConfirmationMail({ kind }) {
     : simpleMail('Deine Anfrage für die SoloOffice-Beta ist angekommen', ['Danke, deine Anfrage für einen Einladungscode ist bei uns angekommen. Wir prüfen sie und melden uns per E-Mail bei dir.']);
 }
 
-export function betaInvitationMail({ link, validUntil }) {
+/** Einladung im Stil der übrigen Systemmails (Bestätigung, Zugang einrichten). */
+export function betaInvitationMail({ link, validUntil, email = '' }) {
   const datum = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' }).format(validUntil);
-  const mail = simpleMail('Deine Einladung zur SoloOffice-Beta', [
-    'Schön, dass du dabei bist: Deine Anfrage für die SoloOffice-Beta ist angenommen.',
-    `Über diesen Link legst du dein Konto an: ${link}`,
-    `Der Link gilt bis ${datum} und lässt sich einmal verwenden. Danach schicken wir dir auf Nachfrage gern einen neuen.`,
-  ], 'Du hast diese Mail bekommen, weil du auf solooffice.de einen Einladungscode angefragt hast. Fragen? Antworte einfach auf diese Mail.');
-  return mail;
+  const body = renderSystemEmail({
+    title: 'Ihre Einladung zur SoloOffice-Beta',
+    preheader: 'Ihre Anfrage ist angenommen – jetzt Konto anlegen.',
+    greeting: 'Guten Tag,',
+    paragraphs: [
+      'schön, dass Sie dabei sind: Ihre Anfrage für die SoloOffice-Beta ist angenommen.',
+      'Über den folgenden Knopf legen Sie Ihr Konto an. Danach bestätigen Sie Ihre E-Mail-Adresse und legen Ihren Namen und Ihr Passwort fest.',
+    ],
+    cta: { label: 'Konto anlegen', url: link },
+    details: [{ label: 'Gültig bis', value: `${datum}, einmal verwendbar` }],
+    outro: ['Ist der Link abgelaufen, schicken wir Ihnen auf Nachfrage gern einen neuen. Fragen? Antworten Sie einfach auf diese E-Mail.'],
+    reason: 'Sie erhalten diese E-Mail, weil Sie auf solooffice.de einen Einladungscode angefragt haben.',
+    recipient: email,
+  });
+  return { subject: 'SoloOffice: Ihre Einladung zur Beta', ...body };
 }
 
 export function betaRejectionMail() {
@@ -253,7 +262,7 @@ async function sendInvitation(request, { token, expiresAt }, { db, env, send }) 
     return false;
   }
   try {
-    await send({ to: request.email, replyTo: betaRequestRecipient(env), ...betaInvitationMail({ link: inviteUrl(base, token), validUntil: expiresAt }) });
+    await send({ to: request.email, replyTo: betaRequestRecipient(env), ...betaInvitationMail({ link: inviteUrl(base, token), validUntil: expiresAt, email: request.email }) });
     await db.query('UPDATE beta_requests SET invite_sent_at = NOW(), updated_at = NOW() WHERE id = $1', [request.id]);
     return true;
   } catch (error) {

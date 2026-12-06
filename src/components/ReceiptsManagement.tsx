@@ -36,6 +36,7 @@ import {
   receiptReviewStateTones,
   type ReceiptReviewState,
 } from '../utils/receiptPlausibility';
+import { type AmountField, suggestMissingAmounts } from '../utils/receiptAmounts';
 import { StatusBadge, type StatusBadgeTone } from './StatusBadge';
 
 // Auf den Belegseiten werden ausschließlich Ausgaben importiert.
@@ -355,8 +356,19 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
     await processFiles(files);
   };
 
+  // Betragsfelder, die der Nutzer in dieser Prüfansicht selbst gesetzt hat. Sie bleiben beim Ableiten unberührt.
+  const touchedAmountFields = useRef<Set<AmountField>>(new Set());
+  const isAmountField = (field: EditableReceiptField): field is AmountField => field === 'netAmount' || field === 'taxAmount' || field === 'grossAmount' || field === 'taxRate';
   const updateReviewField = (field: EditableReceiptField, value: string) => {
-    setReviewData(current => ({ ...current, [field]: value }));
+    const next = { ...reviewData, [field]: value };
+    if (!isAmountField(field)) { setReviewData(next); return; }
+    touchedAmountFields.current.add(field);
+    const normalized = normalizeReviewData(next);
+    // Ein geleertes oder unlesbares Feld löst keinen Vorschlag aus, sonst füllt es sich beim Tippen sofort wieder.
+    if (normalized[field] === undefined) { setReviewData(next); return; }
+    const { netAmount, taxAmount, grossAmount, taxRate } = normalized;
+    const suggestion = suggestMissingAmounts({ netAmount, taxAmount, grossAmount, taxRate }, [...touchedAmountFields.current]);
+    setReviewData({ ...next, ...suggestion });
   };
 
   const normalizeReviewData = (data: ReceiptExtractedData = reviewData): ReceiptExtractedData => ({
@@ -395,6 +407,14 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
   const changedTag = (field: EditableReceiptField) => (isReviewFieldChanged(field)
     ? <span className="ml-2 rounded bg-primary-light-custom px-1.5 py-0.5 text-[11px] font-medium text-primary-custom">geändert</span>
     : null);
+  // Beschriftung der Betragsfelder: feste Zeilenhöhe ohne Umbruch, das „geändert“-Zeichen steht rechts.
+  // So bleiben alle vier Eingabefelder auf einer Linie, ob mit oder ohne Hinweis.
+  const amountLabel = (text: string, field: EditableReceiptField) => (
+    <span className="flex h-5 items-center justify-between gap-1 whitespace-nowrap">
+      <span>{text}</span>
+      {isReviewFieldChanged(field) && <span className="shrink-0 rounded bg-primary-light-custom px-1.5 py-0.5 text-[11px] font-medium leading-none text-primary-custom">geändert</span>}
+    </span>
+  );
   // Netto und Steuer aus Brutto und Satz rechnen, wenn sie fehlen oder nicht stimmen.
   const canCalculateSplit = normalizedReview.grossAmount !== undefined
     && normalizedReview.taxRate !== undefined && normalizedReview.taxRate >= 0
@@ -454,6 +474,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
       setReviewAction('euer');
       setEuerPaidOn('');
       setEuerDeductible(true);
+      touchedAmountFields.current = new Set();
       setOriginalReviewData({ ...(detail.extractedData || {}) });
       setOcrReviewData({ ...(detail.ocrExtractedData || detail.extractedData || {}) });
       setReviewData({ ...detail.extractedData });
@@ -495,6 +516,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
       trackTelemetry('ocr_used');
       updateReceiptInState(updated);
       if (selectedReceipt?.id === updated.id) {
+        touchedAmountFields.current = new Set();
         setOriginalReviewData({ ...(updated.extractedData || {}) });
         setOcrReviewData({ ...(updated.ocrExtractedData || updated.extractedData || {}) });
         setReviewData({ ...updated.extractedData });
@@ -1180,22 +1202,22 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
                 )}
               </div>
               {/* Aufbau wie in Rechnungen: Satz, Netto, Steuer, Endbetrag ganz rechts; die Währung hängt am Brutto. */}
-              <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
+              <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-[8.5rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
                 <label htmlFor="receipt-tax-rate" className="block min-w-0 text-sm font-medium text-gray-700">
-                  Satz in %{changedTag('taxRate')}
+                  {amountLabel('Satz in %', 'taxRate')}
                   <input id="receipt-tax-rate" inputMode="decimal" value={inputValue(reviewData.taxRate)} onChange={event => updateReviewField('taxRate', event.target.value)} className={`${fieldClassName('taxRate')} text-right tabular-nums`} {...fieldAria('taxRate')} />
                 </label>
                 <label htmlFor="receipt-net" className="block min-w-0 text-sm font-medium text-gray-700">
-                  Netto{changedTag('netAmount')}
+                  {amountLabel('Netto', 'netAmount')}
                   <input id="receipt-net" inputMode="decimal" value={amountInputValue(reviewData.netAmount, locale, company.numberFormat)} onChange={event => updateReviewField('netAmount', event.target.value)} className={`${fieldClassName('netAmount')} text-right tabular-nums`} {...fieldAria('netAmount')} />
                 </label>
                 <label htmlFor="receipt-tax" className="block min-w-0 text-sm font-medium text-gray-700">
-                  Steuer{changedTag('taxAmount')}
+                  {amountLabel('Steuer', 'taxAmount')}
                   <input id="receipt-tax" inputMode="decimal" value={amountInputValue(reviewData.taxAmount, locale, company.numberFormat)} onChange={event => updateReviewField('taxAmount', event.target.value)} className={`${fieldClassName('taxAmount')} text-right tabular-nums`} {...fieldAria('taxAmount')} />
                   {expectedTax !== undefined && <span className="mt-1 block text-right text-xs font-normal text-rose-600">Erwartet: {amountInputValue(expectedTax, locale, company.numberFormat)}</span>}
                 </label>
                 <div className="col-span-2 min-w-0 lg:col-span-1">
-                  <label htmlFor="receipt-gross" className="block text-sm font-medium text-gray-700">Brutto{changedTag('grossAmount')}</label>
+                  <label htmlFor="receipt-gross" className="block text-sm font-medium text-gray-700">{amountLabel('Brutto', 'grossAmount')}</label>
                   <div className="flex">
                     <input id="receipt-gross" inputMode="decimal" value={amountInputValue(reviewData.grossAmount, locale, company.numberFormat)} onChange={event => updateReviewField('grossAmount', event.target.value)} className={`${fieldClassName('grossAmount')} min-w-0 flex-1 !rounded-r-none text-right font-medium tabular-nums`} {...fieldAria('grossAmount')} />
                     <select

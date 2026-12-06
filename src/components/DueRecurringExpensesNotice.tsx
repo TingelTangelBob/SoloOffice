@@ -4,6 +4,7 @@ import type { RecurringExpenseRun } from '../types/finance';
 import { financeApi } from '../services/financeApi';
 import { useAuth } from '../context/AuthContext';
 import { useCompany } from '../context/CompanyContext';
+import { calendarToday } from '../../backend/shared/calendarToday.js';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { HintPanel } from './HintPanel';
 
@@ -11,12 +12,14 @@ interface Props {
   onBooked: () => void;
   /** Meldet, dass der Ladevorgang abgeschlossen ist, damit die Seite erst danach aufbaut. */
   onSettled?: () => void;
+  onActiveChange?: (active: boolean) => void;
 }
-const today = () => new Date().toISOString().slice(0, 10);
 
-export function DueRecurringExpensesNotice({ onBooked, onSettled }: Props) {
+export function DueRecurringExpensesNotice({ onBooked, onSettled, onActiveChange }: Props) {
   const { workspace, can } = useAuth();
   const { company } = useCompany();
+  const timeZone = company?.timeZone;
+  const today = useCallback(() => calendarToday(timeZone), [timeZone]);
   const workspaceId = workspace?.id ?? null;
   const canWrite = can('data.write');
   const [dueRuns, setDueRuns] = useState<RecurringExpenseRun[]>([]);
@@ -47,7 +50,7 @@ export function DueRecurringExpensesNotice({ onBooked, onSettled }: Props) {
       setError('');
     } catch (e) { if (version.current === current && activeWorkspace.current === workspaceId) setError(e instanceof Error ? e.message : 'Fällige Fixkosten konnten nicht geladen werden.'); }
     finally { if (version.current === current) onSettledRef.current?.(); }
-  }, [workspaceId]);
+  }, [workspaceId, today]);
 
   useLayoutEffect(() => {
     setDueRuns([]); setNames(new Map()); setPaidDates({}); setError(''); setGenerationError(''); setBusy('');
@@ -69,7 +72,7 @@ export function DueRecurringExpensesNotice({ onBooked, onSettled }: Props) {
     };
     void ensureRuns();
     return () => { cancelled = true; version.current += 1; };
-  }, [workspaceId, canWrite, load]);
+  }, [workspaceId, canWrite, load, today]);
 
   useEffect(() => {
     const refresh = () => { void load(); };
@@ -103,8 +106,11 @@ export function DueRecurringExpensesNotice({ onBooked, onSettled }: Props) {
     catch (e) { if (activeWorkspace.current === targetWorkspace) setGenerationError(e instanceof Error ? e.message : 'Fälligkeiten konnten nicht aktualisiert werden.'); }
     finally { if (activeWorkspace.current === targetWorkspace) setBusy(''); }
   };
-  if (!dueRuns.length && !error && !generationError) return null;
-  return <HintPanel icon={CalendarClock} tone="warning" title="Fällige Fixkosten" count={dueRuns.length} summary="Erst „Als bezahlt buchen“ übernimmt den Betrag als EÜR-Ausgabe.">
+  const active = Boolean(dueRuns.length || error || generationError);
+  useEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
+  if (!active) return null;
+  return <HintPanel icon={CalendarClock} tone="warning" title="Fällige Fixkosten" count={dueRuns.length || undefined}>
+    {dueRuns.length > 0 && <p className="py-2 text-sm text-gray-700">Erst „Als bezahlt buchen“ übernimmt den Betrag als EÜR-Ausgabe.</p>}
     {generationError && <div className="flex flex-wrap items-center gap-2 py-2"><p role="alert" className="text-sm text-red-700">{generationError}</p><button type="button" disabled={Boolean(busy)} onClick={() => void retryGeneration()} className="action-button">Fälligkeiten aktualisieren</button></div>}
     {error && <p role="alert" className="py-2 text-sm text-red-700">{error}</p>}
     <ul className="divide-y divide-gray-200">{dueRuns.map(run => <li key={run.id} className="flex flex-wrap items-center justify-between gap-3 py-2">

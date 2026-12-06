@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.10",
+      "version": "1.0.0-beta.1.10",
+      "title": "Neu in Version 1.0.0-beta.1.10",
+      "body": "- EÜR: Die Seite ist verdichtet. Eine Aktionsleiste ersetzt die großen Kacheln, „Ihre EÜR“ und alle Hinweise sind einklappbare Felder, Prüfhinweise lassen sich einzeln ausblenden, und Belege lassen sich direkt von der Seite hochladen.\n- Dashboard und Auswertungen: Das Umsatzdiagramm zeigt die Ausgaben als Linie, bei „Gesamter Zeitraum“ wählt es die Auflösung selbst, und es gibt die neue Kachel „Kategorien“. Die Auswertungen sind überarbeitet und lassen sich als CSV exportieren.\n- Belege: Alibaba-Quittungen werden erkannt, und fehlende Beträge in „Beleg prüfen“ werden aus den übrigen Angaben vorgeschlagen.\n- Fixkosten und Serienrechnungen: „Heute“ gilt in der Zeitzone des Unternehmens, und Serien halten den Kalendertag des Startdatums (Start am 30. Januar: 28. Februar, 30. März, 30. April).\n- Registrierung: Nach dem Bestätigungslink geht es direkt zum Formular für Name und Passwort.\n- Dashboard: „Aktuelle Aufträge“ und „Aktuelle Rechnungen“ stehen nebeneinander, der Status steht in der Rechnungstabelle ganz rechts.",
+      "released_at": "2026-12-05T12:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.9",
       "version": "1.0.0-beta.1.9",
       "title": "Neu in Version 1.0.0-beta.1.9",

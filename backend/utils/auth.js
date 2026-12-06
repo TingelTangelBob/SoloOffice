@@ -89,15 +89,6 @@ export function cookieOptions(maxAge) {
   };
 }
 
-export function clearCookieOptions() {
-  return {
-    httpOnly: true,
-    sameSite: cookieSameSite(),
-    secure: secureCookies(),
-    path: '/',
-  };
-}
-
 export function createWorkspaceSlug(name) {
   const slug = String(name || 'workspace')
     .normalize('NFKD')

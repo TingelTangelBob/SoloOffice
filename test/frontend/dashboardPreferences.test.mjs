@@ -197,3 +197,24 @@ test('Schnellzugriffe verteilen sich gleichmäßig auf Reihen', () => {
   assert.equal(balancedColumns(1, 2), 1);
   assert.equal(balancedColumns(0, 4), 1);
 });
+
+test('Ausgaben-Linie ist standardmäßig an, Auflösung automatisch; ungültige Werte fallen zurück', () => {
+  const defaults = normalizeDashboardPreferences(null);
+  assert.equal(defaults.showExpenses, true);
+  assert.equal(defaults.chartResolution, 'auto');
+  assert.equal(normalizeDashboardPreferences({ showExpenses: false }).showExpenses, false);
+  assert.equal(normalizeDashboardPreferences({ showExpenses: 'nein' }).showExpenses, true);
+  for (const value of ['month', 'quarter', 'year']) {
+    assert.equal(normalizeDashboardPreferences({ chartResolution: value }).chartResolution, value);
+  }
+  assert.equal(normalizeDashboardPreferences({ chartResolution: 'week' }).chartResolution, 'auto');
+  assert.equal(normalizeDashboardPreferences({ chartResolution: 3 }).chartResolution, 'auto');
+  const stored = normalizeDashboardPreferences({ showExpenses: false, chartResolution: 'quarter' });
+  assert.deepEqual(normalizeDashboardPreferences(stored), stored);
+});
+
+test('Kategorien-Kachel ist neu, mittelgroß und standardmäßig ausgeblendet', () => {
+  const entry = normalizeDashboardPreferences(null).items.find(item => item.id === 'category-stats');
+  assert.ok(entry);
+  assert.equal(entry.visible, false);
+});

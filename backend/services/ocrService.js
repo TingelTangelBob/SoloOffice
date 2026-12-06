@@ -243,7 +243,7 @@ const englishMonthNames = 'january|february|march|april|may|june|july|august|sep
 const englishDatePattern = new RegExp(`\\b(?:(${englishMonthNames})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d{2})|(\\d{1,2})(?:st|nd|rd|th)?\\s+(${englishMonthNames})\\.?,?\\s+(20\\d{2}))\\b`, 'gi');
 /** Zahlungs- und Fälligkeitsdaten sind kein Belegdatum, auch auf englischen Belegen. */
 const paymentDateLabelPattern = /(?:bezahlt\s+am|zahlungsdatum|zahlungsziel|zahlungsfrist|zahlbar\s+bis|fällig(?:keit|\s+am)?|date\s+paid|paid\s+on|payment\s+date|date\s+due|due\s+date|due\s+on|payable\s+by|billing\s+period|service\s+period)/i;
-const issueDateLabelPattern = /(?:rechnungsdatum|belegdatum|ausstellungsdatum|invoice\s+date|date\s+of\s+issue|issue\s+date|date\s+issued|\bissued\b|receipt\s+date)/i;
+const issueDateLabelPattern = /(?:rechnungsdatum|belegdatum|ausstellungsdatum|invoice\s+date|date\s+of\s+issue|issue\s+date|date\s+issued|\bissued\b|receipt\s+date|order\s+date)/i;
 
 function parseEnglishDate(match) {
   const monthName = (match[1] || match[5]).toLowerCase();
@@ -334,9 +334,10 @@ const KNOWN_TAX_RATES = [0, 5, 7, 10, 13, 16, 19, 20, 21, 22, 23, 25];
 const moneyTokenPattern = /(?<![\p{L}\d.,/-])(-?)(\d{1,3}(?:[.,\u00a0\u202f']\d{3})+[.,]\d{2}|\d+[.,]\d{2}|\d+(?=\s?(?:€|eur\b)))(?![\p{L}\d]|[.,]\d)/giu;
 const percentPattern = /(?<![\d.,])(\d{1,2}(?:[,.]\d{1,2})?)\s*%/g;
 const identifierLinePattern = /ust[-.\s]*id|ust[-.\s]*nr|steuer[-\s]*nr|steuernummer|\biban\b|\bbic\b|\bswift\b|\bhr[ab]\b|amtsgericht|registergericht|kunden[-\s]*n(?:r|ummer)|vertragsn|mandatsref|gläubiger|telefon|\btel\b|\bfax\b|vat\s*(?:id|no|number|reg)|tax\s*id/i;
-const totalLabelPattern = /gesamtbetrag|gesamtsumme|rechnungsbetrag|rechnungssumme|endbetrag|zahlbetrag|zu\s+zahlen|zahlbar|bruttobetrag|summe\s+brutto|brutto\s*summe|\bsumme\b|\bgesamt\b|\btotal\b|amount\s+due|\bbrutto\b/i;
+const totalLabelPattern = /gesamtbetrag|gesamtsumme|rechnungsbetrag|rechnungssumme|endbetrag|zahlbetrag|zu\s+zahlen|zahlbar|bruttobetrag|summe\s+brutto|brutto\s*summe|\bsumme\b|\bgesamt\b|\btotal\b|amount\s+due|amount\s+paid|\bbrutto\b/i;
 const subtotalLabelPattern = /zwischensumme|subtotal|\bnetto\b|nettobetrag|nettosumme|summe\s+netto|net\s+amount/i;
 const taxLabelPattern = /\bmwst\b|\bust\b|umsatzsteuer|mehrwertsteuer|\bvat\b|\btax\b|vorsteuer/i;
+const exclTaxPattern = /\bexcl\.?\s*(?:tax|vat)\b|\bexcluding\s+(?:tax|vat)\b/i;
 const smallBusinessPattern = /§\s*19\s*(?:abs\.?\s*\d\s*)?ustg|kleinunternehmer/i;
 
 function parseMoneyToken(digits) {
@@ -472,6 +473,13 @@ export function extractAmounts(rawLines) {
     return { netAmount: undefined, taxAmount: undefined, grossAmount: undefined, taxRate, amountCheck: 'missing', warnings };
   }
 
+  // Preise „excl. tax“ und nirgends eine Steuerzeile oder ein Satz: Es wurde keine Umsatzsteuer berechnet
+  // (zum Beispiel Lieferung aus einem Drittland). Der Rest zwischen Zwischensumme und Gesamtbetrag sind Versand und Gebühren.
+  if (taxAmount === undefined && allRates.length === 0 && exclTaxPattern.test(lines.map(line => line.text).join('\n'))) {
+    warnings.push('Der Beleg weist keine Umsatzsteuer aus (Preise „excl. tax“). Netto wurde dem Gesamtbetrag gleichgesetzt. Bitte prüfen, ob Einfuhrumsatzsteuer oder Reverse-Charge zu beachten ist.');
+    return { netAmount: grossAmount, taxAmount: 0, grossAmount, taxRate: 0, amountCheck: 'consistent', warnings };
+  }
+
   if (netAmount !== undefined && taxAmount !== undefined) {
     if (nearlyEqual(netAmount + taxAmount, grossAmount) && snapTaxRate(netAmount, taxAmount) !== undefined) {
       return { netAmount, taxAmount, grossAmount, taxRate: taxRate ?? snapTaxRate(netAmount, taxAmount), amountCheck: 'consistent', warnings };
@@ -514,6 +522,11 @@ function extractDocumentNumber(lines, tableFields) {
     const match = withoutPaymentTerms.match(/(?:rechnungsnummer|rechnungs-nr\.?|rechnung\s*nr\.?|belegnummer|beleg\s*nr\.?|invoice\s*(?:no\.?|number|#)|receipt\s*(?:no\.?|number|#))\s*[:#-]?\s*([a-z0-9][a-z0-9./_-]{2,})/i);
     if (match?.[1] && /\d/.test(match[1])) return match[1].trim();
   }
+  // Marktplatz-Quittungen (Alibaba, AliExpress) tragen nur eine Bestellnummer: „Order number: #2411…“.
+  for (const line of lines) {
+    const match = line.match(/\border\s*(?:no\.?|number|#)\s*(?:[:#-]\s*)*([a-z0-9][a-z0-9./_-]{5,})/i);
+    if (match?.[1] && /\d/.test(match[1])) return match[1].trim();
+  }
   // Bei Mahnschreiben kann die Rechnungsnummer in einer Tabelle ohne Doppelpunkt stehen.
   const tableIndex = lines.findIndex(line => /^rechnung\b.*\bdatum\b.*\bfällig\b/i.test(line));
   if (tableIndex >= 0) {
@@ -524,6 +537,20 @@ function extractDocumentNumber(lines, tableFields) {
       else if (numbers.length) break;
     }
     if (new Set(numbers).size === 1) return numbers[0];
+  }
+  return undefined;
+}
+
+/** „Sold by:“ steht über der Spalte mit dem Verkäufer; daneben stehen oft Käufer und Lieferadresse. */
+function extractLabeledSeller(rawLines) {
+  for (let index = 0; index < rawLines.length; index += 1) {
+    const header = rawLines[index].trim().match(/^(?:sold\s+by|seller|verkäufer|verkauft\s+von)\s*:\s*(.*)$/i);
+    if (!header) continue;
+    const sameLine = header[1].split(/\s{2,}/)[0].trim();
+    if (sameLine.length >= 2 && !/^[a-zäöü' ]+:$/i.test(sameLine)) return sameLine;
+    const next = rawLines.slice(index + 1, index + 3).find(line => line.trim());
+    const name = next?.trim().split(/\s{2,}/)[0].trim();
+    if (name && name.length >= 2 && name.length <= 120 && !/:\s*$/.test(name)) return name;
   }
   return undefined;
 }
@@ -539,7 +566,8 @@ function extractVendorName(lines) {
     .trim())
     .filter(candidate => candidate.length >= 2 && candidate.length <= 120 && !ignored.test(candidate)
       && !/^[-+]?\d[\d\s.,€$]*$/.test(candidate) && !dateHintPattern.test(candidate) && !candidate.match(writtenDatePattern)
-      && !/^(?:netto|brutto|mwst\.?|ust\.?|gesamt|summe|total|betrag)\b/i.test(candidate));
+      && !/^(?:netto|brutto|mwst\.?|ust\.?|gesamt|summe|total|betrag)\b/i.test(candidate)
+      && !/:$/.test(candidate));
   // Den ersten plausiblen Absender verwenden; spätere Firmennamen können Empfänger sein.
   return candidates[0];
 }
@@ -560,6 +588,26 @@ function suggestCategory(text) {
   return rules.find(([, pattern]) => pattern.test(text))?.[0] || 'other_expense';
 }
 
+const paidLinePattern = /\bamount\s+paid\b|\bpaid\s+on\b|\btotal\s+paid\b|gezahlter\s+betrag|\bbezahlt\s+am\b/i;
+const usdMarkerPattern = /\bUSD\b|\$/i;
+const eurMarkerPattern = /€|\bEUR\b/i;
+
+/** Erste genannte Währung einer Zeile; „Amount paid EUR 38,95 (USD 40,33)“ führt mit EUR. */
+function leadingCurrency(line) {
+  const usd = line.search(usdMarkerPattern);
+  const eur = line.search(eurMarkerPattern);
+  if (usd < 0 && eur < 0) return undefined;
+  if (usd < 0) return 'EUR';
+  if (eur < 0) return 'USD';
+  return eur < usd ? 'EUR' : 'USD';
+}
+
+/** Klammerwerte in der anderen Währung („(USD 40.33)“) entfernen. */
+function stripOtherCurrency(line, keep) {
+  const other = keep === 'EUR' ? /\(\s*(?:USD|\$)[^)]*\)/gi : /\(\s*(?:EUR|€)[^)]*\)/gi;
+  return line.replace(other, '').trim();
+}
+
 /**
  * @param {string} text
  * @param {{ dateFormat?: string }} [options] `dateFormat` ist das Datumsformat der Firma („MM/DD/YYYY“ liest mehrdeutige Daten als Monat/Tag).
@@ -574,7 +622,20 @@ export function parseExtractedData(text, options = {}) {
     .filter(Boolean);
   const normalizedText = lines.join('\n');
 
-  let amounts = extractAmounts(lines);
+  const hasUsd = /\bUSD\b|(?:\$\s*\d|\d\s*\$)/i.test(normalizedText);
+  const hasEur = /€|\bEUR\b/i.test(normalizedText);
+  // Nennt ein Beleg beide Währungen, entscheidet die Währung der Zahlung („Amount paid EUR …“); Vergleichswerte in der anderen Währung zählen nicht.
+  let amountLines = lines;
+  let paidCurrency;
+  if (hasUsd && hasEur) {
+    const paidLines = lines.filter(line => paidLinePattern.test(line) && analyzeLine(line).amounts.length);
+    const leading = paidLines.map(leadingCurrency);
+    if (leading.length && leading.every(currency => currency === 'EUR')) paidCurrency = 'EUR';
+    else if (leading.length && leading.every(currency => currency === 'USD')) paidCurrency = 'USD';
+    if (paidCurrency) amountLines = lines.filter(line => leadingCurrency(line) !== (paidCurrency === 'EUR' ? 'USD' : 'EUR')).map(line => stripOtherCurrency(line, paidCurrency));
+  }
+  let amounts = extractAmounts(amountLines);
+  if (paidCurrency) amounts = { ...amounts, warnings: [...amounts.warnings, `Der Beleg nennt EUR und USD. Verwendet wurden die Beträge in ${paidCurrency}, in dieser Währung wurde gezahlt.`] };
   // Eine Forderungsübersicht mit Mahngebühren ist keine einzelne steuerliche Rechnung.
   const collectionHeader = lines.findIndex(line => /restforderung/i.test(line) && /mahngebühr/i.test(line) && /gesamtforderung/i.test(line));
   if (collectionHeader >= 0 && lines[collectionHeader + 1]) {
@@ -583,14 +644,12 @@ export function parseExtractedData(text, options = {}) {
       amounts = { grossAmount: values[2], netAmount: undefined, taxAmount: undefined, taxRate: undefined, amountCheck: 'partial', warnings: ['Die Gesamtforderung enthält Mahngebühren. Rechnungsbetrag und Gebühren bitte getrennt prüfen.'] };
     }
   }
-  const hasUsd = /\bUSD\b|(?:\$\s*\d|\d\s*\$)/i.test(normalizedText);
-  const hasEur = /€|\bEUR\b/i.test(normalizedText);
-  if (hasUsd && hasEur) {
+  if (hasUsd && hasEur && !paidCurrency) {
     amounts = { ...amounts, netAmount: undefined, taxAmount: undefined, grossAmount: undefined, taxRate: undefined, amountCheck: 'missing', warnings: [...amounts.warnings, 'Mehrere Währungen erkannt. Betrag und Währung bitte anhand des Belegs und der Zahlung prüfen.'] };
   }
 
   return {
-    vendorName: extractVendorName(lines),
+    vendorName: extractLabeledSeller(rawLines) || extractVendorName(lines),
     documentDate: extractDocumentDate(lines, tableFields, monthFirst, dateNotes),
     documentNumber: extractDocumentNumber(lines, tableFields),
     netAmount: amounts.netAmount,
@@ -600,7 +659,7 @@ export function parseExtractedData(text, options = {}) {
     amountCheck: amounts.amountCheck,
     warnings: amounts.warnings.length || dateNotes.length ? [...amounts.warnings, ...dateNotes] : undefined,
     suggestedCategory: suggestCategory(lines.filter(line => !/^(?:telefon|tel\.?|fax|e-?mail|www\.|kontakt)\b/i.test(line) && !/\b(?:iban|bic|volksbank|sparkasse)\b/i.test(line) && !/\b(?:telefon|tel\.?|fax)\s*[:.]?\s*(?:\+|0)\d/i.test(line)).join('\n')),
-    currency: hasUsd && !hasEur ? 'USD' : hasEur && !hasUsd ? 'EUR' : undefined,
+    currency: paidCurrency || (hasUsd && !hasEur ? 'USD' : hasEur && !hasUsd ? 'EUR' : undefined),
   };
 }
 

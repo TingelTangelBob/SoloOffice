@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EuerEntryType, EuerVatFields, EuerVatTreatment } from '../types';
 import { defaultVatRate, isReverseCharge, reverseChargeAmounts, splitGrossAmount, validateVatAmounts, vatRateOptions } from '../utils/vatEntryForm';
+import { suggestMissingAmounts } from '../utils/receiptAmounts';
 import { LocalizedDateInput } from './LocalizedDateInput';
 import { LocalizedNumberInput } from './LocalizedNumberInput';
 
@@ -68,6 +69,21 @@ export function VatFieldsEditor({ entryType, amount, taxRate, entryDate, value, 
     onChange(next);
   };
 
+  // Brutto ist der gezahlte Betrag und bleibt führend: Wer Netto oder USt ändert, bekommt den Rest daraus.
+  // Passt das Ergebnis genau zu 0, 7 oder 19 %, wird auch der Satz nachgezogen (nur wenn die Aufteilung dann identisch bleibt).
+  const completeFromNetOrVat = (field: 'netAmount' | 'taxAmount', entered: number) => {
+    const suggestion = suggestMissingAmounts({ grossAmount: gross, [field]: entered }, ['grossAmount', field]);
+    const netAmount = field === 'netAmount' ? entered : suggestion.netAmount;
+    const vatAmount = field === 'taxAmount' ? entered : suggestion.taxAmount;
+    if (netAmount === undefined || vatAmount === undefined) return null;
+    const suggestedRate = suggestion.taxRate;
+    if (suggestedRate !== undefined && suggestedRate !== rate && onTaxRateChange) {
+      const split = splitGrossAmount(gross, suggestedRate);
+      if (split && split.netAmount === netAmount && split.vatAmount === vatAmount) { setCustomRateOpen(false); onTaxRateChange(suggestedRate); }
+    }
+    return { netAmount, vatAmount };
+  };
+
   return <section className={flat ? '' : 'border-t border-gray-200 pt-5'} aria-labelledby={flat ? undefined : 'vat-fields-title'}>
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">{!flat && <><h3 id="vat-fields-title" className="text-base font-semibold text-gray-900">Umsatzsteuer</h3><p className="mt-1 text-xs leading-5 text-gray-500">Angaben zur Orientierung; bitte mit Rechnung oder Beleg abgleichen.</p></>}</div>
@@ -80,8 +96,8 @@ export function VatFieldsEditor({ entryType, amount, taxRate, entryDate, value, 
       {(value.vatTreatment === 'taxable' || reverse) && <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="block text-sm font-medium text-gray-700">Steuersatz<select value={showCustomRate ? 'other' : rate} onChange={event => { const selected = event.target.value; const nextRate = selected === 'other' ? rate : Number(selected); setCustomRateOpen(selected === 'other'); onTaxRateChange?.(nextRate); const amounts = reverse ? reverseChargeAmounts(gross, nextRate) : splitGrossAmount(gross, nextRate); onChange({ ...value, ...(amounts || {}) }); }} className="form-input mt-1 w-full"><option value={standardAndReducedRates[0]}>{standardAndReducedRates[0]} %</option><option value={standardAndReducedRates[1]}>{standardAndReducedRates[1]} %</option><option value={standardAndReducedRates[2]}>{standardAndReducedRates[2]} %</option><option value="other">Anderer Satz</option></select></label>
         {showCustomRate && <label className="block text-sm font-medium text-gray-700">Anderer Steuersatz in %<LocalizedNumberInput min="0" max="100" step="0.01" value={rate} locale={locale} numberFormat={numberFormat} onValueChange={nextRate => { setCustomRateOpen(true); const actual = nextRate === '' ? 0 : nextRate; onTaxRateChange?.(actual); onChange({ ...value, ...(reverse ? reverseChargeAmounts(gross, actual) : splitGrossAmount(gross, actual)) }); }} className="mt-1 w-full" /></label>}
-        <label className="block text-sm font-medium text-gray-700">Netto<LocalizedNumberInput minimumFractionDigits={2} min="0" step="0.01" value={value.netAmount ?? ''} locale={locale} numberFormat={numberFormat} onValueChange={nextNet => { if (nextNet === '') { onChange({ ...value, netAmount: null }); return; } if (reverse) onAmountChange?.(nextNet); const amounts = reverse ? reverseChargeAmounts(nextNet, rate) : { ...splitGrossAmount(gross, rate), netAmount: nextNet, vatAmount: Math.round((nextNet * rate + Number.EPSILON) * 100) / 100 }; onChange({ ...value, netAmount: amounts?.netAmount, vatAmount: amounts?.vatAmount }); }} className="mt-1 w-full" /></label>
-        <label className="block text-sm font-medium text-gray-700">USt{reverse ? ' (Orientierungswert)' : ''}<LocalizedNumberInput minimumFractionDigits={2} min="0" step="0.01" value={value.vatAmount ?? ''} locale={locale} numberFormat={numberFormat} onValueChange={nextVat => onChange({ ...value, vatAmount: nextVat === '' ? null : nextVat })} className="mt-1 w-full" /></label>
+        <label className="block text-sm font-medium text-gray-700">Netto<LocalizedNumberInput minimumFractionDigits={2} min="0" step="0.01" value={value.netAmount ?? ''} locale={locale} numberFormat={numberFormat} onValueChange={nextNet => { if (nextNet === '') { onChange({ ...value, netAmount: null }); return; } if (reverse) onAmountChange?.(nextNet); const amounts = reverse ? reverseChargeAmounts(nextNet, rate) : (gross > 0 ? completeFromNetOrVat('netAmount', nextNet) : null) ?? { ...splitGrossAmount(gross, rate), netAmount: nextNet, vatAmount: Math.round((nextNet * rate + Number.EPSILON) * 100) / 100 }; onChange({ ...value, netAmount: amounts?.netAmount, vatAmount: amounts?.vatAmount }); }} className="mt-1 w-full" /></label>
+        <label className="block text-sm font-medium text-gray-700">USt{reverse ? ' (Orientierungswert)' : ''}<LocalizedNumberInput minimumFractionDigits={2} min="0" step="0.01" value={value.vatAmount ?? ''} locale={locale} numberFormat={numberFormat} onValueChange={nextVat => { if (nextVat === '') { onChange({ ...value, vatAmount: null }); return; } const completed = !reverse && gross > 0 ? completeFromNetOrVat('taxAmount', nextVat) : null; onChange({ ...value, vatAmount: nextVat, ...(completed ? { netAmount: completed.netAmount } : {}) }); }} className="mt-1 w-full" /></label>
       </div>}
       {expense && (value.vatTreatment === 'taxable' || reverse) && <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={value.inputTaxDeductible === true} disabled={isSmallBusiness} onChange={event => onChange({ ...value, inputTaxDeductible: event.target.checked })} className="rounded border-gray-300 text-primary-custom focus:ring-primary-custom" />Vorsteuer abziehbar</label>}
       <label className="block text-sm font-medium text-gray-700">Rechnungs-/Belegdatum, falls abweichend vom Zahlungsdatum<LocalizedDateInput value={value.documentDate || ''} onChange={documentDate => onChange({ ...value, documentDate: documentDate && documentDate !== entryDate ? documentDate : null })} locale={locale} dateFormat={dateFormat} className="mt-1 w-full" aria-label="Rechnungs- oder Belegdatum" /></label>
