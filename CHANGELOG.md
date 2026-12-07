@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- EÜR: Sind Einnahmen einer Einnahmequelle zugeordnet, zeigt die Aufstellung die Betriebseinnahmen je Quelle, mit „Ohne Einnahmequelle“ am Ende (SO-82). Auch Rechnungszahlungen lassen sich jetzt einer Quelle zuordnen; bei einer neuen Zahlung ist die Quelle der letzten zugeordneten Zahlung desselben Kunden vorausgewählt. Der CSV-Export hat eine Spalte „Einnahmequelle“. Die Demo prüft die Quelle wie der Server.
+
 ## v1.0.0-beta.1.10 – EÜR verdichtet, Auswertungen und Dashboard (5. Dezember 2026)
 
 - Fixkosten: „Heute“ (Zahlungsdatum, Fälligkeiten, Ende/Pause) gilt in der Zeitzone des Unternehmens statt als UTC-Tag. Zwischen 0 und 2 Uhr deutscher Zeit wurde sonst noch der Vortag eingetragen. Oberfläche, Demo und Server rechnen gleich.

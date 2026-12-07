@@ -1150,6 +1150,13 @@ function validateDemoEuerSource(state: DemoState, data: DemoRecord, currentId?: 
 }
 
 // Kundenbezug gilt wie auf dem Server nur für Einnahmen ohne Rechnung.
+/** Einnahmequelle nur für Einnahmen und nur, wenn es sie im Workspace gibt (wie das Backend). */
+function demoIncomeSourceId(state: DemoState, data: DemoRecord): string | null {
+  if (data.entryType !== 'income' || !data.incomeSourceId) return null;
+  if (!(state.incomeSources || []).some(source => source.id === data.incomeSourceId)) throw new Error('Die Einnahmequelle wurde nicht gefunden.');
+  return String(data.incomeSourceId);
+}
+
 function demoEuerCustomerId(state: DemoState, data: DemoRecord): string | undefined {
   if (data.entryType !== 'income' || (data.sourceType && data.sourceType !== 'manual') || !data.customerId) return undefined;
   const customer = state.customers.find(item => item.id === String(data.customerId));
@@ -3643,6 +3650,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         status: 'active',
         correctionReason: data.correctionReason || undefined,
         customerId: demoEuerCustomerId(state, data),
+        incomeSourceId: demoIncomeSourceId(state, data),
         createdAt: isoDate(),
         updatedAt: isoDate(),
       };
@@ -3672,6 +3680,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         Object.assign(updated, vatFields.values);
         validateDemoEuerSource(state, updated, id);
         updated.customerId = demoEuerCustomerId(state, updated);
+        updated.incomeSourceId = demoIncomeSourceId(state, updated);
         const oldData = { ...entries[index] };
         updated.entryDate = dateOnly(updated.entryDate);
         updated.status = 'active';
