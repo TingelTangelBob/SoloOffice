@@ -245,7 +245,9 @@ export function WorkspaceManagement({ embedded = false }: WorkspaceManagementPro
             </div>
           </form>
 
-          <form onSubmit={handleCreateWorkspace} className="form-consistent-fields rounded-lg border border-gray-100 bg-gray-50 p-4">
+          {capacity?.selfService === false ? <div className="rounded-lg border border-gray-100 bg-gray-50 p-4 text-sm text-gray-600">
+            Weitere Workspaces kommen im gehosteten Betrieb über Tarif &amp; Abrechnung hinzu.
+          </div> : <form onSubmit={handleCreateWorkspace} className="form-consistent-fields rounded-lg border border-gray-100 bg-gray-50 p-4">
             {capacity && <p className="mb-3 text-sm text-gray-600" aria-live="polite">
               Workspaces auf dieser Instanz: {capacity.used}{capacity.limit === null ? ' · kein Limit gesetzt' : ` von ${capacity.limit}`}
             </p>}
@@ -260,7 +262,7 @@ export function WorkspaceManagement({ embedded = false }: WorkspaceManagementPro
               <p className="text-xs text-gray-500">Sie werden danach automatisch gewechselt.</p>
               <button type="submit" disabled={capacity?.remaining === 0} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />Anlegen</button>
             </div>
-          </form>
+          </form>}
         </div>
       </section>
 

@@ -129,7 +129,7 @@ Die Einstellungen im Überblick:
 
 | Einstellung | Wirkung | Öffentliche Standardkonfiguration |
 | --- | --- | --- |
-| `COOKIE_SECURE` | Session- und CSRF-Cookies werden nur über HTTPS gesendet. | `true` |
+| `COOKIE_SECURE` | Session- und CSRF-Cookies werden nur über HTTPS gesendet. Ohne Wert automatisch an, wenn `CORS_ORIGIN` nur `https://`-Adressen enthält. | `true` |
 | `COOKIE_SAME_SITE` | Begrenzt, bei welchen siteübergreifenden Anfragen Cookies mitgehen. | `lax` bei einer gemeinsamen App-Adresse |
 | `TRUST_PROXY` | Legt fest, wie viele kontrollierte Proxy-Hops Express für Client-IP und Protokoll vertraut. | `2` für Host-nginx/Caddy plus internes Frontend-nginx |
 | `CORS_ORIGIN` | Erlaubt den exakten Browser-Ursprung für API-Anfragen. | `https://app.example.de` ohne Pfad und ohne abschließenden `/` |

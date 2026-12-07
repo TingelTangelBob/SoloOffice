@@ -48,7 +48,7 @@ import euerForecastsRouter from './routes/euerForecasts.js';
 import euerAllowancesRouter from './routes/euerAllowances.js';
 import incomeSourcesRouter from './routes/incomeSources.js';
 import incomeTaxItemsRouter from './routes/incomeTaxItems.js';
-import { requireAuth, authorizeLegacyRequest, csrfProtection } from './middleware/auth.js';
+import { requireAuth, authorizeLegacyRequest, csrfProtection, rejectAnonymousBody } from './middleware/auth.js';
 import { workspaceSuspensionGuard } from './middleware/workspaceSuspension.js';
 import { persistentRateLimit, pruneRateLimitBuckets } from './middleware/rateLimit.js';
 import { requestTracing } from './middleware/requestTracing.js';
@@ -140,14 +140,15 @@ app.use('/api/signup', express.json({ limit: '16kb' }), signupRouter);
 
 // Parsers are deliberately scoped. Receipt/PDF and backup payloads need more
 // room; ordinary API requests must stay small.
-app.use('/api/receipts', express.json({ limit: '35mb' }));
-app.use('/api/e-invoices', express.json({ limit: '15mb' }));
-app.use('/api/email', express.json({ limit: '100mb' }));
-app.use('/api/backup', express.json({ limit: '50mb' }));
+// Große Limits gelten nur mit gültiger Sitzung (rejectAnonymousBody, SO-63 M6).
+app.use('/api/receipts', rejectAnonymousBody, express.json({ limit: '35mb' }));
+app.use('/api/e-invoices', rejectAnonymousBody, express.json({ limit: '15mb' }));
+app.use('/api/email', rejectAnonymousBody, express.json({ limit: '100mb' }));
+app.use('/api/backup', rejectAnonymousBody, express.json({ limit: '50mb' }));
 // Importe übertragen bis zu 5.000 Zeilen bzw. ein Originaldokument bis 10 MB (Base64).
-app.use('/api/imports', express.json({ limit: '25mb' }));
+app.use('/api/imports', rejectAnonymousBody, express.json({ limit: '25mb' }));
 // Der Datei-Scan überträgt nur normalisierte Tabelleninhalte; Rohdateien werden nicht angenommen.
-app.use('/api/takeover', express.json({ limit: '15mb' }));
+app.use('/api/takeover', rejectAnonymousBody, express.json({ limit: '15mb' }));
 app.use('/api', express.json({ limit: '2mb' }));
 app.use('/api', express.urlencoded({ limit: '2mb', extended: true }));
 
