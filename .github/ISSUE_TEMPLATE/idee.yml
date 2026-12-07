@@ -1,0 +1,21 @@
+name: Funktion vorschlagen
+description: Eine konkrete Verbesserung vorschlagen. Für offene Ideen eignen sich die Discussions besser.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Welches Problem löst das?
+      description: Beschreib die Situation aus deinem Arbeitsalltag.
+    validations:
+      required: true
+  - type: textarea
+    id: vorschlag
+    attributes:
+      label: Vorschlag
+    validations:
+      required: true
+  - type: textarea
+    id: alternativen
+    attributes:
+      label: Wie löst du es heute?
