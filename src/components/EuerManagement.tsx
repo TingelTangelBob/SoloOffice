@@ -47,6 +47,7 @@ import { VatFieldsEditor } from './VatFieldsEditor';
 import { resolveTaxParams } from '../../backend/shared/taxParams/index.js';
 import { suggestVatFromLegacy, validateVatAmounts } from '../utils/vatEntryForm';
 import { PageHeader } from './PageHeader';
+import { keywordCategory } from '../utils/euerCategorySuggestion';
 import { euerCategoryLabels } from '../utils/euerCategories';
 import { Notice } from './Notice';
 import { HintPanel } from './HintPanel';
@@ -148,24 +149,7 @@ const expenseCategories: EuerEntryCategory[] = [
   'marketing', 'professional_services', 'insurance', 'bank_fees', 'rent', 'memberships', 'allowance', 'other_expense',
 ];
 
-const categorySuggestions: Array<{ category: EuerEntryCategory; words: string[] }> = [
-  { category: 'allowance', words: ['pauschale', 'pauschalen', 'homeoffice'] },
-  { category: 'software', words: ['software', 'cloud', 'hosting', 'lizenz', 'saas'] },
-  { category: 'telecommunications', words: ['telefon', 'internet', 'mobilfunk', 'telekommunikation'] },
-  { category: 'office', words: ['büro', 'papier', 'drucker', 'schreibwaren', 'toner'] },
-  { category: 'materials', words: ['material', 'ware', 'rohstoff', 'ersatzteil'] },
-  { category: 'travel', words: ['bahn', 'hotel', 'reise', 'flug', 'taxi', 'übernacht'] },
-  { category: 'vehicle', words: ['tank', 'diesel', 'benzin', 'park', 'fahrzeug', 'kfz'] },
-  { category: 'marketing', words: ['werbung', 'anzeige', 'marketing', 'druck'] },
-  { category: 'professional_services', words: ['beratung', 'steuerberater', 'anwalt', 'fremdleistung'] },
-  { category: 'insurance', words: ['versicherung', 'beitrag'] },
-  { category: 'bank_fees', words: ['bank', 'gebühr', 'konto', 'transaktion'] },
-];
-
-const suggestCategory = (description: string): EuerEntryCategory => {
-  const normalized = description.toLocaleLowerCase('de-DE');
-  return categorySuggestions.find(item => item.words.some(word => normalized.includes(word)))?.category || 'other_expense';
-};
+const suggestCategory = (description: string): EuerEntryCategory => keywordCategory(description)?.category || 'other_expense';
 
 const todayLocal = () => {
   const date = new Date();
