@@ -4,7 +4,7 @@
 
 Bitte melde Sicherheitslücken **nicht** in öffentlichen Issues, Discussions oder Pull Requests.
 
-Schreib stattdessen an **info@solooffice.de** mit dem Betreff „Sicherheit“. Hilfreich sind:
+Nutze stattdessen [„Report a vulnerability“](https://github.com/TingelTangelBob/SoloOffice/security/advisories/new) auf GitHub oder schreib an **info@solooffice.de** mit dem Betreff „Sicherheit“. Hilfreich sind:
 
 - betroffene Version (Release-Tag oder Commit) und Betriebsart (selbst gehostet, gehostete Beta oder Demo)
 - Schritte zum Nachstellen und die erwartete und die tatsächliche Wirkung

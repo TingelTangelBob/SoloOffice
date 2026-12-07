@@ -96,6 +96,8 @@ Einzelheiten zur Prüfung stehen in [E-Rechnungsvalidierung](docs/e-rechnung-val
 
 ### EÜR, Steuern und Auswertungen
 
+<img align="right" src="docs/assets/euer-in-drei-schritten.gif" width="220" alt="Animation: Kontoauszug einlesen, Umsätze Rechnungen und Belegen zuordnen, EÜR für März mit Überschuss">
+
 - **EÜR-Assistent:** Kontoauszug als CSV oder Excel einlesen (Sparkasse und Volksbank werden automatisch erkannt, andere Banken einmal zuordnen), Umsätze Rechnungen und Belegen zuordnen, Umbuchungen aussortieren
 - **Stripe-Import:** Zahlung als Einnahme, Gebühr als eigene Ausgabe, doppelte Importe werden erkannt
 - Einnahmen und Ausgaben nach Zahlungsdatum, Teilzahlungen, Storno statt Löschen und Änderungshistorie
@@ -104,6 +106,8 @@ Einzelheiten zur Prüfung stehen in [E-Rechnungsvalidierung](docs/e-rechnung-val
 - Kein ELSTER und kein DATEV-Export (DATEV steht auf der Roadmap)
 
 Diese Bereiche erstellen vorbereitende Unterlagen. Die steuerliche Würdigung bleibt bei dir und deiner Kanzlei.
+
+<br clear="right">
 
 ### Einrichtung, Datenübernahme und Betrieb
 
