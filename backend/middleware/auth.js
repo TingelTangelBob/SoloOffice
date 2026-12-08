@@ -6,6 +6,7 @@ import {
   SESSION_COOKIE,
   hashOpaqueToken,
   parseCookies,
+  secureCookies,
 } from '../utils/auth.js';
 
 const writeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -97,6 +98,21 @@ export async function requireAuth(req, res, next) {
   }
 }
 
+/**
+ * Vorprüfung für Endpunkte mit großen Body-Limits (SO-63, M6): Ohne gültige
+ * Sitzung wird der Body gar nicht erst eingelesen. Setzt bewusst keinen
+ * Anfragekontext; das übernimmt danach `requireAuth`.
+ */
+export async function rejectAnonymousBody(req, res, next) {
+  try {
+    const auth = await loadSession(getSessionToken(req));
+    if (!auth) return res.status(401).json({ error: 'Authentifizierung erforderlich', code: 'AUTH_REQUIRED' });
+    return next();
+  } catch {
+    return res.status(401).json({ error: 'Sitzung konnte nicht geprüft werden', code: 'AUTH_INVALID' });
+  }
+}
+
 export function csrfProtection(req, res, next) {
   if (!writeMethods.has(req.method)) return next();
   if (req.path === '/auth/login' || req.path === '/auth/register' || req.path === '/auth/accept-invitation' || req.path === '/auth/forgot-password' || req.path === '/auth/reset-password'
@@ -161,6 +177,6 @@ export function authorizeLegacyRequest(req, res, next) {
 }
 
 export function clearAuthCookies(res) {
-  res.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: process.env.COOKIE_SAME_SITE || 'lax', secure: process.env.COOKIE_SECURE === 'true', path: '/' });
-  res.clearCookie(CSRF_COOKIE, { sameSite: process.env.COOKIE_SAME_SITE || 'lax', secure: process.env.COOKIE_SECURE === 'true', path: '/' });
+  res.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: process.env.COOKIE_SAME_SITE || 'lax', secure: secureCookies(), path: '/' });
+  res.clearCookie(CSRF_COOKIE, { sameSite: process.env.COOKIE_SAME_SITE || 'lax', secure: secureCookies(), path: '/' });
 }

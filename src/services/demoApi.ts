@@ -349,11 +349,16 @@ function seedDemoFinance(state: DemoState): void {
   // Synthetische EÜR-Zahlungseingänge und bestätigte betriebliche Läufe
   // erzeugen eine vollständige, konsistente Forecast-Historie.
   const monthsElapsed = Number(today.slice(5, 7));
+  // Honorare verteilen sich auf die ersten Beispielkunden, damit „Top-Kunden“
+  // in der Übersicht nicht leer bleibt.
+  const incomeCustomers = (state.customers || []).slice(0, 4);
+  const incomeCustomerId = (index: number) => incomeCustomers.length
+    ? incomeCustomers[[0, 1, 0, 2, 0, 1, 3][index % 7] % incomeCustomers.length].id : null;
   state.euerEntries = Array.from({ length: Math.max(0, monthsElapsed - 1) }, (_, index) => {
     const month = String(index + 1).padStart(2, '0');
     const entry = {
       id: generateUUID(), entryType: 'income', entryDate: `${year}-${month}-05`, documentDate: `${year}-${month}-01`,
-      description: 'Beispielhonorar Unterricht', category: 'other_income', amount: 4500, taxRate: vatRates.standardRate,
+      description: 'Beispielhonorar Unterricht', category: 'other_income', amount: 4500, taxRate: vatRates.standardRate, customerId: incomeCustomerId(index),
       vatTreatment: 'taxable', netAmount: Math.round((4500 / (1 + vatRates.standardRate / 100) + Number.EPSILON) * 100) / 100,
       vatAmount: Math.round((4500 - 4500 / (1 + vatRates.standardRate / 100) + Number.EPSILON) * 100) / 100, inputTaxDeductible: null,
       sourceType: 'manual', status: 'active', notes: 'Zahlungseingang laut Kontoauszug',
@@ -412,7 +417,7 @@ function seedDemoFinance(state: DemoState): void {
   }
   // Altbuchungen bleiben sichtbar unvollständig, damit der Schätzhinweis in der Demo prüfbar ist.
   state.euerEntries.push(
-    { id: generateUUID(), entryType: 'income', entryDate: `${year}-05-18`, documentDate: `${year}-05-15`, description: 'Beispielhonorar Workshop (7 %)', category: 'other_income', amount: 1070,
+    { id: generateUUID(), entryType: 'income', entryDate: `${year}-05-18`, documentDate: `${year}-05-15`, description: 'Beispielhonorar Workshop (7 %)', category: 'other_income', amount: 1070, customerId: incomeCustomerId(3),
       taxRate: vatRates.reducedRate, vatTreatment: 'taxable', netAmount: 1000,
       vatAmount: Math.round((1000 * vatRates.reducedRate / 100 + Number.EPSILON) * 100) / 100, inputTaxDeductible: null, sourceType: 'manual', status: 'active', notes: 'Halbtagesworkshop für Bildungsträger' },
     { id: generateUUID(), entryType: 'income', entryDate: `${year}-09-03`, documentDate: `${year}-09-01`, description: 'Beispielhonorar mit offenem Steuervorschlag', category: 'other_income', amount: 1190,

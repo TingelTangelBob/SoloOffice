@@ -24,6 +24,7 @@ import {
   publicWorkspace,
   validatePassword,
   verifyPassword,
+  secureCookies,
 } from '../utils/auth.js';
 
 import { createAuthRateLimits } from '../middleware/authRateLimits.js';
@@ -36,7 +37,7 @@ function csrfCookieOptions() {
   return {
     httpOnly: false,
     sameSite: process.env.COOKIE_SAME_SITE || 'lax',
-    secure: process.env.COOKIE_SECURE === 'true',
+    secure: secureCookies(),
     path: '/',
     maxAge: SESSION_MAX_AGE_MS,
   };

@@ -81,3 +81,13 @@ test('E-Mail-Verwaltung bleibt ohne das Recht „Einstellungen verwalten“ auch
   assert.equal(runLegacyPolicy('GET', '/email-management/smtp-settings', member).status, 403);
   assert.equal(runLegacyPolicy('GET', '/email-management/smtp-settings', settingsEditor).nextCalled, true);
 });
+
+test('Secure-Cookies: ausdrücklicher Wert gilt, sonst https-Origins (SO-63, M7)', async () => {
+  const { secureCookies } = await import('../utils/auth.js');
+  assert.equal(secureCookies({ COOKIE_SECURE: 'true', CORS_ORIGIN: 'http://localhost:8080' }), true);
+  assert.equal(secureCookies({ COOKIE_SECURE: 'false', CORS_ORIGIN: 'https://app.example.de' }), false);
+  assert.equal(secureCookies({ CORS_ORIGIN: 'https://app.example.de' }), true);
+  assert.equal(secureCookies({ COOKIE_SECURE: '', CORS_ORIGIN: 'https://a.example.de, https://b.example.de' }), true);
+  assert.equal(secureCookies({ CORS_ORIGIN: 'https://app.example.de,http://localhost:8080' }), false);
+  assert.equal(secureCookies({}), false);
+});

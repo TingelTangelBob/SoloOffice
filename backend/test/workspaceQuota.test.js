@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertWorkspaceCapacity, configuredWorkspaceLimit, getWorkspaceCapacity, WorkspaceLimitError } from '../services/workspaceQuota.js';
+import { assertWorkspaceCapacity, configuredWorkspaceLimit, getWorkspaceCapacity, WorkspaceLimitError, workspaceSelfServiceAllowed } from '../services/workspaceQuota.js';
 
 test('Workspace-Limit ist ohne Env-Wert deaktiviert und lehnt ungültige Werte ab', () => {
   assert.equal(configuredWorkspaceLimit({}), 0);
@@ -14,7 +14,7 @@ test('Verbrauch und verbleibendes Kontingent werden als Instanzkapazität ausgeg
   process.env.REGISTRATION_MAX_WORKSPACES = '4';
   try {
     const capacity = await getWorkspaceCapacity({ query: async () => ({ rows: [{ used: 3 }] }) });
-    assert.deepEqual(capacity, { used: 3, limit: 4, remaining: 1 });
+    assert.deepEqual(capacity, { used: 3, limit: 4, remaining: 1, selfService: true });
   } finally {
     if (previous === undefined) delete process.env.REGISTRATION_MAX_WORKSPACES;
     else process.env.REGISTRATION_MAX_WORKSPACES = previous;
@@ -39,4 +39,14 @@ test('Workspace-Anlage wird bei erreichtem Limit mit verständlichem 429-Code ab
     if (previous === undefined) delete process.env.REGISTRATION_MAX_WORKSPACES;
     else process.env.REGISTRATION_MAX_WORKSPACES = previous;
   }
+});
+
+test('Gehostet: keine Workspace-Selbstbedienung und keine Instanzzahlen (SO-63, M4)', async () => {
+  assert.equal(workspaceSelfServiceAllowed({}), true);
+  assert.equal(workspaceSelfServiceAllowed({ SIGNUP_ENABLED: 'true' }), false);
+  assert.equal(workspaceSelfServiceAllowed({ SIGNUP_ENABLED: 'true', WORKSPACE_SELF_SERVICE: 'true' }), true);
+  let queried = false;
+  const capacity = await getWorkspaceCapacity({ query: async () => { queried = true; return { rows: [{ used: 9 }] }; } }, { SIGNUP_ENABLED: 'true' });
+  assert.deepEqual(capacity, { used: null, limit: null, remaining: 0, selfService: false });
+  assert.equal(queried, false);
 });
