@@ -49,7 +49,7 @@ test('Mitteilungen: Routen liefern die Felder der Control Plane', async () => {
   const basis = `http://127.0.0.1:${server.address().port}/api`;
   try {
     const ankuendigungen = await (await fetch(`${basis}/announcements`)).json();
-    assert.ok(ankuendigungen.announcements.some(a => a.id === 'wartung'));
+    assert.ok(ankuendigungen.announcements.some(a => a.id === 'self'));
     const notes = await fetch(`${basis}/release-notes`);
     assert.equal(notes.headers.get('cache-control'), 'private, max-age=300');
     assert.deepEqual((await notes.json()).releaseNotes.map(r => r.id), ['r2', 'r1']);
