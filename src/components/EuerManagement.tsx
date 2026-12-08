@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import {
   AlertTriangle,
@@ -49,6 +49,7 @@ import { suggestVatFromLegacy, validateVatAmounts } from '../utils/vatEntryForm'
 import { PageHeader } from './PageHeader';
 import { keywordCategory } from '../utils/euerCategorySuggestion';
 import { euerCategoryLabels } from '../utils/euerCategories';
+import { incomeSourceTotals } from '../utils/incomeSourceTotals';
 import { Notice } from './Notice';
 import { HintPanel } from './HintPanel';
 import { ActionMenu, ActionMenuItem } from './ActionMenu';
@@ -521,6 +522,14 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   const depreciationYear = useMemo(() => depreciationTotalForYear(fixedAssets, year), [fixedAssets, year]);
   // Mit einer Anlage verknüpfte Kaufbuchungen zählen nur über die AfA (die abziehbare Vorsteuer bleibt Ausgabe).
   const linkedPurchaseIds = useMemo(() => new Set(fixedAssets.map(asset => asset.purchaseEuerEntryId).filter((id): id is string => Boolean(id))), [fixedAssets]);
+  /** Einnahmequelle einer Rechnungszahlung vorschlagen: wie die letzte zugeordnete Zahlung desselben Kunden. */
+  const incomeSourceForInvoice = (invoice: { id: string; customerId?: string | null }): string => {
+    const customerInvoiceIds = new Set(invoiceOptions.filter(item => item.id === invoice.id || (invoice.customerId && item.customerId === invoice.customerId)).map(item => item.id));
+    const previous = entries
+      .filter(entry => entry.entryType === 'income' && entry.status !== 'voided' && entry.incomeSourceId && entry.sourceType === 'invoice_payment' && entry.sourceId && customerInvoiceIds.has(entry.sourceId))
+      .sort((left, right) => String(right.entryDate).localeCompare(String(left.entryDate)))[0];
+    return previous?.incomeSourceId || '';
+  };
   const summarizeRows = useCallback((subset: EuerRow[], depreciation = 0) => summarizeEuer(subset.map((row): EuerSummaryEntry => {
     const entry = entriesById.get(row.id);
     return {
@@ -563,6 +572,13 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     try { localStorage.setItem(dismissedPurchaseMatchesKey(workspaceId), JSON.stringify(next)); } catch { /* Ausblenden gilt dann nur bis zum Neuladen. */ }
   };
   const summary = useMemo(() => summarizeRows(rows, depreciationYear), [rows, summarizeRows, depreciationYear]);
+  /** Einnahmen je Einnahmequelle (SO-82), gerechnet wie „Betriebseinnahmen“ in der Aufstellung. */
+  const sourceTotals = useMemo(() => incomeSourceTotals(rows, {
+    isIncome: row => row.entryType === 'income' && row.status !== 'voided' && row.category !== 'vat_refund',
+    sourceOf: row => entriesById.get(row.id)?.incomeSourceId,
+    sources: incomeSources,
+    sum: subset => summarizeRows(subset).income,
+  }), [entriesById, incomeSources, rows, summarizeRows]);
   // Die Prognose künftiger Monate rechnet bei Regelbesteuerung netto ohne USt-Zahlungen: künftig vereinnahmte
   // USt und ihre Abführung gleichen sich näherungsweise aus. Das Ist im Überschuss enthält dagegen alle Zahlungsflüsse.
   const projectionEntries = useMemo(() => allEntries
@@ -958,7 +974,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       sourceId: draft.sourceId || undefined,
       correctionReason: draft.correctionReason.trim() || undefined,
       customerId: draft.entryType === 'income' && draft.sourceType === 'manual' ? (draft.customerId || null) : null,
-      incomeSourceId: draft.entryType === 'income' && draft.sourceType === 'manual' ? (draft.incomeSourceId || null) : null,
+      incomeSourceId: draft.entryType === 'income' && (draft.sourceType === 'manual' || draft.sourceType === 'invoice_payment') ? (draft.incomeSourceId || null) : null,
       documentDate: draft.vatFields.documentDate || null,
       vatTreatment: draft.vatFields.vatTreatment || null,
       netAmount: draft.vatFields.netAmount ?? null,
@@ -1042,7 +1058,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
   };
 
   const exportCsv = () => {
-    const header = ['Datum', 'EÜR-Jahr', 'Belegdatum', 'Typ', 'Beschreibung', 'Kategorie', 'Betrag brutto', 'Netto', 'USt', 'USt-Behandlung', 'Vorsteuer abziehbar', 'MwSt.-Satz', 'Quelle', 'Quell-ID', 'Notiz'];
+    const header = ['Datum', 'EÜR-Jahr', 'Belegdatum', 'Typ', 'Beschreibung', 'Kategorie', 'Betrag brutto', 'Netto', 'USt', 'USt-Behandlung', 'Vorsteuer abziehbar', 'MwSt.-Satz', 'Quelle', 'Quell-ID', 'Notiz', 'Einnahmequelle'];
     const csvRows = rows.map(row => {
       const entry = entriesById.get(row.id);
       return [
@@ -1061,6 +1077,7 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
       row.sourceLabel || 'Manuell',
       row.sourceId || '',
       row.notes || '',
+      entry?.incomeSourceId ? incomeSources.find(source => source.id === entry.incomeSourceId)?.name || '' : '',
     ]; });
     const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
     const content = '\uFEFF' + [header, ...csvRows].map(row => row.map(escape).join(';')).join('\r\n');
@@ -1365,6 +1382,15 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
             {summary.assetPurchases > 0 && <><dt className="text-gray-500">davon Anlagenkäufe (über AfA): nicht in den Ausgaben{isSmallBusiness ? '' : ', Vorsteuer bleibt abziehbar'}</dt><dd className="text-right text-gray-500">{formatAmount(summary.assetPurchases)}</dd></>}
             <dt className="border-t border-gray-200 pt-1.5 font-semibold text-gray-900">Gewinn (Überschuss)</dt><dd className={`border-t border-gray-200 pt-1.5 text-right font-semibold ${summary.profit >= 0 ? 'text-gray-900' : 'text-rose-700'}`}>{formatAmount(summary.profit)}</dd>
           </dl>
+          {sourceTotals.length > 0 && <>
+            <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">{isSmallBusiness ? 'Einnahmen' : 'Betriebseinnahmen'} je Einnahmequelle</h4>
+            <dl className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1 text-sm tabular-nums">
+              {sourceTotals.map(total => <Fragment key={total.id ?? 'ohne'}>
+                <dt className={`truncate ${total.id === null ? 'text-gray-500' : 'text-gray-600'}`} title={total.name}>{total.name} <span className="text-xs text-gray-400">· {total.count}</span></dt>
+                <dd className={`text-right ${total.id === null ? 'text-gray-500' : 'text-emerald-700'}`}>{formatAmount(total.amount)}</dd>
+              </Fragment>)}
+            </dl>
+          </>}
           <p className="mb-1 mt-2 text-xs text-gray-500">{isSmallBusiness
             ? 'Als Kleinunternehmer (§ 19 UStG) weisen Sie keine Umsatzsteuer aus und können keine Vorsteuer abziehen; Ausgaben zählen mit dem Bruttobetrag.'
             : 'Umsatzsteuer und Vorsteuer werden getrennt ausgewiesen. Zahlungen an das Finanzamt und Erstattungen zählen im Jahr des Zahlungsflusses. Orientierung, keine Steuerberatung.'}</p>
@@ -1716,14 +1742,14 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
                     })()}</label>
                   )}
                   {draft.entryType === 'income' && draft.sourceType === 'manual' && <label className="text-base font-medium text-gray-700 sm:col-span-2">{terminology.entity.singular} (optional)<select value={draft.customerId} onChange={event => setDraft(current => ({ ...current, customerId: event.target.value }))} className="form-input mt-1 w-full"><option value="">Ohne Zuordnung</option>{customers.filter(customer => customer.isActive !== false || customer.id === draft.customerId).map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>}
-                  {draft.entryType === 'income' && draft.sourceType === 'manual' && <label className="text-base font-medium text-gray-700 sm:col-span-2">Einnahmequelle (optional)<select value={draft.incomeSourceId} onChange={event => setDraft(current => ({ ...current, incomeSourceId: event.target.value }))} className="form-input mt-1 w-full"><option value="">Ohne Einnahmequelle</option>{incomeSources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</select>{incomeSources.length === 0 && <span className="mt-1 block text-xs text-gray-500">Einnahmequellen legen Sie unter Einstellungen → Steuern &amp; Abgaben an.</span>}</label>}
+                  {draft.entryType === 'income' && (draft.sourceType === 'manual' || draft.sourceType === 'invoice_payment') && <label className="text-base font-medium text-gray-700 sm:col-span-2">Einnahmequelle (optional)<select value={draft.incomeSourceId} onChange={event => setDraft(current => ({ ...current, incomeSourceId: event.target.value }))} className="form-input mt-1 w-full"><option value="">Ohne Einnahmequelle</option>{incomeSources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</select>{incomeSources.length === 0 && <span className="mt-1 block text-xs text-gray-500">Einnahmequellen legen Sie unter Einstellungen → Steuern &amp; Abgaben an.</span>}</label>}
                   {!isQuickExpense && <label className="text-base font-medium text-gray-700">Buchungsart<select disabled={dialogEntry?.sourceType === 'invoice_payment'} value={draft.sourceType} onChange={event => { const sourceType = event.target.value as EuerEntrySourceType; setDraft(current => ({ ...current, sourceType, sourceId: sourceType === 'invoice_payment' ? current.sourceId : '', entryType: sourceType === 'invoice_payment' ? 'income' : current.entryType, category: sourceType === 'invoice_payment' ? 'operating_income' : current.category === 'operating_income' ? 'other_income' : current.category })); }} className="form-input mt-1 w-full"><option value="manual">Manuelle Buchung</option><option value="invoice_payment">Zahlung zu einer Rechnung</option><option value="correction">Korrektur / Gegenbuchung</option>{draft.sourceType === 'receipt' && <option value="receipt">Mit Beleg verknüpft</option>}</select></label>}
                 </div>
               </section>
 
               {draft.sourceType === 'invoice_payment' && <section className="border-t border-gray-200 pt-5" aria-labelledby="euer-entry-source-title">
                 <div className="mb-3"><h3 id="euer-entry-source-title" className="text-base font-semibold text-gray-900">Zuordnung</h3></div>
-                <label className="text-base font-medium text-gray-700">Rechnung<select required disabled={dialogEntry?.sourceType === 'invoice_payment'} value={draft.sourceId} onChange={event => { const sourceId = event.target.value; const invoice = invoiceOptions.find(item => item.id === sourceId); const currentPaymentAmount = dialogEntry?.sourceType === 'invoice_payment' && dialogEntry.sourceId === sourceId ? Number(dialogEntry.amount || 0) : 0; const availableAmount = invoice ? getRemainingAmount(invoice) + currentPaymentAmount : 0; setDraft(current => ({ ...current, sourceId, amount: invoice ? String(availableAmount) : '', entryDate: invoice?.status === 'paid' && getRemainingAmount(invoice) > 0.005 ? '' : current.entryDate, description: invoice ? `Zahlung Rechnung ${invoice.invoiceNumber}` : current.description, taxRate: invoice && Number(invoice.subtotal) > 0 ? String(Number(((Number(invoice.taxAmount || 0) / Number(invoice.subtotal)) * 100).toFixed(2))) : current.taxRate })); }} className="form-input mt-1 w-full"><option value="">Rechnung auswählen</option>{invoiceOptions.filter(invoice => invoice.status !== 'draft' && (getRemainingAmount(invoice) > 0.01 || invoice.id === draft.sourceId)).map(invoice => <option key={invoice.id} value={invoice.id}>{invoice.invoiceNumber} · {invoice.customerName} · {invoice.status === 'paid' && getRemainingAmount(invoice) > 0.005 ? 'noch zu erfassen' : 'offen'} {formatAmount(getRemainingAmount(invoice))}</option>)}</select></label>
+                <label className="text-base font-medium text-gray-700">Rechnung<select required disabled={dialogEntry?.sourceType === 'invoice_payment'} value={draft.sourceId} onChange={event => { const sourceId = event.target.value; const invoice = invoiceOptions.find(item => item.id === sourceId); const currentPaymentAmount = dialogEntry?.sourceType === 'invoice_payment' && dialogEntry.sourceId === sourceId ? Number(dialogEntry.amount || 0) : 0; const availableAmount = invoice ? getRemainingAmount(invoice) + currentPaymentAmount : 0; setDraft(current => ({ ...current, sourceId, amount: invoice ? String(availableAmount) : '', entryDate: invoice?.status === 'paid' && getRemainingAmount(invoice) > 0.005 ? '' : current.entryDate, description: invoice ? `Zahlung Rechnung ${invoice.invoiceNumber}` : current.description, incomeSourceId: current.incomeSourceId || (invoice ? incomeSourceForInvoice(invoice) : ''), taxRate: invoice && Number(invoice.subtotal) > 0 ? String(Number(((Number(invoice.taxAmount || 0) / Number(invoice.subtotal)) * 100).toFixed(2))) : current.taxRate })); }} className="form-input mt-1 w-full"><option value="">Rechnung auswählen</option>{invoiceOptions.filter(invoice => invoice.status !== 'draft' && (getRemainingAmount(invoice) > 0.01 || invoice.id === draft.sourceId)).map(invoice => <option key={invoice.id} value={invoice.id}>{invoice.invoiceNumber} · {invoice.customerName} · {invoice.status === 'paid' && getRemainingAmount(invoice) > 0.005 ? 'noch zu erfassen' : 'offen'} {formatAmount(getRemainingAmount(invoice))}</option>)}</select></label>
               </section>}
 
               <section className={isQuickExpense ? '' : 'border-t border-gray-200 pt-5'} aria-labelledby={isQuickExpense ? undefined : 'euer-entry-amount-title'}>

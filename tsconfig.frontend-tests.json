@@ -29,6 +29,7 @@
     "src/utils/paymentInformation.ts",
     "src/utils/serviceDate.ts",
     "src/utils/euerSummary.ts",
+    "src/utils/incomeSourceTotals.ts",
     "src/utils/euerIncomeCategory.ts",
     "src/utils/templateDefaults.ts",
     "src/utils/dashboardPreferences.ts",
