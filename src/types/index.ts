@@ -835,10 +835,13 @@ export interface WorkspaceSummary {
 }
 
 export interface WorkspaceCapacity {
-  used: number;
+  /** null im gehosteten Betrieb: Instanzzahlen werden dort nicht ausgegeben. */
+  used: number | null;
   /** null bedeutet: Auf dieser Instanz ist kein Workspace-Limit gesetzt. */
   limit: number | null;
   remaining: number | null;
+  /** false: Workspaces entstehen nur über Tarif & Abrechnung (gehosteter Betrieb). */
+  selfService?: boolean;
 }
 
 export interface AuthResponse {

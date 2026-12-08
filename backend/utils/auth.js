@@ -9,8 +9,17 @@ export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const INVITATION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const AUTH_ROLES = new Set(['owner', 'admin', 'member', 'viewer']);
 
-function secureCookies() {
-  return process.env.COOKIE_SECURE === 'true';
+/**
+ * Secure-Cookies (SO-63, M7): Ein ausdrücklicher Wert in COOKIE_SECURE gilt.
+ * Ohne Wert werden Cookies sicher, sobald alle erlaubten Origins https sind –
+ * eine Instanz hinter TLS braucht dafür keine zusätzliche Einstellung mehr.
+ */
+export function secureCookies(env = process.env) {
+  const flag = String(env.COOKIE_SECURE ?? '').trim().toLowerCase();
+  if (flag === 'true') return true;
+  if (flag === 'false') return false;
+  const origins = String(env.CORS_ORIGIN || '').split(',').map(origin => origin.trim()).filter(Boolean);
+  return origins.length > 0 && origins.every(origin => origin.startsWith('https://'));
 }
 
 function cookieSameSite() {

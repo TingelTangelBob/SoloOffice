@@ -1,21 +1,58 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="72" height="72" alt="">
+
 # SoloOffice
 
-Deutschsprachige Open-Source-Rechnungssoftware zum Selbsthosten. Angebote, Rechnungen, ZUGFeRD/XRechnung, EÜR und lokale Belegerkennung – in einer Anwendung, auf deinem eigenen Server.
-
-SoloOffice is open-source, self-hosted invoicing software for freelancers and small businesses in Germany. It covers quotes, invoices, credit notes, recurring billing, time tracking, cash-basis accounting (EÜR) and local receipt OCR, and it can generate ZUGFeRD 2.1 and XRechnung 3.0 files. The interface and documentation are in German. This is a beta; the current release is listed under [Releases](https://github.com/TingelTangelBob/SoloOffice/releases). The official KoSIT validator now runs in CI on selected XRechnung examples. That does not amount to a complete conformance claim, and FeRD/Factur-X validation of ZUGFeRD PDFs is still pending.
+**Rechnungen, E-Rechnung und EÜR für Selbstständige – Open Source und auf deinem eigenen Server.**
 
 [![CI](https://github.com/TingelTangelBob/SoloOffice/actions/workflows/ci.yml/badge.svg)](https://github.com/TingelTangelBob/SoloOffice/actions/workflows/ci.yml)
-[![Qualität](https://github.com/TingelTangelBob/SoloOffice/actions/workflows/quality.yml/badge.svg)](https://github.com/TingelTangelBob/SoloOffice/actions/workflows/quality.yml)
-[![Release](https://img.shields.io/github/v/release/TingelTangelBob/SoloOffice?include_prereleases)](https://github.com/TingelTangelBob/SoloOffice/releases)
+[![Release](https://img.shields.io/github/v/release/TingelTangelBob/SoloOffice?include_prereleases&label=Release)](https://github.com/TingelTangelBob/SoloOffice/releases)
 [![Lizenz: AGPL-3.0](https://img.shields.io/badge/Lizenz-AGPL--3.0-blue.svg)](LICENSE)
+[![XRechnung: KoSIT-Validator in der CI](https://img.shields.io/badge/XRechnung-KoSIT--Validator%20in%20der%20CI-2ea44f)](docs/e-rechnung-validation.md)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](docs/self-hosting.md)
 
-**Links:** [Website](https://solooffice.de) · [Demo](https://demo.solooffice.de) · [Selbst hosten](https://solooffice.de/selbst-hosten/) · [Betriebsanleitung](docs/self-hosting.md) · [Änderungsprotokoll](CHANGELOG.md) · [Releases](https://github.com/TingelTangelBob/SoloOffice/releases) · [Discussions](https://github.com/TingelTangelBob/SoloOffice/discussions)
+[Website](https://solooffice.de) · [**Demo ausprobieren**](https://demo.solooffice.de) · [Selbst hosten](docs/self-hosting.md) · [Änderungsprotokoll](CHANGELOG.md) · [Roadmap](https://solooffice.de/roadmap/) · [Discussions](https://github.com/TingelTangelBob/SoloOffice/discussions)
 
-<img src="docs/screenshots/uebersicht.png" alt="SoloOffice-Übersicht mit Schnellaktionen, Umsatz, Top-Kunden und Terminen" width="680">
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/uebersicht-dunkel.png">
+  <img src="docs/screenshots/uebersicht.png" alt="SoloOffice-Übersicht mit Schnellaktionen, Umsatzverlauf und Terminen der Woche">
+</picture>
+
+> [!NOTE]
+> SoloOffice ist eine **Beta** (aktuell v1.0.0-beta.1.10). Selbst hosten geht sofort und ohne Registrierung; das gehostete Angebot läuft als geschlossene Beta per [Einladung](https://solooffice.de/einladung/). Wer heute einsteigt, sollte Backups machen und mit Fehlern rechnen. SoloOffice ersetzt keine Steuer-, Rechts- oder Datenschutzberatung.
+
+## Warum SoloOffice
+
+- **Deine Daten bleiben bei dir.** Ein `docker compose` auf deinem Server, PostgreSQL mit Row-Level Security, Telemetrie standardmäßig aus, kein Bankzugang.
+- **E-Rechnung ohne Aufpreis.** XRechnung 3.0 und ZUGFeRD 2.1 in jeder Fassung. Die erzeugte XRechnung prüft der offizielle KoSIT-Validator bei jeder Änderung automatisch.
+- **EÜR aus dem Kontoauszug.** Umsätze als Datei einlesen, Rechnungen und Belegen zuordnen, sichere Treffer gesammelt buchen. Kein Schuhkarton, kein Bank-Login.
+- **Belege lokal erkannt.** Tesseract läuft im eigenen Container. Es gibt keine Schnittstelle zu einem externen OCR-Dienst.
+- **Nachprüfbar statt versprochen.** Der vollständige Quelltext steht unter AGPL-3.0. Was nicht fertig ist, steht [unten](#stand-der-beta) und auf der [Roadmap](https://solooffice.de/roadmap/).
+
+<details>
+<summary><strong>English summary</strong></summary>
+
+SoloOffice is open-source, self-hosted invoicing software for freelancers and small businesses in Germany. It covers quotes, invoices, credit notes, recurring billing, time tracking, cash-basis accounting (EÜR) with bank-statement import, a fixed-asset register and local receipt OCR. It generates ZUGFeRD 2.1 and XRechnung 3.0 files; the generated XRechnung is checked against the official KoSIT validator in CI on every change. FeRD/Factur-X validation of ZUGFeRD PDFs is still pending, so no full conformance is claimed. The interface and documentation are in German. Licensed under AGPL-3.0.
+
+</details>
+
+## Inhalt
+
+- [Schnellstart mit Docker](#schnellstart-mit-docker)
+- [Funktionen](#funktionen)
+- [Screenshots](#screenshots)
+- [Architektur](#architektur)
+- [Stand der Beta](#stand-der-beta)
+- [Tests und Qualität](#tests-und-qualität)
+- [Mitwirken, Sicherheit und Support](#mitwirken-sicherheit-und-support)
+- [Herkunft und Lizenz](#herkunft-und-lizenz)
 
 ## Schnellstart mit Docker
 
-Voraussetzung ist Docker mit Compose v2 auf Linux, macOS oder Windows (WSL2). Zwei Gigabyte Arbeitsspeicher reichen für den Anfang.
+Du brauchst Docker mit Compose v2 auf Linux, macOS oder Windows (WSL2). Zwei Gigabyte Arbeitsspeicher reichen für den Anfang.
 
 ```bash
 git clone https://github.com/TingelTangelBob/SoloOffice.git
@@ -23,9 +60,9 @@ cd SoloOffice
 ./deploy-instance.sh
 ```
 
-Danach ist die Instanz unter `http://localhost:8080` erreichbar. Das Skript fragt Instanzname und Ports ab, erzeugt sichere Passwörter und startet die Container.
+Danach läuft die Instanz unter `http://localhost:8080`. Das Skript fragt Instanzname und Ports ab, erzeugt sichere Passwörter und startet die Container.
 
-Für bestehende Instanzen:
+Bestehende Instanzen verwaltest du so:
 
 ```bash
 ./manage-instances.sh list
@@ -34,84 +71,90 @@ Für bestehende Instanzen:
 ./manage-instances.sh update <name>
 ```
 
-`update` legt vorher ein Backup an, baut die Container neu und prüft anschließend unter anderem Migrationsstand und Mandantentrennung. Für eine öffentlich erreichbare Instanz sind ein Reverse Proxy mit TLS, sichere Geheimnisverwaltung, externe Backups und die übrigen Betreiberpflichten aus der [Self-Hosting-Anleitung](docs/self-hosting.md) nötig. Keine Zugangsdaten oder Schlüssel in Git einchecken.
+`update` legt vorher ein Backup an, baut die Container neu und prüft anschließend unter anderem Migrationsstand und Mandantentrennung. Für eine öffentlich erreichbare Instanz brauchst du zusätzlich einen Reverse Proxy mit TLS, eine sichere Geheimnisverwaltung und externe Backups. Alles Weitere steht in der [Self-Hosting-Anleitung](docs/self-hosting.md). Keine Zugangsdaten oder Schlüssel in Git einchecken.
 
-Die öffentliche [Demo](https://demo.solooffice.de) läuft ohne Anmeldung; Änderungen bleiben im Browser. Sie ersetzt keinen eigenen Backend-Betrieb.
-
-Selbst hosten ist ohne Registrierung und ohne Einladungscode möglich. Ein gehostetes Angebot ist geplant und noch nicht frei buchbar; der Zugang zur gehosteten Beta läuft über Einladung auf [solooffice.de/einladung](https://solooffice.de/einladung/).
+**Lieber erst schauen?** Die [Demo](https://demo.solooffice.de) läuft ohne Anmeldung im Browser. Änderungen bleiben dort lokal gespeichert und werden nicht übertragen.
 
 ## Funktionen
 
-Nur der im öffentlichen Repository und auf der Website belegte Stand. SoloOffice ist eine Beta. Den aktuellen Versionsstand zeigen die [Releases](https://github.com/TingelTangelBob/SoloOffice/releases). Die Anwendung ersetzt keine Steuer-, Rechts- oder Datenschutzberatung.
-
 ### Rechnungen und Geschäftsabläufe
 
-- Kundenverwaltung mit Kontaktangaben, kundenspezifischen Stundensätzen und Vorlagen für Leistungen und Material
-- Angebote mit Status und Umwandlung in Rechnungen; versendete und akzeptierte Angebote lassen sich außerdem in einen Auftrag übernehmen
-- Rechnungen mit Positionen, Rabatten, Steuerprofilen, Zahlungsinformationen, PDF-Ausgabe und E-Mail-Versand
-- Gutschriften mit Bezug zur Ursprungsrechnung
-- Wiederkehrende Rechnungen und Mahnungen (drei Stufen, optionale Gebühren und Verzugszinsen)
-- Aufträge und Termine mit Zeiterfassung, Auftragsstatus und Kalender
-- Übernommene Altrechnungen behalten Nummer, Datum und Zahlungsstand. Ein Neudruck im aktuellen Layout wird als „Kopie / Neudruck“ markiert.
+- Kunden mit Profilseite, kundenspezifischen Stundensätzen und Vorlagen für Leistungen und Material
+- Angebote mit Status, Umwandlung in Rechnungen und Übernahme in Aufträge
+- Rechnungen mit Positionen, Rabatten, Steuerprofilen, Teilzahlungen, PDF-Ausgabe und E-Mail-Versand
+- Gutschriften mit Bezug zur Ursprungsrechnung, wiederkehrende Rechnungen und Mahnwesen in drei Stufen mit optionalen Gebühren und Verzugszinsen
+- Aufträge mit Zeiterfassung, Kalender mit Monats-, Wochen- und Tagesansicht
+- Begriffe nach Branche: Kunden, Mandanten, Patienten, Klienten oder Schüler
 
 ### E-Rechnungen und Belege
 
-- XRechnung 3.0 als strukturierte XML-Datei und ZUGFeRD 2.1 als PDF mit eingebettetem `factur-x.xml`
-- Erfassung eingehender E-Rechnungen mit lokaler Ablage, struktureller Prüfung und Zuordnung
-- Belegverwaltung mit lokaler OCR (Tesseract im Backend-Container) für PDF, JPG, PNG und WEBP. Es gibt keine Schnittstelle zu einem externen Erkennungsdienst. Erkannte Werte sind Vorschläge und werden erst nach Prüfung übernommen.
-- Verknüpfung geprüfter Belege mit EÜR-Buchungen
+- **Ausgang:** XRechnung 3.0 als XML und ZUGFeRD 2.1 (Profil EN 16931) als PDF mit eingebettetem `factur-x.xml`, inklusive Kleinunternehmerregelung nach § 19 UStG, Reverse-Charge und Leitweg-ID
+- **Eingang:** XRechnung- und CII-Dateien einlesen, auf zentrale Pflichtfelder prüfen, mit SHA-256-Prüfsumme archivieren und Kunden zuordnen
+- **Belege:** lokale Texterkennung für PDF, JPG, PNG und WEBP. Erkannte Werte sind Vorschläge, die du vor der Übernahme prüfst.
 
-Die lokale Prüfung ersetzt keine vollständige Konformität. In der CI läuft der offizielle KoSIT-Validator gegen ausgewählte XRechnungsbeispiele. Der FeRD-/Factur-X-Validator für ZUGFeRD wird noch nicht automatisch ausgeführt; SoloOffice behauptet deshalb keine vollständige Konformität. Einzelheiten stehen in [E-Rechnungsvalidierung](docs/e-rechnung-validation.md). Die XRechnung-Prüfung mit KoSIT läuft auch lokal mit `npm run test:xrechnung` (Java 11+).
+Einzelheiten zur Prüfung stehen in [E-Rechnungsvalidierung](docs/e-rechnung-validation.md).
 
 ### EÜR, Steuern und Auswertungen
 
-- Einnahmenüberschussrechnung mit Einnahmen, Ausgaben, Teilzahlungen, Korrekturen, Stornierungen und Änderungshistorie
-- Flexible EÜR-Pauschalen, ohne vorgegebene Steuerbeträge
-- Anlagenverzeichnis mit vorbereitender linearer Abschreibungsübersicht
-- Steuerprofil, Rechnungsjournal sowie Umsatz-, Jahres- und Kundenübersichten mit Export
-- Keine ELSTER-Übertragung und kein DATEV-Export (DATEV steht auf der Roadmap)
+<img align="right" src="docs/assets/euer-in-drei-schritten.gif" width="220" alt="Animation: Kontoauszug einlesen, Umsätze Rechnungen und Belegen zuordnen, EÜR für März mit Überschuss">
 
-Diese Bereiche erstellen vorbereitende Arbeitsunterlagen. Die steuerliche Einordnung bleibt den Nutzern und ihren Beratern vorbehalten.
+- **EÜR-Assistent:** Kontoauszug als CSV oder Excel einlesen (Sparkasse und Volksbank werden automatisch erkannt, andere Banken einmal zuordnen), Umsätze Rechnungen und Belegen zuordnen, Umbuchungen aussortieren
+- **Stripe-Import:** Zahlung als Einnahme, Gebühr als eigene Ausgabe, doppelte Importe werden erkannt
+- Einnahmen und Ausgaben nach Zahlungsdatum, Teilzahlungen, Storno statt Löschen und Änderungshistorie
+- **Anlagenverzeichnis:** lineare AfA, GWG-Sofortabschreibung, Sammelposten und digitale Wirtschaftsgüter
+- Prüfhinweise, Steuerprognose, Umsatzsteuerübersicht, Auswertungen je Monat und Kategorie, Export als CSV, JSON oder PDF
+- Kein ELSTER und kein DATEV-Export (DATEV steht auf der Roadmap)
 
-### Einrichtung, Datenübernahme und Workspace-Verwaltung
+Diese Bereiche erstellen vorbereitende Unterlagen. Die steuerliche Würdigung bleibt bei dir und deiner Kanzlei.
+
+<br clear="right">
+
+### Einrichtung, Datenübernahme und Betrieb
 
 - Geführte Ersteinrichtung für Firmendaten, Rechnungseinstellungen und Module
-- Datenübernahme aus Excel, CSV, TSV, Text- und JSON-Dateien mit Vorlagen, Spaltenzuordnung, Vorschau, Summenkontrolle und der Möglichkeit, Importläufe bis zum Abschluss des Umzugs rückgängig zu machen
+- Datenübernahme aus Excel, CSV, TSV, Text und JSON mit Spaltenzuordnung, Vorschau, Summenkontrolle und Rückgängig bis zum Abschluss des Umzugs
 - Mehrere Workspaces mit Einladungen und Rollen (Besitzer, Administrator, Mitarbeiter, Leserechte)
-- Serverseitige Workspace-Trennung durch PostgreSQL Row-Level Security
-- Workspacebezogene JSON- und ZIP-Backups sowie Wiederherstellung
+- Workspace-Trennung durch PostgreSQL Row-Level Security, Backups je Workspace als JSON oder ZIP
+- Helles und dunkles Farbschema, responsive Oberfläche für Desktop und Handy
 
-### Oberfläche
+## Screenshots
 
-- Demo-Modus mit Beispieldaten (Speicherung im Browser; Authentifizierung, Rollen und Isolation sind dort simuliert)
-- Helles und dunkles Farbschema
-- Responsive Oberfläche für Desktop und Mobilgeräte
-
-## Weitere Einblicke
-
-Die Aufnahmen zeigen den Demo-Modus mit Beispieldaten. Die Dateien liegen im Repository unter [`docs/screenshots/`](docs/screenshots/).
+Alle Aufnahmen zeigen die Demo mit Beispieldaten (v1.0.0-beta.1.10). Sie liegen unter [`docs/screenshots/`](docs/screenshots/) und entstehen reproduzierbar mit [`scripts/readme-screenshots.mjs`](scripts/readme-screenshots.mjs).
 
 | Rechnungen | Neue Rechnung |
 | --- | --- |
-| <img src="docs/screenshots/rechnungen.png" alt="Rechnungsliste mit Status- und Zeitraumfiltern" width="680"> | <img src="docs/screenshots/rechnung-erstellen.png" alt="Dialog zum Erstellen einer neuen Rechnung" width="680"> |
+| <img src="docs/screenshots/rechnungen.png" alt="Rechnungsliste mit Status- und Zeitraumfiltern"> | <img src="docs/screenshots/rechnung-erstellen.png" alt="Dialog zum Erstellen einer neuen Rechnung"> |
+
+| EÜR | EÜR starten mit dem Kontoauszug |
+| --- | --- |
+| <img src="docs/screenshots/euer.png" alt="Einnahmenüberschussrechnung mit Monatsübersicht"> | <img src="docs/screenshots/euer-start.png" alt="EÜR-Assistent in drei Schritten: Kontoauszug, Zuordnen, Abschluss"> |
+
+| Belege | E-Rechnungseingang |
+| --- | --- |
+| <img src="docs/screenshots/belege.png" alt="Belegübersicht mit lokaler Erkennung und Plausibilitätsstatus"> | <img src="docs/screenshots/e-rechnungseingang.png" alt="Eingegangene XRechnung- und CII-Dateien mit Prüfstatus"> |
+
+<details>
+<summary><strong>Weitere Ansichten</strong>: Aufträge, Kalender, Anlagen, Auswertungen, Datenübernahme, Handy</summary>
 
 | Aufträge | Kalender |
 | --- | --- |
-| <img src="docs/screenshots/auftraege.png" alt="Auftragsmanagement mit Statuskarten und erfassten Stunden" width="680"> | <img src="docs/screenshots/kalender.png" alt="Monatsansicht des SoloOffice-Kalenders mit Terminen" width="680"> |
+| <img src="docs/screenshots/auftraege.png" alt="Auftragsmanagement mit Statuskarten und erfassten Stunden"> | <img src="docs/screenshots/kalender.png" alt="Monatsansicht des Kalenders mit Terminen"> |
 
-| Belege | EÜR |
+| Anlagenverzeichnis | Auswertungen |
 | --- | --- |
-| <img src="docs/screenshots/belege.png" alt="Belegübersicht mit lokaler Belegerkennung und E-Rechnungen" width="680"> | <img src="docs/screenshots/euer.png" alt="Einnahmenüberschussrechnung mit Monatsübersicht" width="680"> |
+| <img src="docs/screenshots/anlagen.png" alt="Anlagenverzeichnis mit Anschaffungskosten und AfA des Jahres"> | <img src="docs/screenshots/auswertungen.png" alt="Auswertungen mit Kennzahlen und Einnahmen und Ausgaben pro Monat"> |
 
 | Datenübernahme | Übersicht im Dunkelmodus |
 | --- | --- |
-| <img src="docs/screenshots/datenuebernahme.png" alt="Geführte Datenübernahme nach Upload der Komplettvorlage" width="680"> | <img src="docs/screenshots/uebersicht-dunkel.png" alt="SoloOffice-Übersicht im Dunkelmodus" width="680"> |
+| <img src="docs/screenshots/datenuebernahme.png" alt="Datenübernahme mit Datei-Upload und Umzugsstichtag"> | <img src="docs/screenshots/uebersicht-dunkel.png" alt="Übersicht im Dunkelmodus"> |
 
-**Mobilansicht**
+<p>
+<img src="docs/screenshots/mobil-uebersicht.png" alt="Übersicht auf dem Handy" width="260">
+<img src="docs/screenshots/mobil-rechnungen.png" alt="Rechnungsliste auf dem Handy" width="260">
+<img src="docs/screenshots/mobil-euer.png" alt="EÜR auf dem Handy" width="260">
+</p>
 
-<img src="docs/screenshots/mobil-uebersicht.png" alt="SoloOffice-Übersicht in der Mobilansicht" width="320"> <img src="docs/screenshots/mobil-rechnungen.png" alt="Rechnungsliste in der Mobilansicht" width="320">
-
-Weitere Aufnahmen (Ersteinrichtung, Workspace-Reset) liegen im selben Ordner.
+</details>
 
 ## Architektur
 
@@ -124,35 +167,40 @@ Weitere Aufnahmen (Ersteinrichtung, Workspace-Reset) liegen im selben Ordner.
 | Belegerkennung | Tesseract im Backend-Container, ohne externen OCR-Dienst |
 | Betrieb | Docker Compose mit Datenbank, Backend und Frontend |
 
-Die Abgrenzung der optionalen SaaS-Control-Plane beschreibt [SaaS-Control-Plane](docs/saas-control-plane.md). Das ist keine Freigabe eines öffentlichen Hosting-Angebots.
+Die Abgrenzung der optionalen SaaS-Control-Plane beschreibt [SaaS-Control-Plane](docs/saas-control-plane.md).
 
 ## Stand der Beta
 
-Den aktuellen Versionsstand zeigen die [Releases](https://github.com/TingelTangelBob/SoloOffice/releases).
+Noch offen oder bewusst nicht enthalten:
 
-Noch offen oder bewusst nicht enthalten (Stand Website und Repository):
+- [ ] Prüfung des ZUGFeRD-PDFs mit dem FeRD-/Factur-X-Validator (die XRechnung besteht den KoSIT-Validator bereits)
+- [ ] PDF/A-3 vollständig (Farbprofil und eingebettete Schriften im ZUGFeRD-PDF)
+- [ ] Eingehende ZUGFeRD-Rechnungen aus dem PDF auslesen
+- [ ] Manuelle Fachabnahme aller Rechnungs- und Zahlungsabläufe
+- [ ] Regulärer Start des gehosteten Angebots (bis dahin geschlossene Beta)
+- [ ] DATEV-Export
+- Nicht enthalten: ELSTER-Übertragung, Live-Bankverbindung (Kontoauszüge kommen als Datei), Kassenbuch und doppelte Buchführung
 
-- Vollständige E-Rechnungsprüfung: Der FeRD-/Factur-X-Validator für ZUGFeRD und die manuelle Fachabnahme stehen noch aus. In der CI läuft der offizielle KoSIT-Validator für ausgewählte XRechnungsbeispiele; eine vollständige Konformität wird daraus nicht abgeleitet.
-- Manuelle Fachabnahme aller Rechnungs- und Zahlungsabläufe
-- Gehostetes Angebot (geplant, noch nicht frei buchbar)
-- Automatische Offsite-Backups beim Self-Hosting (Aufgabe des Betreibers)
-- ELSTER-Übertragung
-- DATEV-Export
-- Auslesen eingehender ZUGFeRD-Rechnungen aus dem PDF
-- Kassenbuch und doppelte Buchführung
-
-v1.0.0 ist an einen praktisch nachgewiesenen Self-Hosting-Betrieb einschließlich Migrationen, Mandantentrennung und Wiederherstellung gebunden. Wer heute einsteigt, sollte Backups machen und mit Fehlern rechnen.
+v1.0.0 ist an einen praktisch nachgewiesenen Self-Hosting-Betrieb gebunden, einschließlich Migrationen, Mandantentrennung und Wiederherstellung. Den aktuellen Versionsstand zeigen die [Releases](https://github.com/TingelTangelBob/SoloOffice/releases), die Pläne die [Roadmap](https://solooffice.de/roadmap/).
 
 ## Tests und Qualität
 
-Der Image-Build führt Frontend- und Backend-Regressionsprüfungen aus. Der Qualitätsworkflow in GitHub Actions ergänzt statische Sicherheits- und Betriebsprüfungen, Abhängigkeitsprüfungen, eine Compose-Laufzeitprüfung sowie Migrationen und Workspace-RLS gegen PostgreSQL 15. Details und Grenzen stehen in [Automatisierte Tests](docs/automated-tests.md). Automatisierte Prüfungen ersetzen keine manuelle Fachabnahme, SMTP-Zustellung, OCR-Qualitätsprüfung oder Validierung mit offiziellen E-Rechnungswerkzeugen.
+- **CI bei jedem Push und Pull Request:** Frontend- und Backend-Regressionstests, statische Sicherheits- und Betriebsprüfungen, Abhängigkeitsprüfung, Compose-Laufzeitprüfung sowie Migrationen und Workspace-RLS gegen PostgreSQL 15.
+- **XRechnung mit KoSIT:** Der offizielle Validator (1.6.3, Regelwerk XRechnung 3.0.2) prüft drei vom Anwendungsgenerator erzeugte Beispielrechnungen: Regelbesteuerung mit mehreren Steuersätzen, Kleinunternehmer und Auslandskunde. Alle drei werden angenommen. Lokal: `npm run test:xrechnung` (Java 11+).
 
-## Herkunft
+Details und Grenzen stehen in [Automatisierte Tests](docs/automated-tests.md). Automatisierte Prüfungen ersetzen keine manuelle Fachabnahme, SMTP-Zustellung oder OCR-Qualitätsprüfung.
+
+## Mitwirken, Sicherheit und Support
+
+- **Fehler melden oder Ideen teilen:** [Issues](https://github.com/TingelTangelBob/SoloOffice/issues/new/choose) für reproduzierbare Fehler, [Discussions](https://github.com/TingelTangelBob/SoloOffice/discussions) für Fragen und Ideen.
+- **Mitwirken:** Bitte zuerst [CONTRIBUTING.md](CONTRIBUTING.md) lesen. Beiträge erscheinen unter AGPL-3.0.
+- **Sicherheitslücken** bitte nicht öffentlich melden, sondern wie in [SECURITY.md](SECURITY.md) beschrieben.
+- **Umgang miteinander:** [Verhaltenskodex](CODE_OF_CONDUCT.md).
+
+Eine Support-Zusage für selbst gehostete Instanzen gibt es nicht. Wenn dir SoloOffice gefällt, hilft ein ⭐ anderen, das Projekt zu finden.
+
+## Herkunft und Lizenz
 
 SoloOffice ist eine Fork-Weiterentwicklung der AGPL-v3-lizenzierten Codebasis von Belego, das inzwischen unter dem Namen [OpenBills](https://github.com/jnamyslo/OpenBills) weitergeführt wird. Der ursprüngliche Copyright-Vermerk und die Lizenzbedingungen bleiben erhalten; Einzelheiten stehen in [NOTICE.md](NOTICE.md).
 
-## Lizenz, Mitwirken und Support
-
-SoloOffice steht unter der [GNU Affero General Public License v3.0](LICENSE). Hinweise zur Herkunft stehen in [NOTICE.md](NOTICE.md). Beiträge werden ebenfalls unter AGPL v3 veröffentlicht.
-
-Fehler, Fragen und Ideen gehören in die [Issues](https://github.com/TingelTangelBob/SoloOffice/issues) oder [Discussions](https://github.com/TingelTangelBob/SoloOffice/discussions). Eine externe Support- oder Verkaufsadresse wird nicht zugesichert.
+SoloOffice steht unter der [GNU Affero General Public License v3.0](LICENSE). Wer eine geänderte Fassung als Dienst im Netz anbietet, muss den Quelltext dieser Fassung den Nutzern zugänglich machen.

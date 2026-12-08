@@ -17,7 +17,7 @@ import { systemMails } from '../services/emailTemplates.js';
 import logger from '../utils/logger.js';
 import { clearWorkspaceBusinessData } from '../services/workspaceData.js';
 import { deleteWorkspaceData } from '../services/workspaceDeletion.js';
-import { assertWorkspaceCapacity, getWorkspaceCapacity, WorkspaceLimitError } from '../services/workspaceQuota.js';
+import { assertWorkspaceCapacity, getWorkspaceCapacity, WorkspaceLimitError, WorkspaceSelfServiceError, workspaceSelfServiceAllowed } from '../services/workspaceQuota.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +79,10 @@ router.get('/', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
+  if (!workspaceSelfServiceAllowed()) {
+    const error = new WorkspaceSelfServiceError();
+    return res.status(error.status).json({ error: error.message, code: error.code });
+  }
   const name = typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 255) : '';
   if (!name) return res.status(400).json({ error: 'Bitte einen Workspace-Namen eingeben.' });
 

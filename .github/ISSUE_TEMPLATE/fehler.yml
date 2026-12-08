@@ -1,0 +1,47 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie erwartet.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für die Meldung. Bitte keine echten Kunden-, Rechnungs- oder Zugangsdaten eintragen. Sicherheitslücken bitte nach [SECURITY.md](https://github.com/TingelTangelBob/SoloOffice/blob/main/SECURITY.md) melden.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release-Tag oder Commit, steht unten in der Anwendung.
+      placeholder: v1.0.0-beta.1.10
+    validations:
+      required: true
+  - type: dropdown
+    id: betrieb
+    attributes:
+      label: Betriebsart
+      options:
+        - Selbst gehostet (Docker)
+        - Gehostete Beta
+        - Demo
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Schritte zum Nachstellen
+      placeholder: |
+        1. Rechnungen öffnen
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: Erwartet und tatsächlich
+      description: Was sollte passieren, was ist passiert?
+    validations:
+      required: true
+  - type: textarea
+    id: zusatz
+    attributes:
+      label: Screenshots, Logs, Browser
+      description: Optional. Logs bitte vorher von persönlichen Daten befreien.

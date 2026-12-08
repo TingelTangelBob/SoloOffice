@@ -60,6 +60,7 @@
     "src/utils/receiptPlausibility.ts",
     "src/utils/bankStatement.ts",
     "src/utils/bankBooking.ts",
+    "src/utils/euerCategorySuggestion.ts",
     "src/utils/euerStart.ts",
     "src/utils/receiptLabel.ts",
     "src/utils/receiptPayments.ts",
