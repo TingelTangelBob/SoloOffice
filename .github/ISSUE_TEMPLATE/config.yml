@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Frage oder Idee
+    url: https://github.com/TingelTangelBob/SoloOffice/discussions
+    about: Fragen, Ideen und Erfahrungen bitte in den Discussions.
+  - name: Sicherheitslücke
+    url: https://github.com/TingelTangelBob/SoloOffice/security/advisories/new
+    about: Bitte nicht öffentlich melden – so geht es vertraulich.
+  - name: Demo ausprobieren
+    url: https://demo.solooffice.de
+    about: Läuft im Browser, ohne Anmeldung.
