@@ -6,6 +6,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- EÜR starten: Beim Buchen ohne Beleg sind Kategorie und Steuersatz vorausgewählt (SO-70). Zuerst zählt eine frühere Buchung mit derselben Gegenstelle, sonst ein Stichwort wie „Tankstelle“, „Kontoführung“ oder „IHK“. Der Grund steht als „Vorschlag …“ neben der Auswahl. Bei Sammelbuchungen gilt der Vorschlag, wenn er für alle markierten Umsätze gleich ist. Kleinunternehmer buchen weiter ohne Steuersatz.
 - Sicherheit (SO-63): Endpunkte mit großen Uploads (E-Mail, Belege, E-Rechnungen, Backup, Importe, Datenübernahme) lesen den Body erst nach einer gültigen Sitzung ein. Ohne Anmeldung lassen sich die großen Limits nicht mehr ausnutzen.
 - Sicherheit (SO-63): Das Frontend sendet eine Content-Security-Policy (nur eigene Skripte, keine fremden Ziele, kein Einbetten in fremde Seiten). Die Sicherheitskopfzeilen kommen jetzt auch bei `index.html` und den statischen Dateien an; vorher fielen sie dort durch eigene `add_header`-Angaben weg. `scripts/csp-hash.mjs` prüft im CI den Hash des Inline-Skripts.
 - Sicherheit (SO-63): Im gehosteten Betrieb lassen sich keine weiteren Workspaces mehr per Selbstbedienung anlegen, und die Zahl der Workspaces auf der Instanz wird dort nicht angezeigt. Selbst gehostete Instanzen sind unverändert; `WORKSPACE_SELF_SERVICE=true` erlaubt es ausdrücklich.

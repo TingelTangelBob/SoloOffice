@@ -5,6 +5,7 @@ import { useCompany } from '../context/CompanyContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { apiService } from '../services/api';
 import type { EuerEntry, EuerEntryCategory, Invoice, Receipt } from '../types';
+import { type CategorySuggestion, suggestBankCategory } from '../utils/euerCategorySuggestion';
 import { buildManualBankPayload, buildReceiptPaymentPayload, bankPaymentNote } from '../utils/bankBooking';
 import { type BankTransaction, parseBankStatement, suggestBankMatches, type BankSuggestion } from '../utils/bankStatement';
 import { EUER_START_STEPS, type EuerStartDecision, type EuerStartState, euerStartProgress, readEuerStart, readEuerStartView, reconcileDecisions, writeEuerStart, writeEuerStartView } from '../utils/euerStart';
@@ -55,6 +56,8 @@ const EXPENSE_CATEGORIES: Array<[EuerEntryCategory, string]> = [
   ['insurance', 'Versicherungen'], ['bank_fees', 'Bankgebühren'], ['rent', 'Miete und Raumkosten'], ['memberships', 'Kammern und Verbände'], ['other_expense', 'Sonstige Betriebsausgaben'],
 ];
 const INCOME_CATEGORIES: Array<[EuerEntryCategory, string]> = [['operating_income', 'Betriebseinnahmen'], ['other_income', 'Sonstige Einnahmen']];
+const EXPENSE_IDS = EXPENSE_CATEGORIES.map(([id]) => id);
+const INCOME_IDS = INCOME_CATEGORIES.map(([id]) => id);
 
 interface ManualChoice { category: EuerEntryCategory; taxRate: number }
 
@@ -101,7 +104,9 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkTarget, setBulkTarget] = useState('');
   const [bulkCategory, setBulkCategory] = useState<EuerEntryCategory | ''>('');
-  const [bulkTaxRate, setBulkTaxRate] = useState(() => (company.isSmallBusiness === true ? 0 : 19));
+  /** `null`: Steuersatz aus dem gemeinsamen Vorschlag der Auswahl übernehmen. */
+  const [bulkTaxRate, setBulkTaxRate] = useState<number | null>(null);
+  useEffect(() => { if (selected.length === 0) { setBulkCategory(''); setBulkTaxRate(null); } }, [selected.length]);
   useEffect(() => { writeEuerStartView(workspaceId, { filter, sortMode }); }, [filter, sortMode, workspaceId]);
   const operationRef = useRef(false);
   const entriesRef = useRef(entries);
@@ -260,8 +265,15 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
     if (suggestion?.kind === 'receipt') return `rec:${suggestion.receiptId}`;
     return '';
   };
-  const manualOf = (transaction: BankTransaction): ManualChoice => manual[transaction.id]
-    ?? { category: transaction.amount > 0 ? 'other_income' : 'other_expense', taxRate: smallBusiness ? 0 : 19 };
+  /** Vorschlag aus früheren Buchungen derselben Gegenstelle oder aus Stichwörtern (SO-70). */
+  const categorySuggestionOf = (transaction: BankTransaction): CategorySuggestion => suggestBankCategory(transaction, entries, {
+    smallBusiness, allowed: transaction.amount > 0 ? INCOME_IDS : EXPENSE_IDS,
+  });
+  const manualOf = (transaction: BankTransaction): ManualChoice => {
+    if (manual[transaction.id]) return manual[transaction.id];
+    const { category, taxRate } = categorySuggestionOf(transaction);
+    return { category, taxRate };
+  };
 
   const record = (transaction: BankTransaction, decision: EuerStartDecision) => {
     const current = stateRef.current;
@@ -489,7 +501,19 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
   const selectedCents = selectedTransactions.reduce((sum, transaction) => sum + Math.round(transaction.amount * 100), 0);
   const selectedIsIncome = selectedTransactions.length > 0 && selectedTransactions[0].amount > 0;
   const mixedSelection = selectedTransactions.some(transaction => (transaction.amount > 0) !== selectedIsIncome);
-  const defaultBulkCategory: EuerEntryCategory = selectedIsIncome ? 'other_income' : 'other_expense';
+  /** Gemeinsamer Vorschlag aller markierten Umsätze; bei unterschiedlichen Vorschlägen die Sammelkategorie. */
+  const bulkSuggestion = useMemo(() => {
+    const fallback = { category: (selectedIsIncome ? 'other_income' : 'other_expense') as EuerEntryCategory, taxRate: smallBusiness ? 0 : 19, shared: false };
+    if (selectedTransactions.length === 0) return fallback;
+    const found = selectedTransactions.map(transaction => suggestBankCategory(transaction, entries, {
+      smallBusiness, allowed: transaction.amount > 0 ? INCOME_IDS : EXPENSE_IDS,
+    }));
+    const first = found[0];
+    const shared = first.source !== 'default' && found.every(item => item.category === first.category && item.taxRate === first.taxRate);
+    return shared ? { category: first.category, taxRate: first.taxRate, shared } : fallback;
+  }, [entries, selectedIsIncome, selectedTransactions, smallBusiness]);
+  const defaultBulkCategory: EuerEntryCategory = bulkSuggestion.category;
+  const effectiveBulkTaxRate = bulkTaxRate ?? bulkSuggestion.taxRate;
   const bulkTargetInvoice = bulkTarget.startsWith('inv:') ? openInvoices.find(item => item.invoice.id === bulkTarget.slice(4)) : undefined;
   const bulkTargetReceipt = bulkTarget.startsWith('rec:') ? openReceipts.find(item => item.id === bulkTarget.slice(4)) : undefined;
   /** Offener Betrag des gewählten Ziels (Rechnung oder Beleg) in Cent; null ohne Ziel oder ohne bekannten Betrag. */
@@ -520,7 +544,7 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
     if (operationRef.current || mixedSelection || selectedTransactions.length === 0) return;
     operationRef.current = true;
     setBulkBusy(true); setError(''); setNotice('');
-    const override: ManualChoice = { category: bulkCategory || defaultBulkCategory, taxRate: bulkTaxRate };
+    const override: ManualChoice = { category: bulkCategory || defaultBulkCategory, taxRate: effectiveBulkTaxRate };
     let done = 0;
     const problems: string[] = [];
     for (const transaction of selectedTransactions) {
@@ -839,10 +863,11 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                           {(selectedIsIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                         </select>
                         {!smallBusiness && (
-                          <select aria-label="Steuersatz für Auswahl" value={bulkTaxRate} onChange={event => setBulkTaxRate(Number(event.target.value))} className="form-input form-input-compact w-24">
+                          <select aria-label="Steuersatz für Auswahl" value={effectiveBulkTaxRate} onChange={event => setBulkTaxRate(Number(event.target.value))} className="form-input form-input-compact w-24">
                             {[0, 7, 19].map(rate => <option key={rate} value={rate}>{rate} %</option>)}
                           </select>
                         )}
+                        {bulkSuggestion.shared && !bulkCategory && bulkTaxRate === null && <span className="text-xs text-gray-600">Vorschlag</span>}
                         <button type="button" onClick={() => void bookSeparately()} disabled={!canWrite || busyKey !== null || bulkBusy} className="btn-primary inline-flex min-h-8 items-center rounded-lg px-3 py-1 text-xs font-medium text-white hover:brightness-90">{selectedTransactions.length} einzeln buchen</button>
                       </>
                     )}
@@ -870,6 +895,7 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                   const value = choiceOf(transaction);
                   const rowBusy = busyKey === transaction.id;
                   const manualChoice = manualOf(transaction);
+                  const categoryHint = value === 'manual' && !manual[transaction.id] ? categorySuggestionOf(transaction) : null;
                   const duplicates = possibleDuplicates(transaction, entries);
                   const categories = transaction.amount > 0 ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
                   const alreadyInEuer = suggestion?.kind === 'booked' && choices[transaction.id] === undefined;
@@ -939,6 +965,9 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                                 <select aria-label="Steuersatz" value={manualChoice.taxRate} onChange={event => setManual(current => ({ ...current, [transaction.id]: { ...manualChoice, taxRate: Number(event.target.value) } }))} className="form-input form-input-compact w-24">
                                   {[0, 7, 19].map(rate => <option key={rate} value={rate}>{rate} %</option>)}
                                 </select>
+                              )}
+                              {categoryHint && categoryHint.source !== 'default' && (
+                                <span className="min-w-0 truncate text-xs text-gray-600" title={`Vorschlag ${categoryHint.reason}`}>Vorschlag {categoryHint.reason}</span>
                               )}
                             </div>
                           )}
