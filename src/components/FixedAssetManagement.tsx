@@ -1,4 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { UnitField } from './UnitInput';
+import { DialogActions } from './DialogActions';
 import { Boxes, Calculator, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useCompany } from '../context/CompanyContext';
 import { apiService } from '../services/api';
@@ -323,10 +325,7 @@ export function FixedAssetManagement() {
         onSubmit={submit}
         size="lg"
         footer={(
-          <>
-            <button type="button" onClick={closeDialog} className="min-h-12 rounded-lg border border-gray-300 bg-white px-8 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50">Abbrechen</button>
-            <button type="submit" disabled={!canWrite || busy} className="btn-primary min-h-12 rounded-lg px-8 py-2 text-base font-semibold text-white transition hover:brightness-90">{busy ? 'Speichern …' : 'Speichern'}</button>
-          </>
+          <DialogActions onCancel={closeDialog} primaryDisabled={!canWrite || busy} primaryLabel={busy ? 'Speichern …' : 'Speichern'} />
         )}
       >
         <div className="space-y-3 pb-2">
@@ -338,7 +337,7 @@ export function FixedAssetManagement() {
               <label className="text-base font-medium text-gray-700">Anschaffungsdatum<input required type="date" value={draft.acquisitionDate} onChange={event => setDraft(current => ({ ...current, acquisitionDate: event.target.value }))} className="form-input mt-1 w-full" /></label>
               <label className="text-base font-medium text-gray-700">Anschaffungskosten (netto, bei Kleinunternehmern brutto)<span className="sr-only"> ({getCurrencySymbol(locale, company?.numberFormat, company?.currency)})</span><span className="relative mt-1 block"><LocalizedNumberInput minimumFractionDigits={2} required min="0" step="0.01" placeholder="0,00" value={draft.acquisitionCost} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => setDraft(current => ({ ...current, acquisitionCost: value === '' ? '' : String(value) }))} className="form-input w-full pr-16" /><span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-gray-500">{getCurrencySymbol(locale, company?.numberFormat, company?.currency)}</span></span></label>
               <label className="text-base font-medium text-gray-700 md:col-span-2">Abschreibungsart<select value={draft.depreciationMethod} onChange={event => setDraft(current => ({ ...current, depreciationMethod: event.target.value as DepreciationMethod }))} className="form-input mt-1 w-full">{DEPRECIATION_METHOD_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select><span className="mt-1 block text-sm font-normal text-gray-500">{DEPRECIATION_METHOD_OPTIONS.find(option => option.value === draft.depreciationMethod)?.hint}</span></label>
-              <label className="text-base font-medium text-gray-700">Nutzungsdauer in Jahren<LocalizedNumberInput required min="0.1" step="0.1" value={draft.usefulLifeYears} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => setDraft(current => ({ ...current, usefulLifeYears: value === '' ? '' : String(value) }))} className="form-input mt-1 w-full" /></label>
+              <label className="text-base font-medium text-gray-700">Nutzungsdauer<UnitField unit="Jahre" className="mt-1"><LocalizedNumberInput required min="0.1" step="0.1" value={draft.usefulLifeYears} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => setDraft(current => ({ ...current, usefulLifeYears: value === '' ? '' : String(value) }))} className="form-input w-full text-right pr-14" /></UnitField></label>
               <label className="text-base font-medium text-gray-700">Status<select value={draft.status} onChange={event => setDraft(current => ({ ...current, status: event.target.value as FixedAssetStatus }))} className="form-input mt-1 w-full"><option value="active">Aktiv</option><option value="disposed">Abgegangen</option></select></label>
               <label className="text-base font-medium text-gray-700">Abgangsdatum (optional)<LocalizedDateInput value={draft.disposalDate} onChange={disposalDate => setDraft(current => ({ ...current, disposalDate }))} locale={locale} dateFormat={company?.dateFormat} aria-label="Abgangsdatum" className="mt-1 w-full" /></label>
             </div>

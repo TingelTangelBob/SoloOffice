@@ -383,30 +383,33 @@ async function createPlannedCustomers(client, plan, allocateNumber, tracker) {
   return data => data?.customerId || (data?.customerKey ? ids.get(data.customerKey) : null) || null;
 }
 
-async function unsetDefaults(client, table, tracker) {
-  const previous = await client.query(`UPDATE ${table} SET is_default = FALSE WHERE is_default = TRUE RETURNING id`);
+async function unsetDefaults(client, table, tracker, category) {
+  // Materialvorlagen haben je Art einen eigenen Standard.
+  const previous = category
+    ? await client.query(`UPDATE ${table} SET is_default = FALSE WHERE is_default = TRUE AND category = $1 RETURNING id`, [category])
+    : await client.query(`UPDATE ${table} SET is_default = FALSE WHERE is_default = TRUE RETURNING id`);
   previous.rows.forEach(row => tracker.track(table, row.id, 'updated', { is_default: true }));
 }
 
 async function applyPriceItem(client, resource, entry, tracker) {
   const table = resource === 'hourlyRates' ? 'hourly_rates' : 'material_templates';
   const data = entry.data;
-  if (data.isDefault) await unsetDefaults(client, table, tracker);
+  if (data.isDefault) await unsetDefaults(client, table, tracker, resource === 'materials' ? data.category || 'material' : undefined);
   const priceColumn = resource === 'hourlyRates' ? 'rate' : 'unit_price';
   const price = resource === 'hourlyRates' ? data.rate : data.unitPrice;
   if (entry.status === 'update') {
-    const previous = await client.query(`SELECT name, description, ${priceColumn}, tax_rate, is_default${resource === 'materials' ? ', unit' : ''} FROM ${table} WHERE id = $1`, [entry.existingId]);
+    const previous = await client.query(`SELECT name, description, ${priceColumn}, tax_rate, is_default${resource === 'materials' ? ', unit, category' : ''} FROM ${table} WHERE id = $1`, [entry.existingId]);
     tracker.track(table, entry.existingId, 'updated', previous.rows[0] || null);
     if (resource === 'hourlyRates') {
       await client.query('UPDATE hourly_rates SET name = $1, description = $2, rate = $3, tax_rate = $4, is_default = $5, updated_at = CURRENT_TIMESTAMP WHERE id = $6', [data.name, data.description || '', price, data.taxRate, data.isDefault, entry.existingId]);
     } else {
-      await client.query('UPDATE material_templates SET name = $1, description = $2, unit_price = $3, unit = $4, tax_rate = $5, is_default = $6, updated_at = CURRENT_TIMESTAMP WHERE id = $7', [data.name, data.description || '', price, data.unit, data.taxRate, data.isDefault, entry.existingId]);
+      await client.query('UPDATE material_templates SET name = $1, description = $2, unit_price = $3, unit = $4, tax_rate = $5, is_default = $6, category = $7, updated_at = CURRENT_TIMESTAMP WHERE id = $8', [data.name, data.description || '', price, data.unit, data.taxRate, data.isDefault, data.category || 'material', entry.existingId]);
     }
     return;
   }
   const result = resource === 'hourlyRates'
     ? await client.query('INSERT INTO hourly_rates (name, description, rate, tax_rate, is_default) VALUES ($1, $2, $3, $4, $5) RETURNING id', [data.name, data.description || '', price, data.taxRate, data.isDefault])
-    : await client.query('INSERT INTO material_templates (name, description, unit_price, unit, tax_rate, is_default) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', [data.name, data.description || '', price, data.unit, data.taxRate, data.isDefault]);
+    : await client.query('INSERT INTO material_templates (name, description, unit_price, unit, tax_rate, is_default, category) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id', [data.name, data.description || '', price, data.unit, data.taxRate, data.isDefault, data.category || 'material']);
   tracker.track(table, result.rows[0].id, 'created');
 }
 

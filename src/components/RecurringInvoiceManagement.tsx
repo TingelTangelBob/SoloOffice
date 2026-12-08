@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { UnitField } from './UnitInput';
+import { DialogActions } from './DialogActions';
 import type { FormEvent } from 'react';
 import {
   CalendarClock,
@@ -488,10 +490,11 @@ export function RecurringInvoiceManagement() {
           size="xl"
           zIndexClassName="z-[1000]"
           footer={(
-            <>
-              <button type="button" onClick={() => setDialog({ open: false })} className="inline-flex min-h-12 items-center justify-center rounded-lg border border-gray-300 bg-white px-8 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50">Abbrechen</button>
-              <button type="submit" disabled={!canWrite || busy === 'save'} className="btn-primary inline-flex min-h-12 items-center justify-center rounded-lg px-8 py-2 text-base font-semibold text-white transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-60">{busy === 'save' ? 'Speichern …' : 'Speichern'}</button>
-            </>
+            <DialogActions
+              onCancel={() => setDialog({ open: false })}
+              primaryDisabled={!canWrite || busy === 'save'}
+              primaryLabel={busy === 'save' ? 'Speichern …' : 'Speichern'}
+            />
           )}
         >
               <div className="space-y-5 sm:space-y-6">
@@ -680,8 +683,8 @@ export function RecurringInvoiceManagement() {
                           )}
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3 min-[480px]:grid-cols-4">
-                          <label className={`${fieldLabelClassName} col-span-2 min-[480px]:col-span-4`}>
+                        <div className="grid grid-cols-3 gap-3 min-[480px]:grid-cols-4">
+                          <label className={`${fieldLabelClassName} col-span-3 min-[480px]:col-span-4`}>
                             Beschreibung <span className="text-red-600">*</span>
                             <input
                               required
@@ -705,8 +708,8 @@ export function RecurringInvoiceManagement() {
                             />
                           </label>
                           <label className={`${fieldLabelClassName} col-span-1 min-[480px]:col-span-1`}>
-                            Einzelpreis ({getCurrencySymbol(locale, company?.numberFormat, company?.currency)}) <span className="text-red-600">*</span>
-                            <LocalizedNumberInput minimumFractionDigits={2}
+                            Einzelpreis <span className="text-red-600">*</span>
+                            <UnitField unit={getCurrencySymbol(locale, company?.numberFormat, company?.currency)} className="mt-1.5"><LocalizedNumberInput minimumFractionDigits={2}
                               required
                               min="0"
                               step="0.01"
@@ -714,12 +717,12 @@ export function RecurringInvoiceManagement() {
                               locale={locale}
                               numberFormat={company?.numberFormat}
                               onValueChange={value => updateItem(index, { unitPrice: value === '' ? '' : String(value) })}
-                              className={amountControlClassName}
-                            />
+                              className={`${amountControlClassName} !mt-0 pr-8`}
+                            /></UnitField>
                           </label>
                           <label className={`${fieldLabelClassName} col-span-1 min-[480px]:col-span-1`}>
-                            MwSt. (%) <span className="text-red-600">*</span>
-                            <LocalizedNumberInput
+                            MwSt. <span className="text-red-600">*</span>
+                            <UnitField unit="%" className="mt-1.5"><LocalizedNumberInput
                               required
                               min="0"
                               step="0.01"
@@ -727,8 +730,8 @@ export function RecurringInvoiceManagement() {
                               locale={locale}
                               numberFormat={company?.numberFormat}
                               onValueChange={value => updateItem(index, { taxRate: value === '' ? '' : String(value) })}
-                              className={amountControlClassName}
-                            />
+                              className={`${amountControlClassName} !mt-0 pr-8`}
+                            /></UnitField>
                           </label>
                           <div className="col-span-1 min-w-0">
                             <span className="block text-sm font-medium text-gray-700">Gesamt ({getCurrencySymbol(locale, company?.numberFormat, company?.currency)})</span>

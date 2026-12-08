@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { UnitField } from './UnitInput';
+import { DialogActions } from './DialogActions';
 import { Calculator } from 'lucide-react';
 import type { EuerAllowanceKind, EuerAllowanceMethod, EuerEntry, EuerEntryPayload, NumberFormat } from '../types';
 import type { EuerAllowanceSeries, EuerAllowanceSeriesPayload, IncomeTaxItemKind, IncomeTaxItemPayload, RecurringExpense, RecurringExpenseRun } from '../types/finance';
@@ -257,10 +259,7 @@ export function EuerAllowanceDialog({
   const laterMonths = split ? split.months.filter(item => !ended(item.month)).map(item => item.month) : [];
   const submitLabel = saving ? 'Speichern …' : incomeTax ? 'Posten speichern' : existingYearEntry && method === 'per_unit' ? 'Pauschale aktualisieren' : 'Pauschale speichern';
 
-  return <DialogShell unsavedChangesGuard titleId="euer-allowance-dialog-title" icon={Calculator} title="Pauschale erfassen" description={`Steuerjahr ${year}`} onClose={onClose} onSubmit={submit} size="lg" fitContent footer={<>
-    <button type="button" onClick={onClose} disabled={saving} className="min-h-11 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">Abbrechen</button>
-    {canWrite && <button type="submit" disabled={disabled || duplicateYearEntries} className="btn-primary min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{submitLabel}</button>}
-  </>}>
+  return <DialogShell unsavedChangesGuard titleId="euer-allowance-dialog-title" icon={Calculator} title="Pauschale erfassen" description={`Steuerjahr ${year}`} onClose={onClose} onSubmit={submit} size="lg" fitContent footer={<DialogActions onCancel={onClose} cancelDisabled={saving} primaryLabel={submitLabel} primaryDisabled={disabled || duplicateYearEntries} hidePrimary={!canWrite} />}>
     <div className="space-y-4 pb-2">
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {!entriesReady && <p role="status" className="text-sm text-gray-600">EÜR-Buchungen werden geladen …</p>}
@@ -291,7 +290,7 @@ export function EuerAllowanceDialog({
 
       {!incomeTax && method === 'time_proportional' && <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-sm font-medium text-gray-700">Jahresbetrag (EUR)<LocalizedNumberInput minimumFractionDigits={2} locale={locale} numberFormat={numberFormat} value={annualAmount} onValueChange={value => { setAnnualAmount(value); markEdited(); }} min={0} disabled={disabled} placeholder="0,00" className="mt-1 w-full" /></label>
+          <label className="text-sm font-medium text-gray-700">Jahresbetrag<UnitField unit="€" className="mt-1"><LocalizedNumberInput minimumFractionDigits={2} locale={locale} numberFormat={numberFormat} value={annualAmount} onValueChange={value => { setAnnualAmount(value); markEdited(); }} min={0} disabled={disabled} placeholder="0,00" className="w-full text-right pr-8" /></UnitField></label>
           <label className="text-sm font-medium text-gray-700">Von<select value={fromMonth} disabled={disabled} onChange={event => { const value = Number(event.target.value); setFromMonth(value); if (value > toMonth) setToMonth(value); markEdited(); }} className="form-input mt-1 w-full">{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{monthName(locale, index + 1)}</option>)}</select></label>
           <label className="text-sm font-medium text-gray-700">Bis<select value={toMonth} disabled={disabled} onChange={event => { setToMonth(Number(event.target.value)); markEdited(); }} className="form-input mt-1 w-full">{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1} disabled={index + 1 < fromMonth}>{monthName(locale, index + 1)}</option>)}</select></label>
         </div>
@@ -342,12 +341,12 @@ export function EuerAllowanceDialog({
             {!(useWeekly && index === 0) && <label className="text-sm font-medium text-gray-700">{kind === 'custom' ? 'Anzahl' : line.label}<LocalizedNumberInput locale={locale} numberFormat={numberFormat} value={line.quantity} onValueChange={value => update({ quantity: value })} min={0} disabled={disabled} placeholder="0" className="mt-1 w-full" /></label>}
             {useWeekly && index === 0 && <p className="self-end pb-2 text-sm text-gray-700">{line.label}: <strong>{weekly.error ? '–' : weekly.days}</strong></p>}
             {line.multiplier !== undefined && <label className="text-sm font-medium text-gray-700">{lineDefinition?.multiplierLabel}<LocalizedNumberInput locale={locale} numberFormat={numberFormat} value={line.multiplier} onValueChange={value => update({ multiplier: value })} min={0} disabled={disabled} placeholder="0" className="mt-1 w-full" /></label>}
-            <label className="text-sm font-medium text-gray-700">{lineDefinition?.rateLabel || 'Satz (EUR)'}<LocalizedNumberInput minimumFractionDigits={2} locale={locale} numberFormat={numberFormat} value={line.rate} onValueChange={value => update({ rate: value })} min={0} disabled={disabled} placeholder="0,00" className="mt-1 w-full" /></label>
+            <label className="text-sm font-medium text-gray-700">{(lineDefinition?.rateLabel || 'Satz').replace(/\s*\(EUR\)/, '')}<UnitField unit="€" className="mt-1"><LocalizedNumberInput minimumFractionDigits={2} locale={locale} numberFormat={numberFormat} value={line.rate} onValueChange={value => update({ rate: value })} min={0} disabled={disabled} placeholder="0,00" className="w-full text-right pr-8" /></UnitField></label>
           </div>;
         })}
         {(definition.capUnitsLabel || definition.capAmount) && <details className="text-sm text-gray-600"><summary className="cursor-pointer py-1">Optionale Jahresgrenzen{capUnits !== '' || capAmount !== '' ? ' · gesetzt' : ''}</summary><div className="mt-2 grid gap-3 sm:grid-cols-2">
           {definition.capUnitsLabel && <label className="text-sm font-medium text-gray-700">{definition.capUnitsLabel}<LocalizedNumberInput locale={locale} numberFormat={numberFormat} inputMode="numeric" value={capUnits} onValueChange={value => { setCapUnits(value); markEdited(); }} min={0} disabled={disabled} placeholder="Keine Grenze" className="mt-1 w-full" /></label>}
-          {definition.capAmount && <label className="text-sm font-medium text-gray-700">Höchstbetrag im Jahr (EUR)<LocalizedNumberInput minimumFractionDigits={2} locale={locale} numberFormat={numberFormat} value={capAmount} onValueChange={value => { setCapAmount(value); markEdited(); }} min={0} disabled={disabled} placeholder="Keine Grenze" className="mt-1 w-full" /></label>}
+          {definition.capAmount && <label className="text-sm font-medium text-gray-700">Höchstbetrag im Jahr <UnitField unit="€" className="mt-1"><LocalizedNumberInput minimumFractionDigits={2} locale={locale} numberFormat={numberFormat} value={capAmount} onValueChange={value => { setCapAmount(value); markEdited(); }} min={0} disabled={disabled} placeholder="Keine Grenze" className="w-full text-right pr-8" /></UnitField></label>}
           <p className="text-xs text-gray-500 sm:col-span-2">Grenzen gelten über alle Posten dieser Art in {year}. Bereits erfasst: {used.units > 0 ? `${used.units} Einheiten, ` : ''}{currency(used.amount)}.</p>
         </div></details>}
         <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-primary-light-custom px-4 py-3">
@@ -357,7 +356,7 @@ export function EuerAllowanceDialog({
       </div>}
 
       {(incomeTax || method === 'one_time') && <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-medium text-gray-700">Betrag (EUR)<LocalizedNumberInput minimumFractionDigits={2} locale={locale} numberFormat={numberFormat} value={singleAmount} onValueChange={value => { setSingleAmount(value); markEdited(); }} min={0} disabled={disabled} placeholder="0,00" className="mt-1 w-full" /></label>
+        <label className="text-sm font-medium text-gray-700">Betrag<UnitField unit="€" className="mt-1"><LocalizedNumberInput minimumFractionDigits={2} locale={locale} numberFormat={numberFormat} value={singleAmount} onValueChange={value => { setSingleAmount(value); markEdited(); }} min={0} disabled={disabled} placeholder="0,00" className="w-full text-right pr-8" /></UnitField></label>
         <label className="text-sm font-medium text-gray-700">{incomeTax ? 'Gezahlt am (optional)' : 'Datum'}<input type="date" value={singleDate} min={`${year}-01-01`} max={`${year}-12-31`} disabled={disabled} onChange={event => { setSingleDate(event.target.value); markEdited(); }} className="form-input mt-1 w-full" /></label>
       </div>}
 

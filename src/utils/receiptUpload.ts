@@ -2,6 +2,7 @@ import { apiService } from '../services/api';
 import type { Receipt } from '../types';
 import { fileToBase64 } from './fileUtils';
 import { sessionWriteBoundary } from './sessionWriteBoundary';
+import { downscaleReceiptImage, getReceiptDownscalePreference } from './receiptImage';
 
 export const MAX_RECEIPT_FILE_SIZE = 25 * 1024 * 1024;
 export const RECEIPT_UPLOAD_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';
@@ -32,8 +33,13 @@ export async function uploadReceiptFiles(files: File[]): Promise<ReceiptUploadRe
   const errors: string[] = [];
   const sessionScope = sessionWriteBoundary.capture();
 
-  for (const file of files) {
-    const contentType = getReceiptContentType(file);
+  const downscale = getReceiptDownscalePreference();
+
+  for (const original of files) {
+    // Fotos werden vor der Größenprüfung verkleinert, damit auch große Aufnahmen durchgehen.
+    const originalType = getReceiptContentType(original);
+    const file = downscale && originalType ? await downscaleReceiptImage(original, originalType) : original;
+    const contentType = file === original ? originalType : 'image/jpeg';
     if (file.size > MAX_RECEIPT_FILE_SIZE) {
       errors.push(`"${file.name}" ist zu groß. Die maximale Größe beträgt 25 MB.`);
       continue;

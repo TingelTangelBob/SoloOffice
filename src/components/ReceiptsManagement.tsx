@@ -1,5 +1,5 @@
 import { type ForwardedRef, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { AlertCircle, AlertTriangle, ArrowRight, Calculator, CheckCircle2, ChevronDown, ChevronRight, CheckCheck, FileCheck2, FilePlus2, FileScan, FileUp, Link2, Loader2, Pencil, Receipt as ReceiptIcon, RefreshCw, Repeat, Trash2, Upload, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowRight, Calculator, CheckCircle2, ChevronDown, ChevronRight, CheckCheck, FileCheck2, FilePlus2, FileScan, FileUp, Link2, Loader2, Pencil, Receipt as ReceiptIcon, RefreshCw, Repeat, Save, Trash2, Upload, X } from 'lucide-react';
 import { useCompany } from '../context/CompanyContext';
 import { useAuth } from '../context/AuthContext';
 import { useCustomers } from '../context/CustomerContext';
@@ -10,6 +10,9 @@ import { formatFileSize } from '../utils/fileUtils';
 import { formatCurrency, formatDate, getNumberLocale, parseLocalizedNumber } from '../utils/formatters';
 import { isReceiptPartiallyPaid, receiptPaymentSummary } from '../utils/receiptPayments';
 import { RECEIPT_UPLOAD_ACCEPT, uploadReceiptFiles } from '../utils/receiptUpload';
+import { getReceiptDownscalePreference, setReceiptDownscalePreference } from '../utils/receiptImage';
+import { SwitchTrack } from './ToggleSwitch';
+import { ChoiceCards } from './ChoiceCards';
 import { DialogShell } from './DialogShell';
 import { BulkSelectionHeader } from './BulkSelectionHeader';
 import { ImportWizard } from './ImportWizard';
@@ -73,12 +76,17 @@ const RECEIPT_CATEGORY_OPTIONS: ReadonlyArray<readonly [string, string]> = [
   ['other_expense', 'Sonstige Betriebsausgaben'],
 ];
 
+/** Zulässige Dateien und Art der Erkennung; erscheint beim Hochladen. */
+const UPLOAD_HINT = 'PDF, JPG, PNG, WEBP bis 25 MB, E-Rechnungen als XML. Die Erkennung läuft lokal, ohne externe Schnittstelle.';
+
 type EditableReceiptField = 'vendorName' | 'documentDate' | 'documentNumber' | 'netAmount' | 'taxAmount' | 'grossAmount' | 'taxRate' | 'currency' | 'suggestedCategory';
 
 // Dateigrößen mit deutschem Dezimalkomma, z. B. 141,6 KB.
 const formatSizeDe = (bytes: number) => formatFileSize(bytes).replace('.', ',');
 interface EuerDraft { receipt: Receipt; entryDate: string; amount: string; taxRate: string; vatFields: EuerVatFields }
 
+const currencyMarks: Record<string, string> = { EUR: '€', USD: '$', GBP: '£', JPY: '¥', CAD: 'C$', CHF: 'Fr.', PLN: 'zł', CZK: 'Kč', DKK: 'kr', NOK: 'kr', SEK: 'kr' };
+const currencySymbolFor = (code?: string) => { const c = normalizeReceiptCurrency(code); return currencyMarks[c] || c; };
 const reviewCurrencyOptions = ['EUR', 'USD', 'CHF', 'GBP', 'CAD', 'JPY', 'PLN', 'DKK', 'NOK', 'SEK', 'CZK'];
 
 /**
@@ -190,6 +198,10 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
   const [billingReceipt, setBillingReceipt] = useState<Receipt | null>(null);
   // Zahlungsdatum und Vorsteuerabzug für die EÜR-Ausgabe; werden im Prüfdialog unter „Verwendung“ gewählt.
   const [euerPaidOn, setEuerPaidOn] = useState('');
+  const [statusHintOpen, setStatusHintOpen] = useState(false);
+  // Zahlungsdatum ist optional und erscheint erst, wenn der Haken bei den Belegdaten gesetzt ist.
+  const [paidOnEnabled, setPaidOnEnabled] = useState(false);
+  const [downscaleImages, setDownscaleImages] = useState(getReceiptDownscalePreference);
   const [euerDeductible, setEuerDeductible] = useState(true);
   const [recurringReceipt, setRecurringReceipt] = useState<Receipt | null>(null);
   const [statusFilter, setStatusFilter] = useState<ReceiptStatusFilter>('open');
@@ -390,6 +402,9 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
   };
   const normalizedReview = selectedReceipt ? normalizeReviewData(reviewData) : {};
   const reviewIssues = selectedReceipt ? checkReceiptData(normalizedReview, today) : [];
+  // Einheit in den Betragsfeldern: Symbol der Währung, die am Brutto gewählt wird.
+  const reviewCurrencySymbol = currencySymbolFor(reviewData.currency);
+  const euerSaveLabel = selectedReceipt?.linkedEuerEntryId ? 'Speichern' : euerPaidOn ? 'Als EÜR-Ausgabe übernehmen' : 'Speichern';
   const expectedTax = reviewIssues.find(issue => issue.expected?.field === 'taxAmount')?.expected?.value;
   const reviewFieldSeverity = issueSeverityByField(reviewIssues);
   const severityOf = (field: EditableReceiptField) => reviewFieldSeverity[field as ReceiptCheckField];
@@ -473,6 +488,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
       setSelectedReceipt(detail);
       setReviewAction('euer');
       setEuerPaidOn('');
+      setPaidOnEnabled(false);
       setEuerDeductible(true);
       touchedAmountFields.current = new Set();
       setOriginalReviewData({ ...(detail.extractedData || {}) });
@@ -780,7 +796,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
           disabled={uploading}
           className="btn-primary inline-flex min-h-11 min-w-11 sm:min-h-0 sm:h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-2 text-white transition-colors hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-60 xl:min-w-0 xl:px-4"
           aria-label={uploading ? `${receiptLabel} werden verarbeitet` : 'Beleg hochladen'}
-          title={uploading ? `${receiptLabel} werden verarbeitet` : 'Beleg hochladen'}
+          title={uploading ? `${receiptLabel} werden verarbeitet` : `Beleg hochladen (${UPLOAD_HINT})`}
         >
           {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
           <span className="hidden xl:inline">{uploading ? 'Wird verarbeitet …' : 'Beleg hochladen'}</span>
@@ -790,6 +806,14 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
           <span className="hidden xl:inline">Ausgaben importieren</span>
         </button>
       </PageHeader>}
+
+      {/* Was erkannt wird, steht nur im Moment des Hochladens da, nicht dauerhaft über der Liste. */}
+      {uploading && (
+        <div role="status" className="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
+          <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin" aria-hidden="true" />
+          <span className="flex-1"><span className="font-medium">Lokale Erkennung läuft.</span> {UPLOAD_HINT}</span>
+        </div>
+      )}
 
       {(error || notice) && (
         <div className={`flex items-start gap-3 rounded-xl border p-4 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
@@ -806,7 +830,17 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
             <h2 className="text-lg font-semibold text-gray-900">Alle {receiptLabel}</h2>
             <p className="mt-1 text-sm text-gray-500">Beleg anklicken, erkannte Werte prüfen und als EÜR-Ausgabe übernehmen. Dateien lassen sich auch hier ablegen.</p>
           </div>
-          <p className="flex items-center gap-1.5 text-xs text-gray-500"><FileScan className="h-3.5 w-3.5 shrink-0" />Lokale Erkennung · PDF, JPG, PNG, WEBP bis 25 MB, E-Rechnungen als XML · ohne externe Schnittstelle</p>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={downscaleImages}
+            onClick={() => { const next = !downscaleImages; setDownscaleImages(next); setReceiptDownscalePreference(next); }}
+            className="inline-flex shrink-0 items-center gap-2 text-sm text-gray-700"
+            title="Fotos werden vor dem Hochladen auf höchstens 2400 Pixel Kantenlänge verkleinert (als JPG). Das spart Speicherplatz; PDFs bleiben unverändert. Die Einstellung gilt für dieses Gerät."
+          >
+            <SwitchTrack checked={downscaleImages} />
+            Fotos verkleinern
+          </button>
         </div>
 
         {/* Statusfilter der Liste */}
@@ -827,7 +861,7 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
         </div>
 
         {loading ? <TableSkeleton rows={5} columns={7} label={`${receiptLabel} werden geladen …`} className="mt-4 overflow-hidden rounded-xl border border-gray-200" /> : rows.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState variant="receipts" title={`Noch keine ${receiptLabel}`} description="Laden Sie eine Datei hoch, ziehen Sie sie hierher oder nehmen Sie sie direkt mit der Kamera auf." action={{ label: 'Beleg hochladen', onClick: openUpload, disabled: uploading }} /></div>
+          <div className="mt-4 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState variant="receipts" title={`Noch keine ${receiptLabel}`} description={`Laden Sie eine Datei hoch, ziehen Sie sie hierher oder nehmen Sie sie direkt mit der Kamera auf. ${UPLOAD_HINT}`} action={{ label: 'Beleg hochladen', onClick: openUpload, disabled: uploading }} /></div>
         ) : filteredRows.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-gray-300 bg-gray-50">
             <EmptyState
@@ -1007,121 +1041,108 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
           fitMaxHeightClassName="sm:max-h-[calc(100dvh-2.5rem)]"
           zIndexClassName="z-[1100]"
           footer={(
-            <>
-              {/* Prüfstatus links unten: nur ein Haken, die Rechnung dazu steht als Kurzinfo daneben. */}
-              <p
-                id="receipt-check-status"
-                role="status"
-                className="mr-auto flex w-full items-center gap-2 text-sm text-gray-600 sm:w-auto"
-                title={reviewIssues.length === 0 ? 'Netto + Steuer = Brutto, Steuersatz plausibel.' : reviewIssues.map(issue => issue.message).join(' ')}
-              >
-                {reviewIssues.length === 0 ? (
-                  <><CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />Beträge stimmig</>
-                ) : (
-                  <>
-                    {reviewErrors.length ? <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" /> : <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />}
-                    {reviewIssues.length === 1 ? '1 Hinweis zu den Beträgen' : `${reviewIssues.length} Hinweise zu den Beträgen`}
-                  </>
+            /* Eine Zeile, die nie umbricht: Reicht der Platz nicht, werden aus Beschriftungen Symbole. */
+            <div className="flex w-full flex-nowrap items-center gap-2">
+              {/* Prüfstatus: Haken bzw. Warnzeichen; der Text steht ab „sm“ daneben, sonst als Hinweis beim Tippen. */}
+              <div className="relative mr-auto min-w-0">
+                <button
+                  type="button"
+                  id="receipt-check-status"
+                  onClick={() => setStatusHintOpen(open => !open)}
+                  onBlur={() => setStatusHintOpen(false)}
+                  aria-expanded={statusHintOpen}
+                  aria-label={reviewIssues.length === 0 ? 'Beträge stimmig' : reviewIssues.length === 1 ? '1 Hinweis zu den Beträgen' : `${reviewIssues.length} Hinweise zu den Beträgen`}
+                  className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm text-gray-600"
+                  title={reviewIssues.length === 0 ? 'Netto + Steuer = Brutto, Steuersatz plausibel.' : reviewIssues.map(issue => issue.message).join(' ')}
+                >
+                  {reviewIssues.length === 0 ? (
+                    <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
+                  ) : reviewErrors.length ? <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" /> : <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />}
+                  <span className="hidden whitespace-nowrap sm:inline">
+                    {reviewIssues.length === 0 ? 'Beträge stimmig' : reviewIssues.length === 1 ? '1 Hinweis zu den Beträgen' : `${reviewIssues.length} Hinweise zu den Beträgen`}
+                  </span>
+                </button>
+                {statusHintOpen && (
+                  <p role="status" className="absolute bottom-full left-0 z-10 mb-2 w-64 rounded-lg border border-gray-200 bg-white p-3 text-xs text-gray-700 shadow-lg sm:hidden">
+                    {reviewIssues.length === 0 ? 'Netto + Steuer = Brutto, Steuersatz plausibel.' : reviewIssues.map(issue => issue.message).join(' ')}
+                  </p>
                 )}
-              </p>
+              </div>
               <button
                 type="button"
                 onClick={() => void requestReviewClose()}
-                className="min-h-11 rounded-lg border border-gray-300 bg-white px-5 text-sm font-medium text-gray-700"
+                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 sm:px-5"
+                aria-label="Abbrechen"
+                title="Abbrechen"
               >
-                Abbrechen
+                <X className="h-4 w-4 sm:hidden" aria-hidden="true" />
+                <span className="hidden sm:inline">Abbrechen</span>
               </button>
               {reviewAction === 'euer' && (
                 <button
                   type="button"
                   onClick={() => selectedReceipt.linkedEuerEntryId ? void persistAndContinue(() => setNotice('Belegdaten gespeichert. Die verknüpfte EÜR-Buchung bleibt unverändert.')) : void saveAndCreateEuerEntry()}
-                  className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="btn-primary inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 sm:px-5"
                   disabled={savingReview || busyId === selectedReceipt.id || reviewErrors.length > 0}
-                  title={reviewErrors.length > 0 ? 'Bitte zuerst die rot markierten Werte korrigieren.' : undefined}
+                  aria-label={euerSaveLabel}
+                  title={reviewErrors.length > 0 ? 'Bitte zuerst die rot markierten Werte korrigieren.' : euerSaveLabel}
                 >
-                  <Link2 className="h-4 w-4" />
-                  {selectedReceipt.linkedEuerEntryId ? 'Speichern' : euerPaidOn ? 'Als EÜR-Ausgabe übernehmen' : 'Beleg für Zuordnung speichern'}
+                  {euerSaveLabel === 'Speichern' ? <Save className="h-4 w-4" aria-hidden="true" /> : <Link2 className="h-4 w-4" aria-hidden="true" />}
+                  <span className="hidden whitespace-nowrap sm:inline">{euerSaveLabel}</span>
                 </button>
               )}
               {reviewAction === 'euer' && selectedReceipt.linkedEuerEntryId && onNavigate && (
-                <button type="button" onClick={() => void persistAndContinue(updated => onNavigate('euer', `edit:${updated.linkedEuerEntryId}`))} disabled={savingReview || reviewErrors.length > 0} className="action-button min-h-11">
-                  <Pencil className="h-4 w-4" />EÜR-Buchung bearbeiten
+                <button type="button" onClick={() => void persistAndContinue(updated => onNavigate('euer', `edit:${updated.linkedEuerEntryId}`))} disabled={savingReview || reviewErrors.length > 0} className="action-button min-h-11 min-w-11 shrink-0" aria-label="EÜR-Buchung bearbeiten" title="EÜR-Buchung bearbeiten">
+                  <Pencil className="h-4 w-4" aria-hidden="true" /><span className="hidden whitespace-nowrap sm:inline">EÜR-Buchung bearbeiten</span>
                 </button>
               )}
               {reviewAction === 'recurring' && (
                 <button
                   type="button"
                   onClick={() => void persistAndContinue(updated => setRecurringReceipt(updated))}
-                  className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="btn-primary inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 sm:px-5"
                   disabled={!canUseRecurring || savingReview || busyId === selectedReceipt.id}
+                  aria-label="Als Fixkosten erfassen"
+                  title="Als Fixkosten erfassen"
                 >
-                  <Repeat className="h-4 w-4" />
-                  Als Fixkosten erfassen
+                  <Repeat className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden whitespace-nowrap sm:inline">Als Fixkosten erfassen</span>
                 </button>
               )}
               {reviewAction === 'billing' && (
                 <button
                   type="button"
                   onClick={() => void persistAndContinue(updated => setBillingReceipt(updated))}
-                  className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="btn-primary inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 sm:px-5"
                   disabled={Boolean(selectedReceipt.billedInvoiceId) || savingReview || busyId === selectedReceipt.id}
+                  aria-label={selectedReceipt.billedInvoiceId ? 'Bereits weiterberechnet' : 'Weiterberechnen'}
+                  title={selectedReceipt.billedInvoiceId ? 'Bereits weiterberechnet' : 'Weiterberechnen'}
                 >
-                  <FilePlus2 className="h-4 w-4" />
-                  {selectedReceipt.billedInvoiceId ? 'Bereits weiterberechnet' : 'Weiterberechnen'}
+                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden whitespace-nowrap sm:inline">{selectedReceipt.billedInvoiceId ? 'Bereits weiterberechnet' : 'Weiterberechnen'}</span>
                 </button>
               )}
-            </>
+            </div>
           )}
         >
-          <div className="space-y-5">
+          <div className="space-y-4">
             {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
             {/* Verwendung: bestimmt, was mit dem Beleg geschieht (Hauptaktion unten rechts). */}
             <section>
               <h3 className="text-sm font-semibold text-gray-900" id="receipt-action-label">Verwendung</h3>
-              <div role="radiogroup" aria-labelledby="receipt-action-label" className="mt-3 grid gap-2 sm:grid-cols-3">
-                {([
-                  { id: 'euer' as const, icon: ReceiptIcon, label: 'Einmalige Ausgabe', hint: 'Als EÜR-Ausgabe übernehmen', disabled: false, reason: '' },
-                  { id: 'recurring' as const, icon: Repeat, label: 'Fixkosten', hint: 'Regelmäßig, gleicher Betrag', disabled: !canUseRecurring, reason: 'Fixkosten sind nur bei erkanntem Beleg ohne EÜR-Buchung und mit Schreibrecht möglich.' },
-                  { id: 'billing' as const, icon: FilePlus2, label: 'Weiterberechnen', hint: 'Als Rechnungsentwurf an einen Kunden', disabled: Boolean(selectedReceipt.billedInvoiceId), reason: 'Der Beleg wurde bereits weiterberechnet.' },
-                ]).map(option => {
-                  const Icon = option.icon;
-                  const active = reviewAction === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      disabled={option.disabled}
-                      title={option.disabled ? option.reason : undefined}
-                      onClick={() => setReviewAction(option.id)}
-                      className={`flex min-h-14 items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${active ? 'border-primary-custom bg-primary-light-custom' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
-                    >
-                      <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-primary-custom' : 'text-gray-500'}`} aria-hidden="true" />
-                      <span className="min-w-0">
-                        <span className="block text-sm font-medium text-gray-900">{option.label}</span>
-                        <span className="block text-xs text-gray-500">{option.hint}</span>
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="mt-3">
+                <ChoiceCards
+                  labelledBy="receipt-action-label"
+                  value={reviewAction}
+                  onChange={setReviewAction}
+                  options={[
+                    { id: 'euer', icon: ReceiptIcon, label: 'Einmalige Ausgabe', hint: 'Als EÜR-Ausgabe übernehmen' },
+                    { id: 'recurring', icon: Repeat, label: 'Fixkosten', hint: 'Regelmäßig, gleicher Betrag', disabled: !canUseRecurring, disabledReason: 'Fixkosten sind nur bei erkanntem Beleg ohne EÜR-Buchung und mit Schreibrecht möglich.' },
+                    { id: 'billing', icon: FilePlus2, label: 'Weiterberechnen', hint: 'Als Rechnungsentwurf an einen Kunden', disabled: Boolean(selectedReceipt.billedInvoiceId), disabledReason: 'Der Beleg wurde bereits weiterberechnet.' },
+                  ]}
+                />
               </div>
-              {reviewAction === 'euer' && !selectedReceipt.linkedEuerEntryId && (
-                <div className="mt-3 flex flex-wrap items-end gap-x-6 gap-y-3">
-                  <label htmlFor="receipt-paid-on" className="block text-sm font-medium text-gray-700">
-                    Zahlungsdatum
-                    <input id="receipt-paid-on" type="date" value={euerPaidOn} onChange={event => setEuerPaidOn(event.target.value)} className="form-input form-input-compact mt-1 block w-44" />
-                    <span className="mt-1 block font-normal text-gray-500">Optional: Sonst wird das Datum bei der Kontoauszugszuordnung übernommen.</span>
-                  </label>
-                  {(normalizedReview.taxRate ?? 0) > 0 && company.isSmallBusiness !== true && (
-                    <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-gray-700">
-                      <input type="checkbox" checked={euerDeductible} onChange={event => setEuerDeductible(event.target.checked)} className="custom-checkbox" />
-                      Vorsteuer abziehbar
-                    </label>
-                  )}
-                </div>
-              )}
             </section>
 
             {reviewAction === 'euer' && selectedReceipt.linkedEuerEntryId && <p className="text-sm text-gray-600">Belegdaten und EÜR-Buchung werden getrennt gespeichert. Die Buchung können Sie direkt über „EÜR-Buchung bearbeiten“ öffnen.</p>}
@@ -1157,21 +1178,27 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
 
             {/* Flache Abschnitte mit Trennlinien, wie im Fixkosten-Dialog. */}
             <section className="border-t border-gray-200 pt-4">
-              <h3 className="text-sm font-semibold text-gray-900">Belegdaten</h3>
-              <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                <label htmlFor="receipt-vendor" className="block min-w-0 text-sm font-medium text-gray-700">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <h3 className="text-sm font-semibold text-gray-900">Belegdaten</h3>
+                {reviewAction === 'euer' && !selectedReceipt.linkedEuerEntryId && (
+                  <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-gray-700" title="Optional: Ohne Zahlungsdatum wird das Datum bei der Kontoauszugszuordnung übernommen.">
+                    <input
+                      type="checkbox"
+                      checked={paidOnEnabled}
+                      onChange={event => { setPaidOnEnabled(event.target.checked); if (!event.target.checked) setEuerPaidOn(''); }}
+                      className="custom-checkbox"
+                    />
+                    Zahlungsdatum angeben
+                  </label>
+                )}
+              </div>
+              {/* Zeile 1: Aussteller und Kategorie je zur Hälfte; Zeile 2: Datum, Nummer und (wenn gewählt) Zahlungsdatum gleich breit. */}
+              <div className="mt-3 grid gap-4 sm:grid-cols-6">
+                <label htmlFor="receipt-vendor" className="block min-w-0 sm:col-span-3 text-sm font-medium text-gray-700">
                   Aussteller{changedTag('vendorName')}
                   <input id="receipt-vendor" value={inputValue(reviewData.vendorName)} onChange={event => updateReviewField('vendorName', event.target.value)} className={fieldClassName('vendorName')} />
                 </label>
-                <label htmlFor="receipt-number" className="block min-w-0 text-sm font-medium text-gray-700">
-                  Belegnummer{changedTag('documentNumber')}
-                  <input id="receipt-number" value={inputValue(reviewData.documentNumber)} onChange={event => updateReviewField('documentNumber', event.target.value)} className={fieldClassName('documentNumber')} />
-                </label>
-                <label htmlFor="receipt-date" className="block min-w-0 text-sm font-medium text-gray-700">
-                  Belegdatum{changedTag('documentDate')}
-                  <input id="receipt-date" type="date" value={inputValue(reviewData.documentDate)} onChange={event => updateReviewField('documentDate', event.target.value)} className={fieldClassName('documentDate')} {...fieldAria('documentDate')} />
-                </label>
-                <label htmlFor="receipt-category" className="block min-w-0 text-sm font-medium text-gray-700">
+                <label htmlFor="receipt-category" className="block min-w-0 sm:col-span-3 text-sm font-medium text-gray-700">
                   Kategorie{changedTag('suggestedCategory')}
                   <select id="receipt-category" value={reviewData.suggestedCategory || 'other_expense'} onChange={event => updateReviewField('suggestedCategory', event.target.value)} className={fieldClassName('suggestedCategory')}>
                     <option value="materials">Material und Waren</option>
@@ -1189,48 +1216,73 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
                     <option value="other_expense">Sonstige Betriebsausgaben</option>
                   </select>
                 </label>
+                <label htmlFor="receipt-date" className={`block min-w-0 ${paidOnEnabled && reviewAction === 'euer' && !selectedReceipt.linkedEuerEntryId ? 'sm:col-span-2' : 'sm:col-span-3'} text-sm font-medium text-gray-700`}>
+                  Belegdatum{changedTag('documentDate')}
+                  <input id="receipt-date" type="date" value={inputValue(reviewData.documentDate)} onChange={event => updateReviewField('documentDate', event.target.value)} className={fieldClassName('documentDate')} {...fieldAria('documentDate')} />
+                </label>
+                <label htmlFor="receipt-number" className={`block min-w-0 ${paidOnEnabled && reviewAction === 'euer' && !selectedReceipt.linkedEuerEntryId ? 'sm:col-span-2' : 'sm:col-span-3'} text-sm font-medium text-gray-700`}>
+                  Belegnummer{changedTag('documentNumber')}
+                  <input id="receipt-number" value={inputValue(reviewData.documentNumber)} onChange={event => updateReviewField('documentNumber', event.target.value)} className={fieldClassName('documentNumber')} />
+                </label>
+                {paidOnEnabled && reviewAction === 'euer' && !selectedReceipt.linkedEuerEntryId && (
+                  <label htmlFor="receipt-paid-on" className="block min-w-0 sm:col-span-2  text-sm font-medium text-gray-700">
+                    Zahlungsdatum
+                    <input id="receipt-paid-on" type="date" value={euerPaidOn} onChange={event => setEuerPaidOn(event.target.value)} className="form-input form-input-compact mt-1 w-full" />
+                  </label>
+                )}
               </div>
             </section>
 
             <section className="border-t border-gray-200 pt-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <h3 className="text-sm font-semibold text-gray-900">Beträge</h3>
-                {canCalculateSplit && (
-                  <button type="button" onClick={calculateSplit} className="action-button">
-                    <Calculator className="h-4 w-4" />Netto und Steuer aus Brutto berechnen
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+                  {canCalculateSplit && (
+                    <button type="button" onClick={calculateSplit} className="action-button">
+                      <Calculator className="h-4 w-4" />Netto und Steuer aus Brutto berechnen
+                    </button>
+                  )}
+                  {reviewAction === 'euer' && !selectedReceipt.linkedEuerEntryId && (normalizedReview.taxRate ?? 0) > 0 && company.isSmallBusiness !== true && (
+                    <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-gray-700">
+                      <input type="checkbox" checked={euerDeductible} onChange={event => setEuerDeductible(event.target.checked)} className="custom-checkbox" />
+                      Vorsteuer abziehbar
+                    </label>
+                  )}
+                </div>
               </div>
-              {/* Aufbau wie in Rechnungen: Satz, Netto, Steuer, Endbetrag ganz rechts; die Währung hängt am Brutto. */}
-              <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-[8.5rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
+              {/* Felder so breit wie ihr Inhalt; sie laufen von selbst in die nächste Zeile (meist reichen zwei). */}
+              <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] items-start gap-3 md:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)]">
                 <label htmlFor="receipt-tax-rate" className="block min-w-0 text-sm font-medium text-gray-700">
-                  {amountLabel('Satz in %', 'taxRate')}
-                  <input id="receipt-tax-rate" inputMode="decimal" value={inputValue(reviewData.taxRate)} onChange={event => updateReviewField('taxRate', event.target.value)} className={`${fieldClassName('taxRate')} text-right tabular-nums`} {...fieldAria('taxRate')} />
+                  {amountLabel('Satz %', 'taxRate')}
+                  <span className="relative block"><input id="receipt-tax-rate" inputMode="decimal" value={inputValue(reviewData.taxRate)} onChange={event => updateReviewField('taxRate', event.target.value)} className={`${fieldClassName('taxRate')} pr-7 text-right tabular-nums`} {...fieldAria('taxRate')} /><span className="pointer-events-none absolute right-2.5 top-1/2 mt-0.5 -translate-y-1/2 text-sm font-normal text-gray-500" aria-hidden="true">%</span></span>
                 </label>
                 <label htmlFor="receipt-net" className="block min-w-0 text-sm font-medium text-gray-700">
                   {amountLabel('Netto', 'netAmount')}
-                  <input id="receipt-net" inputMode="decimal" value={amountInputValue(reviewData.netAmount, locale, company.numberFormat)} onChange={event => updateReviewField('netAmount', event.target.value)} className={`${fieldClassName('netAmount')} text-right tabular-nums`} {...fieldAria('netAmount')} />
+                  <span className="relative block"><input id="receipt-net" inputMode="decimal" value={amountInputValue(reviewData.netAmount, locale, company.numberFormat)} onChange={event => updateReviewField('netAmount', event.target.value)} className={`${fieldClassName('netAmount')} pr-9 text-right tabular-nums`} {...fieldAria('netAmount')} /><span className="pointer-events-none absolute right-2.5 top-1/2 mt-0.5 -translate-y-1/2 text-sm font-normal text-gray-500" aria-hidden="true">{reviewCurrencySymbol}</span></span>
                 </label>
                 <label htmlFor="receipt-tax" className="block min-w-0 text-sm font-medium text-gray-700">
                   {amountLabel('Steuer', 'taxAmount')}
-                  <input id="receipt-tax" inputMode="decimal" value={amountInputValue(reviewData.taxAmount, locale, company.numberFormat)} onChange={event => updateReviewField('taxAmount', event.target.value)} className={`${fieldClassName('taxAmount')} text-right tabular-nums`} {...fieldAria('taxAmount')} />
+                  <span className="relative block"><input id="receipt-tax" inputMode="decimal" value={amountInputValue(reviewData.taxAmount, locale, company.numberFormat)} onChange={event => updateReviewField('taxAmount', event.target.value)} className={`${fieldClassName('taxAmount')} pr-9 text-right tabular-nums`} {...fieldAria('taxAmount')} /><span className="pointer-events-none absolute right-2.5 top-1/2 mt-0.5 -translate-y-1/2 text-sm font-normal text-gray-500" aria-hidden="true">{reviewCurrencySymbol}</span></span>
                   {expectedTax !== undefined && <span className="mt-1 block text-right text-xs font-normal text-rose-600">Erwartet: {amountInputValue(expectedTax, locale, company.numberFormat)}</span>}
                 </label>
-                <div className="col-span-2 min-w-0 lg:col-span-1">
+                <div className="min-w-0">
                   <label htmlFor="receipt-gross" className="block text-sm font-medium text-gray-700">{amountLabel('Brutto', 'grossAmount')}</label>
-                  <div className="flex">
-                    <input id="receipt-gross" inputMode="decimal" value={amountInputValue(reviewData.grossAmount, locale, company.numberFormat)} onChange={event => updateReviewField('grossAmount', event.target.value)} className={`${fieldClassName('grossAmount')} min-w-0 flex-1 !rounded-r-none text-right font-medium tabular-nums`} {...fieldAria('grossAmount')} />
+                  <span className="relative block">
+                    <input id="receipt-gross" inputMode="decimal" value={amountInputValue(reviewData.grossAmount, locale, company.numberFormat)} onChange={event => updateReviewField('grossAmount', event.target.value)} className={`${fieldClassName('grossAmount')} pr-[4.75rem] text-right font-medium tabular-nums`} {...fieldAria('grossAmount')} />
+                    <span className="pointer-events-none absolute inset-y-1 right-0 flex w-[4.25rem] pt-1 items-center justify-end gap-1.5 border-l border-gray-200 pr-2.5 text-sm font-normal text-gray-500" aria-hidden="true">
+                      <ChevronDown className="h-3 w-3" /><span>{reviewCurrencySymbol}</span>
+                    </span>
                     <select
                       id="receipt-currency"
                       value={normalizeReceiptCurrency(reviewData.currency)}
                       onChange={event => updateReviewField('currency', event.target.value)}
                       aria-label="Währung"
                       title="Währung"
-                      className={`${fieldClassName('currency')} mt-1 !w-[5.25rem] shrink-0 !rounded-l-none border-l-0 bg-gray-50 font-medium`}
+                      className="absolute inset-y-0 right-0 w-[4.25rem] cursor-pointer opacity-0"
                     >
-                      {Array.from(new Set([normalizeReceiptCurrency(reviewData.currency), ...reviewCurrencyOptions])).map(currency => <option key={currency} value={currency}>{currency}</option>)}
+                      {Array.from(new Set([normalizeReceiptCurrency(reviewData.currency), ...reviewCurrencyOptions])).map(currency => <option key={currency} value={currency}>{currencyMarks[currency] ? `${currencyMarks[currency]} ${currency}` : currency}</option>)}
                     </select>
-                  </div>
+                  </span>
                 </div>
               </div>
             </section>
@@ -1262,7 +1314,14 @@ export const ReceiptsManagement = forwardRef(function ReceiptsManagement(
               </details>
             )}
             {selectedReceipt.ocrText && (
-              <details className="group border-t border-gray-200 pt-3">
+              <details
+                className="group border-t border-gray-200 pt-3"
+                // Beim Aufklappen ein Stück nach unten scrollen, damit der Text sofort sichtbar ist.
+                onToggle={event => {
+                  const element = event.currentTarget;
+                  if (element.open) requestAnimationFrame(() => element.scrollIntoView({ behavior: 'smooth', block: 'end' }));
+                }}
+              >
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">Erkannter Text<ChevronDown className="h-4 w-4 shrink-0 text-gray-500 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
                 <pre className="mt-3 max-h-60 overflow-auto whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 p-4 text-xs leading-5 text-gray-600">{selectedReceipt.ocrText}</pre>
               </details>

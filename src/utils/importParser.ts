@@ -107,6 +107,12 @@ export interface ImportResourceCandidate {
   overlapRows: Partial<Record<ImportResource, number[]>>;
 }
 
+const positionCategoryOptions: ImportFieldOption[] = [
+  { value: 'service', label: 'Dienstleistung' },
+  { value: 'product', label: 'Produkt' },
+  { value: 'material', label: 'Material' },
+];
+
 const entryTypeOptions: ImportFieldOption[] = [
   { value: 'income', label: 'Einnahme' },
   { value: 'expense', label: 'Ausgabe' },
@@ -332,6 +338,7 @@ export const importDefinitions: Record<ImportResource, ImportDefinition> = {
       { key: 'unitPrice', label: 'Preis', aliases: ['unitPrice', 'unit_price', 'price', 'preis', 'einzelpreis', 'betrag'], required: true, type: 'number', example: '12,90', template: true },
       { key: 'unit', label: 'Einheit', aliases: ['unit', 'einheit', 'unitName'], example: 'Stück', template: true, constant: true },
       { key: 'taxRate', label: 'MwSt.-Satz', aliases: ['taxRate', 'tax_rate', 'tax', 'mwst', 'ust', 'steuersatz'], type: 'number', example: '7', template: true, constant: true },
+      { key: 'category', label: 'Art (Dienstleistung/Produkt/Material)', aliases: ['category', 'kategorie', 'art', 'typ'], type: 'enum', options: positionCategoryOptions, example: 'Produkt', constant: true },
       { key: 'isDefault', label: 'Standard', aliases: ['isDefault', 'is_default', 'default', 'standard'] },
     ],
   },

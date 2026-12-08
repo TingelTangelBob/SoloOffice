@@ -4,6 +4,9 @@ import { withNumericFields } from '../utils/numericFields.js';
 
 const toNumericTemplate = row => withNumericFields(row, ['unitPrice', 'taxRate']);
 
+const CATEGORIES = ['service', 'product', 'material'];
+const normaliseCategory = value => (CATEGORIES.includes(value) ? value : 'material');
+
 const router = express.Router();
 
 // Get all material templates
@@ -19,6 +22,7 @@ router.get('/', async (req, res) => {
         unit,
         tax_rate as "taxRate",
         is_default as "isDefault",
+        category,
         created_at as "createdAt",
         updated_at as "updatedAt"
       FROM material_templates 
@@ -34,7 +38,7 @@ router.get('/', async (req, res) => {
 // Create a new material template
 router.post('/', async (req, res) => {
   try {
-    const { name, description, unitPrice, unit, taxRate, isDefault } = req.body;
+    const { name, description, unitPrice, unit, taxRate, isDefault, category } = req.body;
     
     if (!name || unitPrice === undefined) {
       return res.status(400).json({ error: 'Name und Preis sind erforderlich' });
@@ -44,12 +48,12 @@ router.post('/', async (req, res) => {
     
     // If this is set as default, unset other defaults
     if (isDefault) {
-      await query('UPDATE material_templates SET is_default = FALSE WHERE is_default = TRUE');
+      await query('UPDATE material_templates SET is_default = FALSE WHERE is_default = TRUE AND category = $1', [normaliseCategory(category)]);
     }
     
     const result = await query(`
-      INSERT INTO material_templates (name, description, unit_price, unit, tax_rate, is_default)
-      VALUES ($1, $2, $3, $4, $5, $6)
+      INSERT INTO material_templates (name, description, unit_price, unit, tax_rate, is_default, category)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       RETURNING 
         id,
         name,
@@ -58,9 +62,10 @@ router.post('/', async (req, res) => {
         unit,
         tax_rate as "taxRate",
         is_default as "isDefault",
+        category,
         created_at as "createdAt",
         updated_at as "updatedAt"
-    `, [name, description || '', unitPrice, unit || 'Stück', taxRate ?? 19, isDefault || false]);
+    `, [name, description || '', unitPrice, unit || 'Stück', taxRate ?? 19, isDefault || false, normaliseCategory(category)]);
     
     res.status(201).json(toNumericTemplate(result.rows[0]));
   } catch (error) {
@@ -73,7 +78,7 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, description, unitPrice, unit, taxRate, isDefault } = req.body;
+    const { name, description, unitPrice, unit, taxRate, isDefault, category } = req.body;
     
     if (!name || unitPrice === undefined) {
       return res.status(400).json({ error: 'Name und Preis sind erforderlich' });
@@ -83,13 +88,13 @@ router.put('/:id', async (req, res) => {
     
     // If this is set as default, unset other defaults
     if (isDefault) {
-      await query('UPDATE material_templates SET is_default = FALSE WHERE is_default = TRUE AND id != $1', [id]);
+      await query('UPDATE material_templates SET is_default = FALSE WHERE is_default = TRUE AND id != $1 AND category = $2', [id, normaliseCategory(category)]);
     }
     
     const result = await query(`
       UPDATE material_templates 
-      SET name = $1, description = $2, unit_price = $3, unit = $4, tax_rate = $5, is_default = $6, updated_at = CURRENT_TIMESTAMP
-      WHERE id = $7
+      SET name = $1, description = $2, unit_price = $3, unit = $4, tax_rate = $5, is_default = $6, category = $7, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $8
       RETURNING 
         id,
         name,
@@ -98,9 +103,10 @@ router.put('/:id', async (req, res) => {
         unit,
         tax_rate as "taxRate",
         is_default as "isDefault",
+        category,
         created_at as "createdAt",
         updated_at as "updatedAt"
-    `, [name, description || '', unitPrice, unit || 'Stück', taxRate ?? 19, isDefault || false, id]);
+    `, [name, description || '', unitPrice, unit || 'Stück', taxRate ?? 19, isDefault || false, normaliseCategory(category), id]);
     
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Material-Vorlage nicht gefunden' });
