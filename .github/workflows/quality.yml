@@ -83,6 +83,9 @@ jobs:
       - name: Statische Audit-Verträge prüfen
         run: node scripts/verify-audit-contracts.mjs
 
+      - name: CSP-Hash des Inline-Skripts prüfen
+        run: node scripts/csp-hash.mjs
+
       - name: Shell-Skripte und Archiv-Provenienz prüfen
         run: |
           for script in deploy-instance.sh manage-instances.sh scripts/*.sh deploy/*.sh; do

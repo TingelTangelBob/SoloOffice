@@ -62,6 +62,7 @@ COPY --from=build /app/dist /usr/share/nginx/html
 
 # Copy nginx configuration
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx-security-headers.conf /etc/nginx/snippets/security-headers.conf
 
 # Das reguläre Frontend läuft wie die öffentliche Demo ohne root. Schreibbare
 # nginx-Laufzeitpfade werden im Compose-Stack als tmpfs eingebunden.
