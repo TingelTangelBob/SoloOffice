@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.0-beta.1.11 – Vorschläge in „EÜR starten“, Einnahmen je Quelle, Sicherheit (8. Dezember 2026)
+
 - EÜR: Sind Einnahmen einer Einnahmequelle zugeordnet, zeigt die Aufstellung die Betriebseinnahmen je Quelle, mit „Ohne Einnahmequelle“ am Ende (SO-82). Auch Rechnungszahlungen lassen sich jetzt einer Quelle zuordnen; bei einer neuen Zahlung ist die Quelle der letzten zugeordneten Zahlung desselben Kunden vorausgewählt. Der CSV-Export hat eine Spalte „Einnahmequelle“. Die Demo prüft die Quelle wie der Server.
 - EÜR starten: Beim Buchen ohne Beleg sind Kategorie und Steuersatz vorausgewählt (SO-70). Zuerst zählt eine frühere Buchung mit derselben Gegenstelle, sonst ein Stichwort wie „Tankstelle“, „Kontoführung“ oder „IHK“. Der Grund steht als „Vorschlag …“ neben der Auswahl. Bei Sammelbuchungen gilt der Vorschlag, wenn er für alle markierten Umsätze gleich ist. Kleinunternehmer buchen weiter ohne Steuersatz.
 - Sicherheit (SO-63): Endpunkte mit großen Uploads (E-Mail, Belege, E-Rechnungen, Backup, Importe, Datenübernahme) lesen den Body erst nach einer gültigen Sitzung ein. Ohne Anmeldung lassen sich die großen Limits nicht mehr ausnutzen.

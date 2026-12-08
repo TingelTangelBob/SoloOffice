@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.11",
+      "version": "1.0.0-beta.1.11",
+      "title": "Neu in Version 1.0.0-beta.1.11",
+      "body": "- EÜR starten: Beim Buchen ohne Beleg sind Kategorie und Steuersatz vorausgewählt. Zuerst zählt eine frühere Buchung mit derselben Gegenstelle, sonst ein Stichwort wie „Tankstelle“ oder „Kontoführung“. Der Grund steht als „Vorschlag …“ neben der Auswahl.\n- EÜR: Sind Einnahmen einer Einnahmequelle zugeordnet, zeigt die Aufstellung die Betriebseinnahmen je Quelle. Auch Rechnungszahlungen lassen sich einer Quelle zuordnen, und der CSV-Export hat eine Spalte „Einnahmequelle“.\n- Sicherheit: Strengere Sicherheitskopfzeilen im Browser, große Uploads erst nach Anmeldung, und Cookies gelten bei reinen HTTPS-Adressen automatisch als „Secure“.",
+      "released_at": "2026-12-08T12:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.10",
       "version": "1.0.0-beta.1.10",
       "title": "Neu in Version 1.0.0-beta.1.10",
