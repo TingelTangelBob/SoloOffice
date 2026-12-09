@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { UnitField } from './UnitInput';
+import { DialogActions } from './DialogActions';
 import type { FormEvent } from 'react';
 import { CalendarClock, ChevronDown, Plus, X } from 'lucide-react';
 import type { LevyKind, RecurringExpense, RecurringExpensePayload } from '../types/finance';
@@ -108,7 +110,7 @@ export function RecurringExpenseDialog({ expense, initialValues, scope, onClose,
     finally { setBusy(false); }
   };
 
-  return <DialogShell unsavedChangesGuard titleId="recurring-expense-dialog" icon={CalendarClock} title={expense ? 'Fixkosten bearbeiten' : scope === 'business' ? 'Fixkosten erfassen' : 'Private Abgabe erfassen'} description="Änderungen an Preisen gelten ab dem angegebenen Datum. Bereits gebuchte EÜR-Werte bleiben unverändert." onClose={onClose} onSubmit={submit} size="xl" footer={<><button type="button" onClick={onClose} className="min-h-11 rounded-lg border border-gray-300 bg-white px-5 text-sm font-medium text-gray-700">Abbrechen</button><button type="submit" disabled={busy} className="btn-primary min-h-11 rounded-lg px-5 text-sm font-semibold text-white">{busy ? 'Wird gespeichert …' : 'Speichern'}</button></>}>
+  return <DialogShell unsavedChangesGuard titleId="recurring-expense-dialog" icon={CalendarClock} title={expense ? 'Fixkosten bearbeiten' : scope === 'business' ? 'Fixkosten erfassen' : 'Private Abgabe erfassen'} description="Änderungen an Preisen gelten ab dem angegebenen Datum. Bereits gebuchte EÜR-Werte bleiben unverändert." onClose={onClose} onSubmit={submit} size="xl" footer={<DialogActions onCancel={onClose} primaryDisabled={busy} primaryLabel={busy ? 'Wird gespeichert …' : 'Speichern'} />}>
     <div className="space-y-5">
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {/* Flache Abschnitte mit Trennlinien statt gerahmter Karten im Dialog. */}
@@ -121,7 +123,7 @@ export function RecurringExpenseDialog({ expense, initialValues, scope, onClose,
           {interval === 'custom' && <div className="grid grid-cols-2 gap-3"><label className={label}>Alle<input className={field} type="number" min="1" max="120" value={intervalCount} onChange={e => setIntervalCount(e.target.value)} /></label><label className={label}>Einheit<select className={field} value={intervalUnit} onChange={e => setIntervalUnit(e.target.value as 'months'|'weeks')}><option value="months">Monate</option><option value="weeks">Wochen</option></select></label></div>}
           <label className={label}>Erste Fälligkeit<input className={field} type="date" value={startDate} onChange={e => setStartDate(e.target.value)} /></label>
           <label className={label}>{scope === 'business' ? 'Kategorie' : 'Abgabenart'}<select className={field} value={category} onChange={e => setCategory(e.target.value)}>{(scope === 'business' ? businessCategories : levyKinds).filter(([key]) => key !== 'ust' || category === 'ust').map(([key, text]) => <option key={key} value={key} disabled={key === 'ust'}>{text}</option>)}</select></label>
-          {scope === 'business' && <label className={label}>Umsatzsteuersatz in %<input className={field} inputMode="decimal" value={taxRate} onChange={e => setTaxRate(e.target.value)} placeholder="Nicht angegeben" /></label>}
+          {scope === 'business' && <label className={label}>Umsatzsteuersatz<UnitField unit="%" className="mt-1"><input className="form-input form-input-compact w-full text-right pr-8" inputMode="decimal" value={taxRate} onChange={e => setTaxRate(e.target.value)} placeholder="Nicht angegeben" /></UnitField></label>}
         </div>
       </section>
       <details open={hasAdditionalDetails} className="group border-t border-gray-200 pt-3"><summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">Weitere Angaben<ChevronDown className="h-4 w-4 shrink-0 text-gray-500 transition-transform group-open:rotate-180" aria-hidden="true" /></summary><div className="mt-3 space-y-3">

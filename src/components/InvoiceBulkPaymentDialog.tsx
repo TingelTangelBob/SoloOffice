@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Banknote, Check } from 'lucide-react';
+import { Banknote } from 'lucide-react';
 import type { Invoice } from '../types';
 import { apiService } from '../services/api';
 import { useCompany } from '../context/CompanyContext';
@@ -7,6 +7,9 @@ import { formatCurrency } from '../utils/formatters';
 import { toDateInputValue } from '../utils/invoicePeriod';
 import { formatCountLabel } from '../utils/terminology';
 import { DialogShell } from './DialogShell';
+import { DialogActions } from './DialogActions';
+import { ChoiceCards } from './ChoiceCards';
+import { FormSectionHeader, OptionalFieldToggle } from './FormSectionHeader';
 import { LocalizedDateInput } from './LocalizedDateInput';
 
 interface InvoiceBulkPaymentDialogProps {
@@ -38,6 +41,7 @@ export function InvoiceBulkPaymentDialog({ invoices, onClose, onSaved }: Invoice
   const [dateMode, setDateMode] = useState<PaymentDateMode>('common');
   const [commonDate, setCommonDate] = useState(today());
   const [notes, setNotes] = useState('');
+  const [notesEnabled, setNotesEnabled] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -101,16 +105,7 @@ export function InvoiceBulkPaymentDialog({ invoices, onClose, onSaved }: Invoice
       onSubmit={submit}
       size="lg"
       fitContent
-      footer={(
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} disabled={saving} className="min-h-12 rounded-lg border border-gray-300 bg-white px-6 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50">
-            Abbrechen
-          </button>
-          <button type="submit" disabled={saving || payableInvoices.length === 0} className="btn-primary min-h-12 rounded-lg px-6 py-2 text-base font-semibold text-white transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-50">
-            {saving ? 'Wird gebucht …' : `${payableInvoices.length} Zahlungen buchen`}
-          </button>
-        </div>
-      )}
+      footer={<DialogActions onCancel={onClose} cancelDisabled={saving} primaryDisabled={saving || payableInvoices.length === 0} primaryLabel={saving ? 'Wird gebucht …' : `${payableInvoices.length} Zahlungen buchen`} primaryTitle="Zahlungen buchen" primaryIcon={Banknote} />}
     >
       <div className="min-w-0 space-y-5 pb-2">
         <dl className="grid min-w-0 grid-cols-2 gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 sm:grid-cols-3">
@@ -125,45 +120,38 @@ export function InvoiceBulkPaymentDialog({ invoices, onClose, onSaved }: Invoice
           </p>
         )}
 
-        <fieldset className="space-y-3">
-          <legend className="text-base font-semibold text-gray-900">Zahlungsdatum festlegen</legend>
-          <label className={`flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors ${dateMode === 'common' ? 'border-primary-custom bg-primary-custom/10 ring-1 ring-primary-custom/30' : 'border-gray-200 hover:border-primary-custom/50'}`}>
-            <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${dateMode === 'common' ? 'border-primary-custom bg-primary-custom text-white' : 'border-gray-400'}`}>
-              {dateMode === 'common' && <Check className="h-3 w-3" aria-hidden="true" />}
-            </span>
-            <input type="radio" name="bulk-payment-date" checked={dateMode === 'common'} onChange={() => setDateMode('common')} className="sr-only" />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium text-gray-900">Ein Datum für alle Zahlungen</span>
-              <span className="mt-1 block text-sm text-gray-500">Dasselbe Zahlungsdatum für jede ausgewählte Rechnung.</span>
-              <span className="mt-2 block max-w-xs">
-                <LocalizedDateInput value={commonDate} onChange={setCommonDate} locale={locale} dateFormat={company?.dateFormat} className="w-full" aria-label="Gemeinsames Zahlungsdatum" />
-              </span>
-            </span>
-          </label>
-          <label className={`flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors ${dateMode === 'createdAt' ? 'border-primary-custom bg-primary-custom/10 ring-1 ring-primary-custom/30' : 'border-gray-200 hover:border-primary-custom/50'}`}>
-            <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${dateMode === 'createdAt' ? 'border-primary-custom bg-primary-custom text-white' : 'border-gray-400'}`}>
-              {dateMode === 'createdAt' && <Check className="h-3 w-3" aria-hidden="true" />}
-            </span>
-            <input type="radio" name="bulk-payment-date" checked={dateMode === 'createdAt'} onChange={() => setDateMode('createdAt')} className="sr-only" />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium text-gray-900">Erstelldatum je Rechnung</span>
-              <span className="mt-1 block text-sm leading-5 text-gray-500">Für ältere Rechnungen ohne Erstelldatum wird das Rechnungsdatum verwendet.</span>
-              {dateMode === 'createdAt' && (
-                <span className="mt-3 block rounded-lg border border-primary-custom/30 bg-primary-custom/5 px-3 py-2 text-sm leading-5 text-gray-700">
-                  <span className="font-semibold text-primary-custom">Aktiv:</span>{' '}
-                  {distinctCreatedPaymentDates.length === 1
-                    ? `Alle ${payableInvoices.length} ${payableInvoices.length === 1 ? 'Rechnung wurde' : 'Rechnungen wurden'} am ${formatDate(distinctCreatedPaymentDates[0])} erstellt. Daher wird dieses Datum bei allen verwendet.`
-                    : `${distinctCreatedPaymentDates.length} unterschiedliche Erstelldaten werden je Rechnung verwendet.`}
-                </span>
-              )}
-            </span>
-          </label>
-        </fieldset>
+        <section>
+          <h3 id="bulk-payment-date-label" className="text-sm font-semibold text-gray-900">Zahlungsdatum festlegen</h3>
+          <div className="mt-3">
+            <ChoiceCards
+              labelledBy="bulk-payment-date-label"
+              columns={2}
+              value={dateMode}
+              onChange={setDateMode}
+              options={[
+                {
+                  id: 'common', label: 'Ein Datum für alle', hint: 'Dasselbe Datum für jede Rechnung.',
+                  extra: <LocalizedDateInput value={commonDate} onChange={setCommonDate} locale={locale} dateFormat={company?.dateFormat} className="w-full" aria-label="Gemeinsames Zahlungsdatum" />,
+                },
+                {
+                  id: 'createdAt', label: 'Erstelldatum je Rechnung', hint: 'Ältere Rechnungen ohne Erstelldatum: Rechnungsdatum.',
+                  extra: (
+                    <p className="text-xs leading-5 text-gray-700">
+                      {distinctCreatedPaymentDates.length === 1
+                        ? `Alle ${payableInvoices.length} ${payableInvoices.length === 1 ? 'Rechnung wurde' : 'Rechnungen wurden'} am ${formatDate(distinctCreatedPaymentDates[0])} erstellt.`
+                        : `${distinctCreatedPaymentDates.length} verschiedene Erstelldaten, je Rechnung eines.`}
+                    </p>
+                  ),
+                },
+              ]}
+            />
+          </div>
+        </section>
 
-        <label className="block text-sm font-medium text-gray-700">
-          Notiz für alle Zahlungseingänge <span className="font-normal text-gray-500">(optional)</span>
-          <textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={500} rows={3} className="form-input mt-1 w-full" placeholder="z. B. Zahlung aus Import vom 21.09.2026" />
-        </label>
+        <section className="border-t border-gray-200 pt-3">
+          <FormSectionHeader title="Notiz" aside={<OptionalFieldToggle checked={notesEnabled} onChange={checked => { setNotesEnabled(checked); if (!checked) setNotes(''); }} label="Notiz für alle Zahlungen" />} />
+          {notesEnabled && <textarea aria-label="Notiz für alle Zahlungseingänge" value={notes} onChange={event => setNotes(event.target.value)} maxLength={500} rows={3} className="form-input mt-3 w-full" placeholder="z. B. Zahlung aus Import vom 21.09.2026" />}
+        </section>
 
         <p className="text-sm leading-6 text-gray-500">Die Buchungen werden als Einnahmen in der EÜR erfasst. Pro Rechnung wird nur der noch offene Betrag gebucht.</p>
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}

@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Formulare: Einheiten wie „€“, „%“ oder „€ / h“ stehen jetzt im Eingabefeld statt in der Beschriftung, Dialoge haben einheitliche Aktionen (mobil als Symbolknöpfe), und Formularabschnitte haben einheitliche Überschriften. Positionsvorlagen haben eine Kategorie (Migration 074). Fotos von Belegen lassen sich vor dem Hochladen verkleinern. Die mobile Monatsübersicht der EÜR ist kompakter.
+
 ## v1.0.0-beta.1.11 – Vorschläge in „EÜR starten“, Einnahmen je Quelle, Sicherheit (8. Dezember 2026)
 
 - EÜR: Sind Einnahmen einer Einnahmequelle zugeordnet, zeigt die Aufstellung die Betriebseinnahmen je Quelle, mit „Ohne Einnahmequelle“ am Ende (SO-82). Auch Rechnungszahlungen lassen sich jetzt einer Quelle zuordnen; bei einer neuen Zahlung ist die Quelle der letzten zugeordneten Zahlung desselben Kunden vorausgewählt. Der CSV-Export hat eine Spalte „Einnahmequelle“. Die Demo prüft die Quelle wie der Server.

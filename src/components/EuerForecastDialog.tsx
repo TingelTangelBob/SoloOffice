@@ -1,7 +1,10 @@
 import type { Dispatch, FormEvent, ReactNode, SetStateAction } from 'react';
-import { Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
+import { DialogActions } from './DialogActions';
+import { UnitField } from './UnitInput';
+import { Check, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
 import type { EuerForecastPlan } from '../services/financeApi';
 import { DialogShell } from './DialogShell';
+import { SwitchTrack } from './ToggleSwitch';
 
 type ForecastDraft = Omit<EuerForecastPlan, 'id'>;
 
@@ -15,10 +18,18 @@ interface EuerForecastDialogProps {
   canWrite: boolean;
   busy: boolean;
   ready: boolean;
-  /** Ist, automatisch berücksichtigte Posten (Fixkosten, Pauschalen, Hochrechnung), manuelle Planwerte und Gesamt. */
-  totals: Record<'actual' | 'auto' | 'manual' | 'total', { income: number; expense: number; profit: number }>;
   /** Steuerelemente und Listen zur automatischen Prognose (Einnahmen-Hochrechnung, automatisch berücksichtigte Posten). */
-  projectionExtras?: ReactNode;
+  projectionControls?: ReactNode;
+  /** Gelbe Hinweise (unklare USt, Überschneidungen), stehen ganz unten. */
+  projectionNotices?: ReactNode;
+  /** Prognose in der Monatsübersicht mitrechnen. */
+  /** Monate inklusive Prognose (immer, unabhängig vom Schalter) und Jahressumme. */
+  months: ReadonlyArray<{ month: number; income: number; expenses: number; profit: number; forecastIncome: number; forecastExpenses: number }>;
+  yearTotal: { income: number; expenses: number; profit: number };
+  monthName: (month: number) => string;
+  formatPlain: (amount: number) => string;
+  includeInOverview: boolean;
+  onIncludeInOverviewChange: (value: boolean) => void;
   categoryLabels: Record<string, string>;
   formatAmount: (amount: number) => string;
   formatPlanDate: (isoDate: string) => string;
@@ -36,15 +47,10 @@ const ENTRY_TYPES = [
 ] as const;
 
 export function EuerForecastDialog({
-  year, plans, draft, setDraft, formOpen, editingId, canWrite, busy, ready, totals, projectionExtras,
+  year, plans, draft, setDraft, formOpen, editingId, canWrite, busy, ready, projectionControls, projectionNotices, months, yearTotal, monthName, formatPlain, includeInOverview, onIncludeInOverviewChange,
   categoryLabels, formatAmount, formatPlanDate, onAdd, onEdit, onRemove, onCancelForm, onSubmit, onClose,
 }: EuerForecastDialogProps) {
   const sortedPlans = [...plans].sort((a, b) => a.date.localeCompare(b.date));
-  const rows: ReadonlyArray<{ label: string; key: 'income' | 'expense' | 'profit'; emphasis?: boolean }> = [
-    { label: 'Einnahmen', key: 'income' },
-    { label: 'Ausgaben', key: 'expense' },
-    { label: 'Überschuss', key: 'profit', emphasis: true },
-  ];
   const categoryOptions = Object.entries(categoryLabels).filter(([key]) =>
     key !== 'vat_payment' && key !== 'vat_refund' && (draft.entryType === 'expense' || key === 'other_income' || key === 'operating_income'));
 
@@ -57,33 +63,37 @@ export function EuerForecastDialog({
       size="lg"
       fitContent
       onClose={onClose}
+      footer={<DialogActions onCancel={onClose} cancelLabel="Schließen" primaryType="button" primaryIcon={Check} primaryLabel="In EÜR übernehmen" primaryTitle="Prognose in der Monatsübersicht einrechnen und schließen" onPrimary={() => { onIncludeInOverviewChange(true); onClose(); }} primaryDisabled={includeInOverview} />}
     >
-      <div className="space-y-6 pb-4 pt-2">
-        <table className="w-full text-sm">
-          <caption className="sr-only">Ist-Werte, automatische Prognose, Planwerte und Gesamt für {year}</caption>
-          <thead>
-            <tr className="border-b border-gray-200 table-head text-gray-500">
-              <th scope="col" className="py-2 pr-3 text-left font-medium"><span className="sr-only">Kennzahl</span></th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Ist</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Automatisch</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Geplant</th>
-              <th scope="col" className="py-2 pl-3 text-right font-medium">Gesamt</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {rows.map(row => (
-              <tr key={row.label} className={row.emphasis ? 'font-semibold text-gray-900' : 'text-gray-700'}>
-                <th scope="row" className="py-2.5 pr-3 text-left font-medium">{row.label}</th>
-                <td className="px-3 py-2.5 text-right tabular-nums">{formatAmount(totals.actual[row.key])}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums text-gray-500">{formatAmount(totals.auto[row.key])}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums text-gray-500">{formatAmount(totals.manual[row.key])}</td>
-                <td className="py-2.5 pl-3 text-right tabular-nums">{formatAmount(totals.total[row.key])}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="space-y-4 pb-4">
+        <div className="flex justify-end">
+          <button type="button" role="switch" aria-checked={includeInOverview} onClick={() => onIncludeInOverviewChange(!includeInOverview)} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-1 text-sm font-medium text-gray-700">
+            <span>Prognose</span><SwitchTrack checked={includeInOverview} />
+          </button>
+        </div>
 
-        {projectionExtras && <div data-unsaved-ignore className="text-sm text-gray-700">{projectionExtras}</div>}
+        <div className="divide-y divide-gray-100" role="table" aria-label={`Monate ${year} inklusive Prognose`}>
+          {months.map(item => (
+            <div key={item.month} role="row" className="py-1">
+              <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)_5.75rem] items-baseline gap-x-3 sm:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1fr)_7rem] px-2 py-1.5 tabular-nums">
+                <span className="text-sm font-medium text-gray-900" title={monthName(item.month)}>{monthName(item.month).slice(0, 3)}</span>
+                <span className="text-right text-xs font-medium text-emerald-700" aria-label={`Einnahmen ${formatAmount(item.income)}`}>+{formatPlain(item.income)}</span>
+                <span className="text-right text-xs font-medium text-rose-700" aria-label={`Ausgaben ${formatAmount(item.expenses)}`}>−{formatPlain(item.expenses)}</span>
+                <span className={`text-right text-sm font-semibold ${item.profit >= 0 ? 'text-gray-900' : 'text-rose-700'}`}>{formatAmount(item.profit)}</span>
+              </div>
+              {(item.forecastIncome !== 0 || item.forecastExpenses !== 0) && <p className="px-2 text-xs text-gray-500">davon Prognose {formatAmount(item.forecastIncome - item.forecastExpenses)}</p>}
+            </div>
+          ))}
+          <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)_5.75rem] items-baseline gap-x-3 sm:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1fr)_7rem] border-t-2 border-gray-200 px-2 pt-2 tabular-nums" role="row">
+            <span className="text-sm font-semibold text-gray-900" title="Summe inkl. Prognose">Σ</span>
+            <span className="text-right text-xs font-semibold text-emerald-700">+{formatPlain(yearTotal.income)}</span>
+            <span className="text-right text-xs font-semibold text-rose-700">−{formatPlain(yearTotal.expenses)}</span>
+            <span className={`text-right text-sm font-semibold ${yearTotal.profit >= 0 ? 'text-gray-900' : 'text-rose-700'}`}>{formatAmount(yearTotal.profit)}</span>
+          </div>
+        </div>
+
+
+        {includeInOverview && projectionControls && <div data-unsaved-ignore>{projectionControls}</div>}
 
         <section aria-labelledby="euer-forecast-plans-title">
           <div className="flex items-center justify-between gap-3">
@@ -143,17 +153,17 @@ export function EuerForecastDialog({
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block text-sm font-medium text-gray-700">
-                  Betrag in €
-                  <input
+                  Betrag
+                  <UnitField unit="€" className="mt-1.5"><input
                     type="number"
                     inputMode="decimal"
                     min="0"
                     step="0.01"
                     required
-                    className="form-input form-input-compact mt-1.5 w-full text-right tabular-nums"
+                    className="form-input form-input-compact w-full text-right tabular-nums pr-8"
                     value={draft.amount || ''}
                     onChange={event => setDraft(value => ({ ...value, amount: Number(event.target.value) }))}
-                  />
+                  /></UnitField>
                 </label>
                 <label className="block text-sm font-medium text-gray-700">
                   Datum
@@ -181,13 +191,8 @@ export function EuerForecastDialog({
                 </select>
               </label>
 
-              <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 pt-4">
-                <button type="button" onClick={onCancelForm} className="min-h-10 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700">
-                  Abbrechen
-                </button>
-                <button type="submit" disabled={busy} className="btn-primary min-h-10 rounded-lg px-4 text-sm font-medium text-white disabled:opacity-50">
-                  {editingId ? 'Änderungen speichern' : 'Planwert speichern'}
-                </button>
+              <div className="border-t border-gray-200 pt-4">
+                <DialogActions onCancel={onCancelForm} primaryDisabled={busy} primaryIcon={Check} primaryLabel={editingId ? 'Änderungen speichern' : 'Planwert speichern'} />
               </div>
             </form>
           )}
@@ -240,6 +245,7 @@ export function EuerForecastDialog({
             </ul>
           )}
         </section>
+        {projectionNotices && <div data-unsaved-ignore className="space-y-2">{projectionNotices}</div>}
       </div>
     </DialogShell>
   );

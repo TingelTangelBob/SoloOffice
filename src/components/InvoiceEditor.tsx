@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { UnitField } from './UnitInput';
+import { DialogActions } from './DialogActions';
 import { collapseRow } from '../utils/motion';
 import { useEnteringRows } from '../hooks/useEnteringRows';
 import logger from '../utils/logger';
-import { Save, X, Plus, Trash2, Calculator, Edit, FileText, ChevronUp, ChevronDown, GripVertical, Link2 } from 'lucide-react';
+import { X, Plus, Trash2, Calculator, Edit, FileText, ChevronUp, ChevronDown, GripVertical, Link2 } from 'lucide-react';
 import {
   DndContext,
   closestCenter,
@@ -140,6 +142,7 @@ function SortableInvoiceItem({
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             Preis *
           </label>
+          <UnitField unit={currencySymbol}>
           <LocalizedNumberInput minimumFractionDigits={2}
             min="0"
             step="0.01"
@@ -153,8 +156,9 @@ function SortableInvoiceItem({
                 onUpdate(item.id, 'unitPrice', 0);
               }
             }}
-            className="form-input form-input-compact"
+            className="form-input form-input-compact text-right pr-8"
           />
+          </UnitField>
         </div>
         
         {/* MwSt - 1 column */}
@@ -312,6 +316,7 @@ function SortableInvoiceItem({
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Preis *
             </label>
+            <UnitField unit={currencySymbol}>
             <LocalizedNumberInput minimumFractionDigits={2}
               min="0"
               step="0.01"
@@ -325,8 +330,9 @@ function SortableInvoiceItem({
                   onUpdate(item.id, 'unitPrice', 0);
                 }
               }}
-              className="form-input form-input-compact"
+              className="form-input form-input-compact text-right pr-8"
             />
+            </UnitField>
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -1071,10 +1077,12 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
         size="xl"
         zIndexClassName="z-[1000]"
         footer={(
-          <>
-            <button type="button" onClick={() => void requestClose()} disabled={isSaving} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-lg border border-gray-300 bg-white px-5 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none">Abbrechen</button>
-            <button type="submit" disabled={!canWrite || isSaving || Boolean(validationError)} className="btn-primary inline-flex min-h-12 flex-1 items-center justify-center rounded-lg px-6 py-2 text-base font-semibold text-white transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"><Save className="mr-2 h-5 w-5" />{isSaving ? 'Wird gespeichert …' : invoice ? 'Änderungen speichern' : 'Rechnung erstellen'}</button>
-          </>
+          <DialogActions
+            onCancel={() => void requestClose()}
+            cancelDisabled={isSaving}
+            primaryDisabled={!canWrite || isSaving || Boolean(validationError)}
+            primaryLabel={isSaving ? 'Wird gespeichert …' : invoice ? 'Änderungen speichern' : 'Rechnung erstellen'}
+          />
         )}
       >
         <div className="space-y-3 pb-2 sm:space-y-4">

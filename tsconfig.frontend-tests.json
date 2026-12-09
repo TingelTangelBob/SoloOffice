@@ -16,6 +16,7 @@
     "src/utils/pdf/taxCalculations.ts",
     "src/utils/pdf/xmlUtils.ts",
     "src/utils/customerUtils.ts",
+    "src/utils/receiptImage.ts",
     "src/utils/customerSearch.ts",
     "src/utils/customerDetailMetrics.ts",
     "src/utils/formatters.ts",

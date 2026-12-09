@@ -1,4 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { UnitField } from './UnitInput';
+import { DialogActions } from './DialogActions';
 import { Check, Download, Eye, FilePlus2, Plus, Trash2, X, XCircle } from 'lucide-react';
 import { useCustomers } from '../context/CustomerContext';
 import { useInvoices } from '../context/InvoiceContext';
@@ -268,10 +270,11 @@ export function CreditNoteManagement({ initialAction }: { initialAction?: string
         onSubmit={submit}
         size="xl"
         footer={(
-          <>
-            <button type="button" onClick={() => { setOpen(false); setEditingNote(null); }} className="min-h-12 rounded-lg border border-gray-300 bg-white px-8 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50">Abbrechen</button>
-            <button type="submit" disabled={!canWrite || busy === 'save'} className="btn-primary min-h-12 rounded-lg px-8 py-2 text-base font-semibold text-white transition hover:brightness-90">{busy === 'save' ? 'Speichern …' : editingNote ? 'Entwurf speichern' : 'Speichern'}</button>
-          </>
+          <DialogActions
+            onCancel={() => { setOpen(false); setEditingNote(null); }}
+            primaryDisabled={!canWrite || busy === 'save'}
+            primaryLabel={busy === 'save' ? 'Speichern …' : editingNote ? 'Entwurf speichern' : 'Speichern'}
+          />
         )}
       >
         <div className="space-y-3 pb-2">
@@ -287,7 +290,16 @@ export function CreditNoteManagement({ initialAction }: { initialAction?: string
           </section>
           <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6" aria-labelledby="credit-note-items-title">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 id="credit-note-items-title" className="text-xl font-semibold text-gray-900">Positionen</h3><button type="button" onClick={() => setForm({ ...form, items: [...form.items, emptyItem()] })} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-primary-custom px-3 py-2 text-sm font-medium text-primary-custom transition hover:bg-primary-light-custom"><Plus className="h-4 w-4" />Position hinzufügen</button></div>
-            {form.items.map((item, index) => <div key={index} className="mb-3 grid gap-3 rounded-xl border border-gray-200 bg-gray-50/60 p-4 last:mb-0 md:grid-cols-[2fr_0.7fr_1fr_0.7fr_auto]"><label className="text-sm font-medium text-gray-700 md:contents"><span className="sr-only">Beschreibung</span><input required placeholder="Beschreibung" value={item.description} onChange={e => { const items = [...form.items]; items[index] = { ...item, description: e.target.value }; setForm({ ...form, items }); }} className="form-input" /></label><label className="text-sm font-medium text-gray-700 md:contents"><span className="sr-only">Menge</span><LocalizedNumberInput required min="0.01" step="0.01" value={item.quantity} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => { const items = [...form.items]; items[index] = { ...item, quantity: value === '' ? '' : String(value) }; setForm({ ...form, items }); }} className="form-input" /></label><label className="text-sm font-medium text-gray-700 md:contents"><span className="sr-only">Einzelpreis</span><LocalizedNumberInput minimumFractionDigits={2} required min="0.01" step="0.01" value={item.unitPrice} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => { const items = [...form.items]; items[index] = { ...item, unitPrice: value === '' ? '' : String(value) }; setForm({ ...form, items }); }} className="form-input" /></label><label className="text-sm font-medium text-gray-700 md:contents"><span className="sr-only">MwSt.</span><LocalizedNumberInput required min="0" step="0.01" value={item.taxRate} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => { const items = [...form.items]; items[index] = { ...item, taxRate: value === '' ? '' : String(value) }; setForm({ ...form, items }); }} className="form-input" /></label>{form.items.length > 1 && <button type="button" onClick={() => setForm({ ...form, items: form.items.filter((_, itemIndex) => itemIndex !== index) })} className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-red-600 transition hover:bg-red-50" aria-label="Position entfernen"><Trash2 className="h-4 w-4" /></button>}</div>)}
+            {form.items.map((item, index) => {
+              const patch = (change: Partial<typeof item>) => { const items = [...form.items]; items[index] = { ...item, ...change }; setForm({ ...form, items }); };
+              return <div key={index} className="mb-3 grid grid-cols-6 gap-3 rounded-xl border border-gray-200 bg-gray-50/60 p-4 last:mb-0 md:grid-cols-[2fr_0.8fr_1fr_0.8fr_auto]">
+                <label className="col-span-6 text-sm font-medium text-gray-700 md:col-span-1"><span className="mb-1 block md:sr-only">Beschreibung</span><input required placeholder="Beschreibung" value={item.description} onChange={e => patch({ description: e.target.value })} className="form-input w-full" /></label>
+                <label className="col-span-2 min-w-0 text-sm font-medium text-gray-700 md:col-span-1"><span className="mb-1 block md:sr-only">Menge</span><LocalizedNumberInput required min="0.01" step="0.01" value={item.quantity} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => patch({ quantity: value === '' ? '' : String(value) })} className="form-input w-full text-right" /></label>
+                <label className="col-span-2 min-w-0 text-sm font-medium text-gray-700 md:col-span-1"><span className="mb-1 block md:sr-only">Einzelpreis</span><UnitField unit="€"><LocalizedNumberInput minimumFractionDigits={2} required min="0.01" step="0.01" value={item.unitPrice} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => patch({ unitPrice: value === '' ? '' : String(value) })} className="form-input w-full pr-8 text-right" /></UnitField></label>
+                <label className="col-span-2 min-w-0 text-sm font-medium text-gray-700 md:col-span-1"><span className="mb-1 block md:sr-only">MwSt.</span><UnitField unit="%"><LocalizedNumberInput required min="0" step="0.01" value={item.taxRate} locale={locale} numberFormat={company?.numberFormat} onValueChange={value => patch({ taxRate: value === '' ? '' : String(value) })} className="form-input w-full pr-8 text-right" /></UnitField></label>
+                {form.items.length > 1 && <button type="button" onClick={() => setForm({ ...form, items: form.items.filter((_, itemIndex) => itemIndex !== index) })} className="col-span-6 inline-flex h-10 items-center justify-center gap-2 rounded-lg text-sm text-red-600 transition hover:bg-red-50 md:col-span-1 md:w-10" aria-label="Position entfernen"><Trash2 className="h-4 w-4" /><span className="md:hidden">Position entfernen</span></button>}
+              </div>;
+            })}
           </section>
         </div>
       </DialogShell>

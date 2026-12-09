@@ -1,4 +1,5 @@
 import { sameRecurrenceRule } from '../../backend/utils/jobRecurrenceRule.js';
+import { DialogActions } from './DialogActions';
 import { createSubmitGuard } from '../utils/submitGuard';
 import { actionErrorMessage } from '../utils/actionError';
 import React, { useState, useEffect, useRef } from 'react';
@@ -7,7 +8,7 @@ import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 import { collapseRow } from '../utils/motion';
 import { useEnteringRows } from '../hooks/useEnteringRows';
 import logger from '../utils/logger';
-import { Plus, Trash2, Save, Clock, Calendar, DollarSign, Edit, Info, LockKeyhole, ChevronDown } from 'lucide-react';
+import { Plus, Trash2, Clock, Calendar, DollarSign, Edit, Info, LockKeyhole, ChevronDown, FileText } from 'lucide-react';
 import { JobEntry, Customer, JobMaterial, JobAttachment, JobTimeEntry, CalendarEvent, JobRecurrenceRule } from '../types';
 import { useCustomers } from '../context/CustomerContext';
 import { useCompany } from '../context/CompanyContext';
@@ -826,57 +827,35 @@ export function JobEntryForm({ job, initialCustomerId, customers, defaultDate, o
     : 'das Startdatum';
 
   const dialogFooter = entryType === 'vacation' ? (
-    <>
-      <button
-        type="button"
-        disabled={isSubmitting}
-        onClick={requestClose}
-        className="disabled:cursor-wait disabled:opacity-60 rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-      >
-        Abbrechen
-      </button>
-      <button
-        type="submit"
-        disabled={isSubmitting || !canWrite}
-        aria-busy={isSubmitting}
-        className="disabled:cursor-wait disabled:opacity-60 btn-primary flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium text-white"
-      >
-        <Calendar className="h-4 w-4" />
-        <span>{isSubmitting ? 'Wird eingetragen …' : 'Eintragen'}</span>
-      </button>
-    </>
+    <DialogActions
+      onCancel={requestClose}
+      cancelDisabled={isSubmitting}
+      primaryDisabled={isSubmitting || !canWrite}
+      primaryIcon={Calendar}
+      primaryLabel={isSubmitting ? 'Wird eingetragen …' : 'Eintragen'}
+    />
   ) : (
-    <>
-      <button
-        type="button"
-        disabled={isSubmitting}
-        onClick={requestClose}
-        className="disabled:cursor-wait disabled:opacity-60 rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-      >
-        Abbrechen
-      </button>
+    <DialogActions
+      onCancel={requestClose}
+      cancelDisabled={isSubmitting}
+      primaryDisabled={isSubmitting || !canWrite}
+      primaryLabel={isSubmitting ? 'Wird gespeichert …' : job ? 'Aktualisieren' : 'Erstellen'}
+    >
       {!job && (
         <button
           type="button"
           disabled={isSubmitting || !canWrite}
           aria-busy={isSubmitting}
+          aria-label="Als Entwurf speichern"
+          title="Als Entwurf speichern"
           onClick={handleSubmitAsDraft}
-          className="disabled:cursor-wait disabled:opacity-60 flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:px-5"
         >
-          <Save className="h-4 w-4" />
-          <span>{isSubmitting ? 'Wird gespeichert …' : 'Als Entwurf speichern'}</span>
+          <FileText className="h-4 w-4" aria-hidden="true" />
+          <span className="hidden sm:inline">Als Entwurf speichern</span>
         </button>
       )}
-      <button
-        type="submit"
-        disabled={isSubmitting || !canWrite}
-        aria-busy={isSubmitting}
-        className="disabled:cursor-wait disabled:opacity-60 btn-primary flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium text-white"
-      >
-        <Save className="h-4 w-4" />
-        <span>{isSubmitting ? 'Wird gespeichert …' : job ? 'Aktualisieren' : 'Erstellen'}</span>
-      </button>
-    </>
+    </DialogActions>
   );
 
   return (

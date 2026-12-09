@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HourlyRateModal, MaterialTemplateModal } from './PositionTemplatesPanel';
+import { DialogActions } from './DialogActions';
 import logger from '../utils/logger';
-import { Plus, Edit, Trash2, Archive, ArchiveRestore, Mail, Phone, MapPin, X, Clock, Package, Users, Upload, Download, Building2, UserRound, FileText, FileCheck, Briefcase, StickyNote } from 'lucide-react';
+import { Plus, Edit, Trash2, Archive, ArchiveRestore, Mail, Phone, MapPin, Clock, Package, Users, Upload, Download, Building2, UserRound, FileText, FileCheck, Briefcase, StickyNote } from 'lucide-react';
 import { useCustomers } from '../context/CustomerContext';
 import { useCompany } from '../context/CompanyContext';
 import { useAuth } from '../context/AuthContext';
@@ -67,7 +69,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
   const [editingHourlyRate, setEditingHourlyRate] = useState<HourlyRate | null>(null);
   const [isHourlyRateModalOpen, setIsHourlyRateModalOpen] = useState(false);
   const [isCreateHourlyRateModalOpen, setIsCreateHourlyRateModalOpen] = useState(false);
-  const [newHourlyRateData, setNewHourlyRateData] = useState({
+  const [, setNewHourlyRateData] = useState({
     name: '',
     description: '',
     rate: 0,
@@ -84,7 +86,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
   const [showImport, setShowImport] = useState(false);
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
   const [sortState, setSortState] = useState<SortState>({ key: 'customerNumber', direction: 'asc' });
-  const [newMaterialData, setNewMaterialData] = useState({
+  const [, setNewMaterialData] = useState({
     name: '',
     description: '',
     unitPrice: 0,
@@ -514,9 +516,9 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
     }
   };
 
-  const handleCreateHourlyRate = async () => {
+  const handleCreateHourlyRate = async (rateInput: { name: string; description: string; rate: number; taxRate: number; isDefault: boolean }) => {
     if (!canWrite) return;
-    if (!newHourlyRateData.name || newHourlyRateData.rate <= 0) {
+    if (!rateInput.name || rateInput.rate <= 0) {
       notify({ variant: 'warning', message: 'Bitte geben Sie mindestens einen Namen und einen gültigen Stundensatz ein.' });
       return;
     }
@@ -524,7 +526,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
     if (editingCustomer) {
       // Save to backend if editing existing customer
       try {
-        const newRate = await apiService.createCustomerHourlyRate(editingCustomer.id, newHourlyRateData);
+        const newRate = await apiService.createCustomerHourlyRate(editingCustomer.id, rateInput);
         
         // Ensure rate value is properly converted to number
         const normalizedRate = {
@@ -544,11 +546,11 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
       // Add to local state for new customer
       const tempRate: HourlyRate = {
         id: `temp-${Date.now()}`,
-        name: newHourlyRateData.name,
-        description: newHourlyRateData.description,
-        rate: newHourlyRateData.rate,
-        taxRate: newHourlyRateData.taxRate,
-        isDefault: newHourlyRateData.isDefault,
+        name: rateInput.name,
+        description: rateInput.description,
+        rate: rateInput.rate,
+        taxRate: rateInput.taxRate,
+        isDefault: rateInput.isDefault,
         createdAt: new Date(),
         updatedAt: new Date()
       };
@@ -667,9 +669,9 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
   };
 
   // Material handlers
-  const handleCreateMaterial = async () => {
+  const handleCreateMaterial = async (materialInput: { name: string; description: string; unitPrice: number; unit: string; taxRate: number; isDefault: boolean }) => {
     if (!canWrite) return;
-    if (!newMaterialData.name || newMaterialData.unitPrice <= 0) {
+    if (!materialInput.name || materialInput.unitPrice <= 0) {
       notify({ variant: 'warning', message: 'Bitte geben Sie mindestens einen Namen und einen gültigen Preis ein.' });
       return;
     }
@@ -677,7 +679,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
     if (editingCustomer) {
       // Save to backend if editing existing customer
       try {
-        const newMaterial = await apiService.createCustomerMaterial(editingCustomer.id, newMaterialData);
+        const newMaterial = await apiService.createCustomerMaterial(editingCustomer.id, materialInput);
         
         // Ensure price value is properly converted to number
         const normalizedMaterial = {
@@ -697,12 +699,12 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
       // Add to local state for new customer
       const tempMaterial: MaterialTemplate = {
         id: `temp-${Date.now()}`,
-        name: newMaterialData.name,
-        description: newMaterialData.description,
-        unitPrice: newMaterialData.unitPrice,
-        unit: newMaterialData.unit,
-        taxRate: newMaterialData.taxRate,
-        isDefault: newMaterialData.isDefault,
+        name: materialInput.name,
+        description: materialInput.description,
+        unitPrice: materialInput.unitPrice,
+        unit: materialInput.unit,
+        taxRate: materialInput.taxRate,
+        isDefault: materialInput.isDefault,
         createdAt: new Date(),
         updatedAt: new Date()
       };
@@ -1096,10 +1098,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
           fitContent={!editingCustomer}
           zIndexClassName="z-[1000]"
           footer={(
-            <>
-              <button type="button" onClick={requestCloseModal} disabled={isSavingCustomer} className="min-h-12 flex-1 rounded-lg border border-gray-300 bg-white px-6 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none">Abbrechen</button>
-              <button type="submit" disabled={isSavingCustomer} className="btn-primary min-h-12 flex-1 rounded-lg px-6 py-2 text-base font-semibold text-white transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none">{isSavingCustomer ? 'Speichern …' : editingCustomer ? 'Speichern' : 'Erstellen'}</button>
-            </>
+            <DialogActions onCancel={requestCloseModal} cancelDisabled={isSavingCustomer} primaryDisabled={isSavingCustomer} primaryLabel={isSavingCustomer ? 'Speichern …' : editingCustomer ? 'Speichern' : 'Erstellen'} />
           )}
         >
               <div className="space-y-4 pb-2">
@@ -1576,226 +1575,27 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
 
       {/* Create Hourly Rate Modal */}
       {isCreateHourlyRateModalOpen && (
-        <div className="dialog-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-lg font-semibold text-gray-900">
-                Neuer Stundensatz
-              </h3>
-              <button
-                onClick={handleCloseCreateHourlyRateModal}
-                className="text-gray-400 hover:text-gray-600"
-              >
-                <X className="h-6 w-6" />
-              </button>
-            </div>
-            <div className="w-full space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={newHourlyRateData.name}
-                    onChange={(e) => setNewHourlyRateData({ ...newHourlyRateData, name: e.target.value })}
-            className="form-input form-input-compact text-sm"
-                    placeholder="z.B. Standard, Anfahrt, Überstunden"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Stundensatz ({currencySymbol}) *
-                  </label>
-                  <LocalizedNumberInput minimumFractionDigits={2}
-                    step="0.01"
-                    min="0"
-                    value={newHourlyRateData.rate}
-                    locale={company.locale}
-                    numberFormat={company.numberFormat}
-                    onValueChange={(value) => setNewHourlyRateData({ ...newHourlyRateData, rate: value === '' ? 0 : value })}
-            className="form-input form-input-compact text-sm"
-                    placeholder="0.00"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Beschreibung
-                </label>
-                <textarea
-                  value={newHourlyRateData.description}
-                  onChange={(e) => setNewHourlyRateData({ ...newHourlyRateData, description: e.target.value })}
-          className="form-input text-sm"
-                  placeholder="Optionale Beschreibung..."
-                  rows={2}
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    MwSt. (%)
-                  </label>
-                  <select
-                    value={newHourlyRateData.taxRate}
-                    onChange={(e) => setNewHourlyRateData({ ...newHourlyRateData, taxRate: parseFloat(e.target.value) })}
-          className="form-input form-input-compact text-sm"
-                  >
-                    <option value={0}>0%</option>
-                    <option value={7}>7%</option>
-                    <option value={19}>19%</option>
-                  </select>
-                </div>
-                <div className="flex items-center pt-6">
-                  <input
-                    type="checkbox"
-                    id="createRateDefault"
-                    checked={newHourlyRateData.isDefault}
-                    onChange={(e) => setNewHourlyRateData({ ...newHourlyRateData, isDefault: e.target.checked })}
-                    className="h-4 w-4 text-blue-600 border-gray-300 focus:ring-primary-custom rounded"
-                  />
-                  <label htmlFor="createRateDefault" className="ml-2 text-sm text-gray-700">
-                    Als Standard markieren
-                  </label>
-                </div>
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={handleCloseCreateHourlyRateModal}
-                  className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-50"
-                >
-                  Abbrechen
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCreateHourlyRate}
-                  className="btn-primary rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:brightness-90"
-                >
-                  Erstellen
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <HourlyRateModal
+          rate={null}
+          currencySymbol={currencySymbol}
+          locale={company.locale || 'de-DE'}
+          numberFormat={company.numberFormat}
+          onSave={(data) => { void handleCreateHourlyRate({ name: data.name, description: data.description || '', rate: data.rate, taxRate: data.taxRate ?? 19, isDefault: Boolean(data.isDefault) }); }}
+          onClose={handleCloseCreateHourlyRateModal}
+        />
       )}
 
       {/* Create Material Modal */}
       {isCreateMaterialModalOpen && (
-        <div className="dialog-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-lg font-semibold text-gray-900">
-                Neues Material
-              </h3>
-              <button
-                onClick={handleCloseCreateMaterialModal}
-                className="text-gray-400 hover:text-gray-600"
-              >
-                <X className="h-6 w-6" />
-              </button>
-            </div>
-            <div className="w-full space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={newMaterialData.name}
-                    onChange={(e) => setNewMaterialData({ ...newMaterialData, name: e.target.value })}
-          className="form-input form-input-compact text-sm"
-                    placeholder="z.B. Kleinmaterial, Kabel, Schrauben"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Preis ({currencySymbol}) *
-                  </label>
-                  <LocalizedNumberInput minimumFractionDigits={2}
-                    step="0.01"
-                    min="0"
-                    value={newMaterialData.unitPrice}
-                    locale={company.locale}
-                    numberFormat={company.numberFormat}
-                    onValueChange={(value) => setNewMaterialData({ ...newMaterialData, unitPrice: value === '' ? 0 : value })}
-                    className="form-input form-input-compact text-sm"
-                    placeholder="0.00"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Beschreibung
-                </label>
-                <textarea
-                  value={newMaterialData.description}
-                  onChange={(e) => setNewMaterialData({ ...newMaterialData, description: e.target.value })}
-          className="form-input text-sm"
-                  placeholder="Optionale Beschreibung..."
-                  rows={2}
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Einheit
-                  </label>
-                  <input
-                    type="text"
-                    value={newMaterialData.unit}
-                    onChange={(e) => setNewMaterialData({ ...newMaterialData, unit: e.target.value })}
-          className="form-input form-input-compact text-sm"
-                    placeholder="z.B. Stück, Meter, kg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    MwSt. (%)
-                  </label>
-                  <select
-                    value={newMaterialData.taxRate}
-                    onChange={(e) => setNewMaterialData({ ...newMaterialData, taxRate: parseFloat(e.target.value) })}
-          className="form-input form-input-compact text-sm"
-                  >
-                    <option value={0}>0%</option>
-                    <option value={7}>7%</option>
-                    <option value={19}>19%</option>
-                  </select>
-                </div>
-                <div className="flex items-center pt-6">
-                  <input
-                    type="checkbox"
-                    id="createMaterialDefault"
-                    checked={newMaterialData.isDefault}
-                    onChange={(e) => setNewMaterialData({ ...newMaterialData, isDefault: e.target.checked })}
-                    className="h-4 w-4 text-green-600 border-gray-300 focus:ring-green-500 rounded"
-                  />
-                  <label htmlFor="createMaterialDefault" className="ml-2 text-sm text-gray-700">
-                    Als Standard markieren
-                  </label>
-                </div>
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={handleCloseCreateMaterialModal}
-                  className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-50"
-                >
-                  Abbrechen
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCreateMaterial}
-                  className="btn-primary rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:brightness-90"
-                >
-                  Erstellen
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <MaterialTemplateModal
+          template={null}
+          initialCategory="material"
+          currencySymbol={currencySymbol}
+          locale={company.locale || 'de-DE'}
+          numberFormat={company.numberFormat}
+          onSave={(data) => { void handleCreateMaterial({ name: data.name, description: data.description || '', unitPrice: data.unitPrice, unit: data.unit, taxRate: data.taxRate ?? 19, isDefault: Boolean(data.isDefault) }); }}
+          onClose={handleCloseCreateMaterialModal}
+        />
       )}
     </div>
   );

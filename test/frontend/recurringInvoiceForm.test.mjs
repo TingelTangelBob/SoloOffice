@@ -129,7 +129,9 @@ test('Formularlabels und Gesamtbetrag folgen der Firmenwährung EUR, USD, CHF un
     const dialog = find(tree, node => node.type === 'DialogShell')[0];
     const symbol = new Intl.NumberFormat('de-DE', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
       .formatToParts(0).find(part => part.type === 'currency').value;
-    assert.equal(find(dialog, node => node.type === 'label' && textContent(node).startsWith(`Einzelpreis (${symbol})`)).length, 1, `${currency}: Einzelpreislabel`);
+    const priceLabels = find(dialog, node => node.type === 'label' && textContent(node).startsWith('Einzelpreis'));
+    assert.equal(priceLabels.length, 1, `${currency}: Einzelpreislabel`);
+    assert.equal(find(priceLabels[0], node => node.type === 'UnitField' && node.props.unit === symbol).length, 1, `${currency}: Währungssymbol im Preisfeld`);
     assert.equal(find(dialog, node => node.type === 'span' && textContent(node) === `Gesamt (${symbol})`).length, 1, `${currency}: Positionssumme`);
     const expectedTotal = new Intl.NumberFormat('de-DE', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(119);
     assert.ok(textContent(dialog).includes(expectedTotal), `${currency}: formatierter Gesamtbetrag`);

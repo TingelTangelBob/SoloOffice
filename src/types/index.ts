@@ -564,8 +564,12 @@ export interface HourlyRate {
   updatedAt?: Date;
 }
 
+/** Art einer Positionsvorlage; Stundensätze sind ein eigener Typ und zählen zu den Dienstleistungen. */
+export type PositionCategory = 'service' | 'product' | 'material';
+
 export interface MaterialTemplate {
   id: UUID;
+  category?: PositionCategory;
   name: string;
   description?: string;
   unitPrice: number;

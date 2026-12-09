@@ -618,6 +618,7 @@ function enrichDemoState(state: DemoState, profile: TerminologyProfile): DemoSta
   ].map(([name, unitPrice], index) => ({
     id: generateUUID(), name, description: `${name} für ${fixture.workTitles[index % fixture.workTitles.length]}`,
     unit: index % 2 === 0 ? 'Pauschale' : 'Stück', unitPrice, taxRate: 19, isDefault: index === 0, createdAt: isoDate(-index),
+    category: ['service', 'material', 'service', 'product', 'product', 'product'][index],
   }));
 
   state.customers = customers;

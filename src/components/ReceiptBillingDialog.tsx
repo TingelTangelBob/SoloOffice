@@ -3,8 +3,11 @@ import { FilePlus2 } from 'lucide-react';
 import type { Customer, Invoice, Receipt } from '../types';
 import { apiService } from '../services/api';
 import { useCompany } from '../context/CompanyContext';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, getCurrencySymbol } from '../utils/formatters';
 import { DialogShell } from './DialogShell';
+import { DialogActions } from './DialogActions';
+import { UnitField, unitPaddingClass } from './UnitInput';
+import { FormSectionHeader, OptionalFieldToggle } from './FormSectionHeader';
 import { LocalizedNumberInput } from './LocalizedNumberInput';
 
 interface ReceiptBillingDialogProps {
@@ -23,6 +26,8 @@ export function ReceiptBillingDialog({ receipt, customers, onClose, onCreated }:
   const [unitPrice, setUnitPrice] = useState<number | ''>('');
   const [taxRate, setTaxRate] = useState<number | ''>(19);
   const [notes, setNotes] = useState('');
+  const [notesEnabled, setNotesEnabled] = useState(false);
+  const currencyUnit = getCurrencySymbol(locale, company?.numberFormat, company?.currency);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -96,12 +101,7 @@ export function ReceiptBillingDialog({ receipt, customers, onClose, onCreated }:
       onSubmit={submit}
       size="md"
       zIndexClassName="z-[1150]"
-      footer={(
-        <>
-          <button type="button" onClick={onClose} disabled={saving} className="min-h-12 rounded-lg border border-gray-300 bg-white px-6 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50">Abbrechen</button>
-          <button type="submit" disabled={saving || customers.length === 0} className="btn-primary min-h-12 rounded-lg px-6 py-2 text-base font-semibold text-white transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-50">{saving ? 'Wird erstellt …' : 'Entwurf erstellen'}</button>
-        </>
-      )}
+      footer={<DialogActions onCancel={onClose} cancelDisabled={saving} primaryDisabled={saving || customers.length === 0} primaryLabel={saving ? 'Wird erstellt …' : 'Entwurf erstellen'} primaryTitle="Entwurf erstellen" primaryIcon={FilePlus2} />}
     >
       <div className="space-y-4 pb-2">
         <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm">
@@ -121,12 +121,15 @@ export function ReceiptBillingDialog({ receipt, customers, onClose, onCreated }:
           <input required maxLength={500} value={description} onChange={event => setDescription(event.target.value)} className="form-input mt-1 w-full" />
         </label>
         <div className="grid grid-cols-3 gap-3">
-          <label className="text-sm font-medium text-gray-700">Menge<LocalizedNumberInput required min="0.01" step="0.01" value={quantity} locale={locale} numberFormat={company?.numberFormat} onValueChange={setQuantity} className="form-input mt-1 w-full" /></label>
-          <label className="text-sm font-medium text-gray-700">Netto<LocalizedNumberInput minimumFractionDigits={2} required min="0" step="0.01" value={unitPrice} locale={locale} numberFormat={company?.numberFormat} onValueChange={setUnitPrice} className="form-input mt-1 w-full" /></label>
-          <label className="text-sm font-medium text-gray-700">MwSt. %<LocalizedNumberInput required min="0" max="100" step="0.01" value={taxRate} locale={locale} numberFormat={company?.numberFormat} onValueChange={setTaxRate} className="form-input mt-1 w-full" /></label>
+          <label className="min-w-0 text-sm font-medium text-gray-700">Menge<LocalizedNumberInput required min="0.01" step="0.01" value={quantity} locale={locale} numberFormat={company?.numberFormat} onValueChange={setQuantity} className="form-input mt-1 w-full text-right tabular-nums" /></label>
+          <label className="min-w-0 text-sm font-medium text-gray-700">Netto <UnitField unit={currencyUnit} className="mt-1"><LocalizedNumberInput minimumFractionDigits={2} required min="0" step="0.01" value={unitPrice} locale={locale} numberFormat={company?.numberFormat} onValueChange={setUnitPrice} className={`form-input w-full text-right tabular-nums ${unitPaddingClass(currencyUnit)}`} /></UnitField></label>
+          <label className="min-w-0 text-sm font-medium text-gray-700">MwSt. <UnitField unit="%" className="mt-1"><LocalizedNumberInput required min="0" max="100" step="0.01" value={taxRate} locale={locale} numberFormat={company?.numberFormat} onValueChange={setTaxRate} className={`form-input w-full text-right tabular-nums ${unitPaddingClass('%')}`} /></UnitField></label>
         </div>
         <div className="flex items-center justify-between rounded-lg bg-primary-light-custom px-4 py-3 text-sm"><span className="text-gray-600">Voraussichtlicher Bruttobetrag</span><strong className="text-primary-custom">{formatCurrency(total, locale, company?.numberFormat, company?.currency)}</strong></div>
-        <label className="block text-sm font-medium text-gray-700">Notiz<textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} rows={2} className="form-input mt-1 w-full" placeholder="Optional für den Rechnungsentwurf" /></label>
+        <section className="border-t border-gray-200 pt-3">
+          <FormSectionHeader title="Notiz" aside={<OptionalFieldToggle checked={notesEnabled} onChange={checked => { setNotesEnabled(checked); if (!checked) setNotes(''); }} label="Notiz hinzufügen" />} />
+          {notesEnabled && <textarea aria-label="Notiz" value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} rows={2} className="form-input mt-3 w-full" placeholder="Für den Rechnungsentwurf" />}
+        </section>
         {customers.length === 0 && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Vor der Weiterberechnung muss ein Kunde angelegt sein.</p>}
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       </div>

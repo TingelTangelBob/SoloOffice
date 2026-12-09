@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { UnitField } from './UnitInput';
+import { DialogActions } from './DialogActions';
 import { flushSync } from 'react-dom';
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 import { createSubmitGuard } from '../utils/submitGuard';
 import { collapseRow } from '../utils/motion';
 import { useEnteringRows } from '../hooks/useEnteringRows';
 import logger from '../utils/logger';
-import { Save, Trash2, Calculator, GripVertical, Percent, Eye, FileText, Plus, Check, ChevronDown } from 'lucide-react';
+import { Trash2, Calculator, GripVertical, Percent, Eye, FileText, Plus, Check, ChevronDown } from 'lucide-react';
 import {
   DndContext,
   closestCenter,
@@ -323,8 +325,9 @@ function SortableQuoteItem({
         {/* Einzelpreis - 1 column */}
         <div className="min-w-0">
           <label className="block text-sm font-medium text-gray-700 mb-1 lg:sr-only">
-            Einzelpreis {currencySymbol}
+            Einzelpreis
           </label>
+          <UnitField unit={currencySymbol}>
           <LocalizedNumberInput minimumFractionDigits={2}
             min="0"
             step="0.01"
@@ -333,8 +336,9 @@ function SortableQuoteItem({
             locale={company.locale}
             numberFormat={company.numberFormat}
             onValueChange={(value) => onUpdate(item.id, 'unitPrice', value)}
-            className="form-input form-input-compact text-right tabular-nums"
+            className="form-input form-input-compact text-right tabular-nums pr-8"
           />
+          </UnitField>
         </div>
 
         {/* MwSt - 1 column */}
@@ -470,14 +474,15 @@ function SortableQuoteItem({
                 locale={company.locale}
                 numberFormat={company.numberFormat}
                 onValueChange={(value) => onUpdate(item.id, 'quantity', value)}
-                className="form-input form-input-compact"
+                className="form-input form-input-compact text-right tabular-nums"
               />
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                Einzelpreis {currencySymbol}
+                Einzelpreis
               </label>
+              <UnitField unit={currencySymbol}>
               <LocalizedNumberInput minimumFractionDigits={2}
                 min="0"
                 step="0.01"
@@ -486,8 +491,9 @@ function SortableQuoteItem({
                 locale={company.locale}
                 numberFormat={company.numberFormat}
                 onValueChange={(value) => onUpdate(item.id, 'unitPrice', value)}
-                className="form-input form-input-compact"
+                className="form-input form-input-compact text-right pr-8"
               />
+              </UnitField>
             </div>
           </div>
 
@@ -1141,11 +1147,13 @@ export function QuoteEditor({ quote, initialCustomerId, onClose, onCreateCustome
         size="xl"
         zIndexClassName="z-[1000]"
         footer={(
-          <>
-            <button type="button" onClick={requestClose} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-lg border border-gray-300 bg-white px-5 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50 sm:flex-none">Abbrechen</button>
-            <button type="button" onClick={handleQuotePreview} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-lg border border-gray-300 bg-white px-5 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50 sm:flex-none"><Eye className="mr-2 h-5 w-5" />Vorschau</button>
-            <button type="submit" disabled={!canWrite || Boolean(totals.validationError) || isSubmitting} className="btn-primary disabled:opacity-50 inline-flex min-h-12 flex-1 items-center justify-center rounded-lg px-6 py-2 text-base font-semibold text-white transition hover:brightness-90 sm:flex-none"><Save className="mr-2 h-5 w-5" />{quote ? 'Änderungen speichern' : 'Angebot erstellen'}</button>
-          </>
+          <DialogActions
+            onCancel={requestClose}
+            primaryDisabled={!canWrite || Boolean(totals.validationError) || isSubmitting}
+            primaryLabel={quote ? 'Änderungen speichern' : 'Angebot erstellen'}
+          >
+            <button type="button" onClick={handleQuotePreview} aria-label="Vorschau" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 sm:px-5"><Eye className="h-5 w-5" /><span className="hidden sm:inline">Vorschau</span></button>
+          </DialogActions>
         )}
       >
         <div className="space-y-4 pb-2 sm:space-y-5">
@@ -1399,7 +1407,7 @@ export function QuoteEditor({ quote, initialCustomerId, onClose, onCreateCustome
                 <div />
                 <div>Beschreibung</div>
                 <div className="text-right">Menge</div>
-                <div className="text-right">Einzelpreis {currencySymbol}</div>
+                <div className="text-right">Einzelpreis</div>
                 {!company.isSmallBusiness && <div className="text-right">MwSt %</div>}
                 {discountsEnabled && <div className="text-right">Rabatt</div>}
                 <div className="text-right">Gesamt {currencySymbol}</div>

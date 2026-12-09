@@ -402,6 +402,16 @@ function planCustomers(rows, context, options) {
 // Stundensätze, Materialien und Positionsvorlagen
 // ---------------------------------------------------------------------------
 
+const POSITION_CATEGORY_WORDS = {
+  service: 'service', dienstleistung: 'service', leistung: 'service',
+  product: 'product', produkt: 'product', artikel: 'product', ware: 'product',
+  material: 'material', materialien: 'material',
+};
+
+function normalisePositionCategory(value) {
+  return POSITION_CATEGORY_WORDS[normaliseKey(text(value))] || 'material';
+}
+
 function planNamedPrices(rows, existingItems, options, config) {
   const existing = existingItems.map(item => ({ ...item }));
   const seen = new Map();
@@ -434,6 +444,7 @@ function planNamedPrices(rows, existingItems, options, config) {
       ...(config.defaultUnit ? { unit: text(pick(row, ['unit', 'einheit', 'unitName'])) || config.defaultUnit } : {}),
       taxRate: taxRate ?? 19,
       isDefault: parseBoolean(pick(row, ['isDefault', 'is_default', 'default', 'standard'])) === true,
+      ...(config.hasCategory ? { category: normalisePositionCategory(pick(row, ['category', 'kategorie', 'art', 'typ'])) } : {}),
     };
     if (match && options.duplicateMode === 'update') {
       entries.push(entry([currentRow], 'update', config.updateMessage, data, { existingId: match.id }));
@@ -458,7 +469,7 @@ const PRICE_CONFIG = {
   materials: {
     nameAliases: ['name', 'title', 'bezeichnung', 'material', 'artikel'],
     priceAliases: ['unitPrice', 'unit_price', 'price', 'preis', 'einzelpreis', 'betrag'],
-    priceKey: 'unitPrice', priceLabel: 'Preis', defaultUnit: 'Stück',
+    priceKey: 'unitPrice', priceLabel: 'Preis', defaultUnit: 'Stück', hasCategory: true,
     nameMissing: 'Name fehlt', updateMessage: 'Bestehender Eintrag wird aktualisiert',
     duplicateMessage: 'Eintrag mit diesem Namen bereits vorhanden', validMessage: 'Eintrag kann angelegt werden',
   },

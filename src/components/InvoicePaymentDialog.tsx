@@ -3,8 +3,11 @@ import { Banknote } from 'lucide-react';
 import type { Invoice } from '../types';
 import { apiService } from '../services/api';
 import { useCompany } from '../context/CompanyContext';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, getCurrencySymbol } from '../utils/formatters';
 import { DialogShell } from './DialogShell';
+import { DialogActions } from './DialogActions';
+import { UnitField, unitPaddingClass } from './UnitInput';
+import { FormSectionHeader, OptionalFieldToggle } from './FormSectionHeader';
 import { LocalizedDateInput } from './LocalizedDateInput';
 import { LocalizedNumberInput } from './LocalizedNumberInput';
 
@@ -32,6 +35,7 @@ export function InvoicePaymentDialog({ invoice, onClose, onSaved }: InvoicePayme
   const [amount, setAmount] = useState<number | ''>('');
   const [entryDate, setEntryDate] = useState(today());
   const [notes, setNotes] = useState('');
+  const [notesEnabled, setNotesEnabled] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -46,6 +50,7 @@ export function InvoicePaymentDialog({ invoice, onClose, onSaved }: InvoicePayme
 
   if (!invoice) return null;
 
+  const currencyUnit = getCurrencySymbol(locale, company?.numberFormat, company?.currency);
   const money = (value: number) => formatCurrency(value, locale, company?.numberFormat, company?.currency);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -86,14 +91,7 @@ export function InvoicePaymentDialog({ invoice, onClose, onSaved }: InvoicePayme
       onSubmit={submit}
       size="lg"
       fitContent
-      footer={(
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} disabled={saving} className="min-h-12 rounded-lg border border-gray-300 bg-white px-6 py-2 text-base font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50">Abbrechen</button>
-          <button type="submit" disabled={saving || amounts.outstanding < 0.005} className="btn-primary min-h-12 rounded-lg px-6 py-2 text-base font-semibold text-white transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-50">
-            {saving ? 'Wird gebucht …' : 'Zahlung buchen'}
-          </button>
-        </div>
-      )}
+      footer={<DialogActions onCancel={onClose} cancelDisabled={saving} primaryDisabled={saving || amounts.outstanding < 0.005} primaryLabel={saving ? 'Wird gebucht …' : 'Zahlung buchen'} primaryTitle="Zahlung buchen" primaryIcon={Banknote} />}
     >
       <div className="min-w-0 space-y-5 pb-2">
         <dl className="grid grid-cols-3 gap-2 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm">
@@ -102,9 +100,10 @@ export function InvoicePaymentDialog({ invoice, onClose, onSaved }: InvoicePayme
           <div><dt className="text-gray-500">Offen</dt><dd className="mt-1 font-semibold text-primary-custom">{money(amounts.outstanding)}</dd></div>
         </dl>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4">
           <label className="min-w-0 text-sm font-medium text-gray-700">
             Zahlungsbetrag
+            <UnitField unit={currencyUnit} className="mt-1">
             <LocalizedNumberInput minimumFractionDigits={2}
               required
               autoFocus
@@ -115,8 +114,9 @@ export function InvoicePaymentDialog({ invoice, onClose, onSaved }: InvoicePayme
               locale={locale}
               numberFormat={company?.numberFormat}
               onValueChange={setAmount}
-              className="form-input mt-1 w-full"
+              className={`form-input w-full text-right tabular-nums ${unitPaddingClass(currencyUnit)}`}
             />
+            </UnitField>
           </label>
           <label className="min-w-0 text-sm font-medium text-gray-700">
             Zahlungsdatum
@@ -131,17 +131,14 @@ export function InvoicePaymentDialog({ invoice, onClose, onSaved }: InvoicePayme
           </label>
         </div>
 
-        <label className="block text-sm font-medium text-gray-700">
-          Notiz
-          <textarea
-            value={notes}
-            onChange={event => setNotes(event.target.value)}
-            maxLength={500}
-            rows={3}
-            className="form-input mt-1 w-full"
-            placeholder="Optional, z. B. Verwendungszweck oder Konto"
-          />
-        </label>
+        <section className="border-t border-gray-200 pt-3">
+          <FormSectionHeader title="Notiz" aside={<OptionalFieldToggle checked={notesEnabled} onChange={checked => { setNotesEnabled(checked); if (!checked) setNotes(''); }} label="Notiz hinzufügen" />} />
+          {notesEnabled && (
+            <label className="mt-3 block text-sm font-medium text-gray-700"><span className="sr-only">Notiz</span>
+              <textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={500} rows={3} className="form-input w-full" placeholder="z. B. Verwendungszweck oder Konto" />
+            </label>
+          )}
+        </section>
 
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
         <p className="text-sm leading-6 text-gray-500">Die Zahlung wird als Einnahme in der EÜR gebucht. Bei einer Teilzahlung bleibt der Restbetrag offen.</p>
