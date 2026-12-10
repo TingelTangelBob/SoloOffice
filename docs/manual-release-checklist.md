@@ -26,7 +26,7 @@ Nachweise: [RLS-Isolation](rls-isolation-nachweis.md) und
 Durch einen Agenten auf einer Wegwerf-Instanz mit Testdaten, headless Chromium
 und Test-Postfach, teils über die Oberfläche, teils über die API. Alle
 Nachweise unten gelten für `v1.0.0-beta.1.12` / `4a655c1`. Vier Befunde sind
-danach behoben worden (siehe CHANGELOG, „Unreleased“); die davon betroffenen
+danach behoben worden (siehe CHANGELOG, `v1.0.0-beta.1.13`); die davon betroffenen
 Punkte bleiben offen, bis sie mit dem neuen Stand wiederholt sind.
 
 ## Manuell zu prüfen

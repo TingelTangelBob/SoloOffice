@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.13",
+      "version": "1.0.0-beta.1.13",
+      "title": "Neu in Version 1.0.0-beta.1.13",
+      "body": "- Backup: Sicherungen mit wiederkehrenden Rechnungen lassen sich wieder einspielen.\n- Aufträge: „Rechnung erstellen“ funktioniert auch mit großem Firmenlogo, und PDF-Dateien sind kleiner.\n- Auswertungen: Gemahnte Rechnungen zählen mit ihrem offenen Betrag als überfällig.\n- E-Mail-Versand: Die Empfängeradresse ist im Versanddialog wieder lesbar.",
+      "released_at": "2026-12-10T09:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.12",
       "version": "1.0.0-beta.1.12",
       "title": "Neu in Version 1.0.0-beta.1.12",
