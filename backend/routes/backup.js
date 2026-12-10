@@ -18,13 +18,14 @@ const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Define JSONB columns for each table that need special handling during restore
-const JSONB_COLUMNS = {
+export const JSONB_COLUMNS = {
   'tax_profiles': ['profile'],
   'recurring_expenses': ['price_changes', 'pauses'],
   'recurring_expense_runs': ['snapshot'],
   'euer_allowance_series': ['details'],
   'euer_entries': ['allowance_details'],
   'invoices': ['document_snapshot'],
+  'recurring_invoices': ['items'],
   'email_history': ['attachments', 'smtp_response'],
   'job_entries': ['materials', 'signature'],
   'job_recurrences': ['rule'],
@@ -35,7 +36,7 @@ const JSONB_COLUMNS = {
   'incoming_e_invoices': ['extracted_data']
 };
 
-const BACKUP_TABLES = [
+export const BACKUP_TABLES = [
   'workspace_extensions', 'tax_profiles', 'recurring_expenses', 'recurring_expense_runs', 'levy_payments', 'vat_payments', 'euer_forecasts', 'euer_allowance_series', 'income_tax_items', 'income_sources',
   'customers',
   'customer_emails',

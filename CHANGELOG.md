@@ -6,6 +6,11 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Backup: Sicherungen mit Serienrechnungen lassen sich wieder einspielen. Bisher brach die Wiederherstellung ab, weil die Positionen der Serie falsch übergeben wurden. Ein Test gleicht jetzt alle JSON-Spalten der gesicherten Tabellen mit dem Datenbankschema ab.
+- Rechnung aus Auftrag: Das Erstellen scheitert nicht mehr an einem großen Firmenlogo. Logo und Unterschrift werden im PDF komprimiert, und Rechnungen, Angebote und Aufträge nehmen mit gültiger Sitzung Anfragen bis 35 MB an (vorher 2 MB).
+- Auswertungen: Gemahnte Rechnungen zählen in Rechnungsjournal, Journal-PDF, Monats- und Jahreswerten mit ihrem offenen Betrag als überfällig.
+- E-Mail-Versand: Die Empfängeradresse im Versanddialog wird nicht mehr von einer blauen Fläche verdeckt.
+
 ## v1.0.0-beta.1.12 – Einheitliche Formulare und Kategorien für Positionen (10. Dezember 2026)
 
 - Formulare: Einheiten wie „€“, „%“ oder „€ / h“ stehen jetzt im Eingabefeld statt in der Beschriftung, Dialoge haben einheitliche Aktionen (mobil als Symbolknöpfe), und Formularabschnitte haben einheitliche Überschriften. Positionsvorlagen haben eine Kategorie (Migration 074). Fotos von Belegen lassen sich vor dem Hochladen verkleinern. Die mobile Monatsübersicht der EÜR ist kompakter.

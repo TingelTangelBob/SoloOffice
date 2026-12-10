@@ -108,4 +108,14 @@ test('Demo-Auswertungen trennen ausgestellte Rechnungen und EÜR-Zahlungseingän
   assert.equal(future.yearOverview.otherIncome, 0);
   assert.equal(future.yearOverview.incompletePaidInvoiceCount, 2,
     'Fehlende Zahlungen werden wie in der EÜR unabhängig vom Rechnungsjahr gezählt');
+
+  const remindedState = readState();
+  remindedState.invoices.find(invoice => invoice.id === 'open').status = 'reminded_1x';
+  remindedState.invoices.find(invoice => invoice.id === 'older-invoice').status = 'reminded_3x';
+  writeState(remindedState);
+  const reminded = await api.demoRequest('/reporting/statistics?year=2026');
+  assert.equal(reminded.yearOverview.overdueAmount, 200, 'Gemahnte Rechnungen bleiben überfällig');
+  assert.equal(reminded.monthlyRevenue.find(item => item.month === 9).overdueSum, 200);
+  const remindedJournal = await api.demoRequest('/reporting/invoice-journal');
+  assert.equal(remindedJournal.summary.overdueAmount, 600, 'Teilzahlungen mindern den überfälligen Betrag');
 });

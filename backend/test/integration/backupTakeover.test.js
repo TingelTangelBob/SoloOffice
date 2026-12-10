@@ -2,7 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { pool, query } from '../../database.js';
-import backupRouter from '../../routes/backup.js';
+import backupRouter, { BACKUP_TABLES, JSONB_COLUMNS } from '../../routes/backup.js';
 import importsRouter from '../../routes/imports.js';
 import { readBackupSnapshot } from '../../services/backupExport.js';
 import { clearWorkspaceBusinessData } from '../../services/workspaceData.js';
@@ -153,4 +153,33 @@ test('fehlgeschlagener Restore rollt auch die Kategorie- und Sitzungsänderung z
     customers: (await query('SELECT id FROM customers ORDER BY id')).rows,
   }));
   assert.deepEqual(after, before);
+});
+
+test('jede JSON-Spalte der gesicherten Tabellen ist für den Restore eingetragen', async () => {
+  const { rows } = await query(`SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = current_schema() AND data_type IN ('json','jsonb') AND table_name = ANY($1::text[])`, [BACKUP_TABLES]);
+  assert.ok(rows.length > 0);
+  const missing = rows.filter(row => !JSONB_COLUMNS[row.table_name]?.includes(row.column_name))
+    .map(row => `${row.table_name}.${row.column_name}`);
+  assert.deepEqual(missing, []);
+});
+
+test('Backup mit Serienrechnung lässt sich samt Positionen wiederherstellen', async () => {
+  const items = [{ description: 'Wartung', quantity: 1, unitPrice: 50, taxRate: 19 }, { description: 'Hosting', quantity: 2, unitPrice: 10, taxRate: 19 }];
+  const { customerId } = fixtures.get(workspaceLegacy);
+  const recurringId = (await own(workspaceLegacy, () => query(`INSERT INTO recurring_invoices (customer_id,name,items,frequency,start_date,next_run_date)
+    VALUES ($1,'Monatspauschale',$2::jsonb,'monthly','2026-10-31','2026-11-30') RETURNING id`, [customerId, JSON.stringify(items)]))).rows[0].id;
+  const backup = await own(workspaceLegacy, async () => {
+    const client = await pool.connect();
+    try {
+      const { data } = await readBackupSnapshot(client, ['company', 'customers', 'recurring_invoices']);
+      return { version: '3.0', workspaceId: workspaceLegacy, data, manifest: createBackupManifest(data) };
+    } finally { client.release(); }
+  });
+  await own(workspaceLegacy, () => query('DELETE FROM recurring_invoices WHERE id=$1', [recurringId]));
+  // Wie beim Hochladen: Die Sicherung durchläuft einmal JSON.
+  const restored = await invoke(backupRouter, '/restore', workspaceLegacy, { backupData: JSON.parse(JSON.stringify(backup)) });
+  assert.equal(restored.statusCode, 200, JSON.stringify(restored.payload));
+  const { rows } = await own(workspaceLegacy, () => query('SELECT id, items FROM recurring_invoices'));
+  assert.deepEqual(rows, [{ id: recurringId, items }]);
 });

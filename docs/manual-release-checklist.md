@@ -1,6 +1,6 @@
 # Wiedervorlage: manuelle Release-Prüfung
 
-**Stand:** 2026-09-23 · Quellstand `v0.9.4` / `b6c6bb2`
+**Stand:** 2026-12-10 · geprüft `v1.0.0-beta.1.12` / `4a655c1`
 **Status:** vor dem nächsten öffentlichen Release erneut vorlegen
 **Verantwortung:** gemeinsame Prüfung mit dem Nutzer
 
@@ -21,37 +21,79 @@
 Nachweise: [RLS-Isolation](rls-isolation-nachweis.md) und
 [Backup/Restore](backup-restore-nachweis.md).
 
-## Noch manuell zu prüfen
+## Prüflauf vom 10. Dezember 2026
+
+Durch einen Agenten auf einer Wegwerf-Instanz mit Testdaten, headless Chromium
+und Test-Postfach, teils über die Oberfläche, teils über die API. Alle
+Nachweise unten gelten für `v1.0.0-beta.1.12` / `4a655c1`. Vier Befunde sind
+danach behoben worden (siehe CHANGELOG, „Unreleased“); die davon betroffenen
+Punkte bleiben offen, bis sie mit dem neuen Stand wiederholt sind.
+
+## Manuell zu prüfen
 
 - [ ] SMTP mit echter Testdomain: Einladung, E-Mail-Verifikation,
   Passwort-Zurücksetzung und Dokumentversand einschließlich Zustellung.
-- [ ] Registrierung, Login und Logout einschließlich abgelaufener Sitzung und
+  **10.12.2026:** teilweise. Einladung, Bestätigung, Passwort-Reset, Rechnung
+  und Mahnung kommen per TLS im Test-Postfach an. Offen: Zustellung über eine
+  echte Domain, Angebotsversand.
+- [x] Registrierung, Login und Logout einschließlich abgelaufener Sitzung und
   falschem Passwort einmal vollständig durchspielen.
-- [ ] Kundenimport mit Feldzuordnung, Vorschau, Dublette, Warnung, Teilfehler
+  **10.12.2026:** bestanden, einschließlich abgelaufener Sitzung, falschem
+  Passwort und Anmeldebremse.
+- [x] Kundenimport mit Feldzuordnung, Vorschau, Dublette, Warnung, Teilfehler
   und Ergebnisprotokoll.
-- [ ] Datenübernahme gegen PostgreSQL (Staging): Migration 044, je ein Import
+  **10.12.2026:** bestanden. Kleine Befunde: ungültige E-Mail-Adressen werden
+  ohne Hinweis angenommen; Protokolltext „kann angelegt wurden“.
+- [x] Datenübernahme gegen PostgreSQL (Staging): Migration 044, je ein Import
   pro Importziel mit echter .xlsx-Datei, Summenkontrolle gegen die Tabelle,
   erneuter Import derselben Datei (nur Duplikate), Rückgängig in umgekehrter
   Reihenfolge, blockiertes Rückgängig bei späteren Zahlungen, „Umzug
   abschließen“.
-- [ ] Übernommene Rechnung: Original-PDF hinterlegen, Vorschau/Download zeigen
+  **10.12.2026:** bestanden. 9 Ziele mit .xlsx, Summen, Duplikate (Rechnungen
+  und Kunden), Rückgängig, Sperre und Abschluss. Der Rechnungslauf selbst war
+  durch Mahnungen zu Recht gesperrt und wurde nicht zurückgenommen.
+- [x] Übernommene Rechnung: Original-PDF hinterlegen, Vorschau/Download zeigen
   das Original, Mahnung mit Original als Anhang; Rechnung ohne Original zeigt
   nur einen Hinweis.
+  **10.12.2026:** bestanden. Download und Mahnungsanhang sind bytegleich mit
+  dem Original, ohne Original erscheint der Hinweis. Die PDF-Anzeige in der
+  Vorschau war headless nicht prüfbar.
 - [ ] Backup eines anderen Workspace nach Bestätigung übernehmen (zweite
   Installation oder zweiter Workspace).
+  **10.12.2026:** nicht bestanden. Sicherungen mit Serienrechnungen brachen
+  mit Fehler 500 ab. Ursache behoben, Wiederholung offen.
 - [ ] Angebot → Auftrag → Zeiterfassung → Rechnung → Teilzahlung → Mahnung als
   zusammenhängenden Fachablauf prüfen.
-- [ ] Wiederkehrende Rechnung und wiederkehrenden Auftrag mindestens einmal
+  **10.12.2026:** nicht bestanden. „Rechnung aus Auftrag“ scheiterte mit
+  großem Logo (413); mit kleinem Logo lief der Ablauf vollständig durch.
+  Ursache behoben, Wiederholung offen.
+- [x] Wiederkehrende Rechnung und wiederkehrenden Auftrag mindestens einmal
   ausführen und Verlauf prüfen.
-- [ ] Repräsentativen PDF-/Bildbeleg hochladen, OCR-Vorschläge korrigieren, in
+  **10.12.2026:** bestanden. Monatsende 31.10. auf 30.11., Verlauf vorhanden,
+  Serienauftrag mit 4 Terminen.
+- [x] Repräsentativen PDF-/Bildbeleg hochladen, OCR-Vorschläge korrigieren, in
   die EÜR übernehmen und anschließend stornieren.
+  **10.12.2026:** bestanden (API). PDF und Bild erkannt, korrigiert, in die
+  EÜR übernommen und storniert.
 - [ ] Anlagenverzeichnis, Steuerübersicht, Rechnungsjournal und PDF-/CSV-Export
   mit plausiblen Testwerten prüfen.
+  **10.12.2026:** teilweise. AfA und Journal plausibel, Journal-PDF nur
+  erzeugt. Gemahnte Rechnungen fehlten bei „Überfällig“ (behoben). Offen:
+  CSV-Export, Umsatzsteuer-Erweiterung.
 - [ ] Kernansichten auf Desktop, Tablet und Mobilgerät in hellem und dunklem
   Modus prüfen; besonders Navigation, Tabellen, Kalender und lange Dialoge.
-- [ ] Konto-/Workspace-Löschung mit falschem und richtigem Passwort prüfen.
+  **10.12.2026:** teilweise. 18 Ansichten in 3 Größen, hell und dunkel, ohne
+  Überlauf oder Fehler; Bilder nur stichprobenartig angesehen. Offen: lange
+  Dialoge; in den Mahnungen überlappt „Forderung“ die Spalte „Nächste
+  Mahnung“.
+- [x] Konto-/Workspace-Löschung mit falschem und richtigem Passwort prüfen.
+  **10.12.2026:** bestanden. Kleiner Befund: Wer aus dem letzten Workspace
+  entfernt wurde, kann sich nicht anmelden und sein Konto nicht selbst
+  löschen.
 - [ ] Erzeugte E-Rechnungsfälle extern mit KOSIT und FeRD/Factur-X validieren;
   dies ist ein fachlicher Release-Nachweis, kein normaler UI-Test.
+  **10.12.2026:** nicht geprüft. KOSIT läuft in der CI, FeRD/Factur-X ist
+  offen.
 
 ## Abschlussregel
 
