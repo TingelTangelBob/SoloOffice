@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Rechnungs-PDF auf dem Server (SO-93): Das Backend kann Rechnungen und Gutschriften ohne Browser als PDF erzeugen, mit demselben Zeichencode und demselben Ergebnis wie die Oberfläche. Grundlage für den automatischen Versand. Auf dem Server werden Logos als PNG oder JPG gelesen. Noch ohne sichtbare Funktion in der Oberfläche.
+
 ## v1.0.0-beta.1.12 – Einheitliche Formulare und Kategorien für Positionen (10. Dezember 2026)
 
 - Formulare: Einheiten wie „€“, „%“ oder „€ / h“ stehen jetzt im Eingabefeld statt in der Beschriftung, Dialoge haben einheitliche Aktionen (mobil als Symbolknöpfe), und Formularabschnitte haben einheitliche Überschriften. Positionsvorlagen haben eine Kategorie (Migration 074). Fotos von Belegen lassen sich vor dem Hochladen verkleinern. Die mobile Monatsübersicht der EÜR ist kompakter.

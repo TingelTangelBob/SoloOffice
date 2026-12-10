@@ -21,7 +21,8 @@
     "nodemailer": "^10.0.14",
     "adm-zip": "^0.6.1",
     "multer": "^2.3.0",
-    "pdfkit": "^0.20.1"
+    "pdfkit": "^0.20.1",
+    "jspdf": "4.2.1"
   },
   "devDependencies": {
     "nodemon": "^3.0.1"

@@ -48,6 +48,7 @@ test('importierte Rechnungs-Zweitschrift nutzt aktuelles PDF-Layout und historis
               splitTextToSize(value) { return [String(value)]; }
               text(...args) { this.record('text', ...args); }
             }
+            export { jsPDF };
           `;
         },
       }],

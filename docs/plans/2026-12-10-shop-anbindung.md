@@ -154,7 +154,14 @@ SoloOffice speichert je Verbindung und `externalId` einen Hash des Inhalts.
 | Erweiterungen | Katalog, Schalter je Workspace, `requireExtension` | Eintrag `shopConnection`, Freischaltung als Zusatzfunktion |
 | Zugang | Nur Sitzung; Dashboard-Listener ist ein anderer Zweck | Schlüssel je Verbindung, eigener Router vor `csrfProtection` und `requireAuth` |
 
-**Größtes Einzelstück ist das PDF auf dem Server.** Empfehlung: den vorhandenen jsPDF-Code in ein gemeinsames Modul ziehen, kein zweites Layout mit `pdfkit`. Die Frontend-Tests führen echtes jsPDF schon außerhalb des Browsers aus; Bilder brauchen dort einen eigenen Decoder. Vorab mit Logo, langen Positionen und allen Vorlagen erproben.
+**PDF auf dem Server (SO-93, umgesetzt):** Rechnung und Gutschrift entstehen in `src/utils/pdf/invoiceDocument.ts`, das Browser und Server gemeinsam nutzen. Weil das Backend-Image nur `backend/` sieht, bündelt `scripts/build-server-pdf.mjs` den Code nach `backend/utils/pdf/invoicePdfRenderer.generated.js`; ein Frontend-Test prüft per Quellen-Prüfsumme, dass die Datei aktuell ist, und vergleicht für alle Vorlagen, Gutschrift und lange Rechnungen das PDF beider Wege. jsPDF ist im Backend auf dieselbe Version festgelegt. Auf dem Server liest `pdfImage.js` PNG und JPEG; andere Logoformate (GIF, SVG, WebP) brechen mit `logo_unsupported` ab.
+
+Offen aus diesem Schritt:
+
+- Das ausgestellte PDF speichern (`invoice_files` mit SHA-256) samt Backup und Wiederherstellung.
+- Logos beim Hochladen zusätzlich als PNG ablegen, damit auch GIF, SVG und WebP auf dem Server funktionieren.
+- Für bezahlte Shop-Rechnungen die Zahlungsaufforderung durch „Bereits bezahlt am …“ ersetzen (Schritt D).
+- ZUGFeRD auf dem Server erst mit Firmenkunden.
 
 ### Neue Daten
 
@@ -228,7 +235,7 @@ Bezahlvorgang und Abrechnung sind nicht Teil dieses Plans. Sie folgen mit dem Ta
 
 | Schritt | Inhalt | Fertig, wenn |
 |---|---|---|
-| A | PDF auf dem Server, gespeichert mit Prüfsumme | Server und Browser liefern für die Testfälle dasselbe Dokument |
+| A | PDF auf dem Server (erledigt), gespeichert mit Prüfsumme (offen) | Server und Browser liefern für die Testfälle dasselbe Dokument |
 | B | Warteschlange und Mailversand | Neustart und Mailausfall führen weder zu verlorenen Aufträgen noch zu neuen Rechnungen |
 | C | Nummernkreise, Verbindungen, Schlüssel, Rechte, Freischaltung | Integrationstest belegt die Trennung zwischen zwei Workspaces und zwei Verbindungen |
 | D | `shop/v1` für Rechnungen | Zehn gleichzeitige gleiche Anfragen ergeben eine Rechnung |
@@ -244,10 +251,9 @@ Bis nach G bleibt die Erweiterung für andere unsichtbar. Vor der Freigabe für 
 
 **Produkt**
 
-Entschieden am 10.12.2026: Rechnung beim Versand, eigener Nummernkreis je Geschäftsbereich.
+Entschieden am 10.12.2026: Rechnung beim Versand, eigener Nummernkreis je Geschäftsbereich, EÜR-Quelle ist der Zahlungsimport. Alle Bereiche gehören zu einem Unternehmen und damit in einen Workspace.
 
-1. EÜR-Quelle: Zahlungsimport (Vorschlag) oder Shop?
-2. Preis der Zusatzfunktion im gehosteten Angebot
+1. Preis der Zusatzfunktion im gehosteten Angebot
 
 **Steuerberater**
 
