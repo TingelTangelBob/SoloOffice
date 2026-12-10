@@ -617,7 +617,7 @@ export function MaterialTemplateModal({ template, initialCategory, currencySymbo
               aside={<OptionalFieldToggle checked={formData.isDefault} onChange={checked => setFormData(prev => ({ ...prev, isDefault: checked }))} label="Als Standard festlegen" />}
             />
             <div className="mt-3 grid grid-cols-6 gap-3 sm:gap-4">
-              <label className="col-span-3 block min-w-0 text-sm font-medium text-gray-700">
+              <label className="col-span-3 block min-w-0 text-sm font-medium text-gray-700 sm:col-span-2">
                 Preis *
                 <UnitField unit={currencySymbol} className="mt-1">
                   <LocalizedNumberInput minimumFractionDigits={2}
@@ -643,7 +643,7 @@ export function MaterialTemplateModal({ template, initialCategory, currencySymbo
                   placeholder="Stück"
                 />
               </label>
-              <label className="col-span-6 block min-w-0 text-sm font-medium text-gray-700 sm:col-span-1">
+              <label className="col-span-6 block min-w-0 text-sm font-medium text-gray-700 sm:col-span-2">
                 MwSt.
                 <select
                   value={formData.taxRate}
