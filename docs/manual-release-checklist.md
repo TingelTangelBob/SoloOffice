@@ -1,6 +1,7 @@
 # Wiedervorlage: manuelle Release-Prüfung
 
-**Stand:** 2026-12-10 · geprüft `v1.0.0-beta.1.12` / `4a655c1`
+**Stand:** 2026-12-10 · geprüft `v1.0.0-beta.1.12` / `4a655c1`,
+Nachprüfung `v1.0.0-beta.1.13` / `3e0b178`
 **Status:** vor dem nächsten öffentlichen Release erneut vorlegen
 **Verantwortung:** gemeinsame Prüfung mit dem Nutzer
 
@@ -24,10 +25,10 @@ Nachweise: [RLS-Isolation](rls-isolation-nachweis.md) und
 ## Prüflauf vom 10. Dezember 2026
 
 Durch einen Agenten auf einer Wegwerf-Instanz mit Testdaten, headless Chromium
-und Test-Postfach, teils über die Oberfläche, teils über die API. Alle
-Nachweise unten gelten für `v1.0.0-beta.1.12` / `4a655c1`. Vier Befunde sind
-danach behoben worden (siehe CHANGELOG, `v1.0.0-beta.1.13`); die davon betroffenen
-Punkte bleiben offen, bis sie mit dem neuen Stand wiederholt sind.
+und Test-Postfach, teils über die Oberfläche, teils über die API. Die
+Nachweise gelten für `v1.0.0-beta.1.12` / `4a655c1`, soweit nichts anderes
+dabeisteht. Vier Befunde sind in `v1.0.0-beta.1.13` behoben (siehe CHANGELOG)
+und auf einer neuen Wegwerf-Instanz mit `3e0b178` nachgeprüft.
 
 ## Manuell zu prüfen
 
@@ -58,15 +59,17 @@ Punkte bleiben offen, bis sie mit dem neuen Stand wiederholt sind.
   **10.12.2026:** bestanden. Download und Mahnungsanhang sind bytegleich mit
   dem Original, ohne Original erscheint der Hinweis. Die PDF-Anzeige in der
   Vorschau war headless nicht prüfbar.
-- [ ] Backup eines anderen Workspace nach Bestätigung übernehmen (zweite
+- [x] Backup eines anderen Workspace nach Bestätigung übernehmen (zweite
   Installation oder zweiter Workspace).
-  **10.12.2026:** nicht bestanden. Sicherungen mit Serienrechnungen brachen
-  mit Fehler 500 ab. Ursache behoben, Wiederholung offen.
-- [ ] Angebot → Auftrag → Zeiterfassung → Rechnung → Teilzahlung → Mahnung als
+  **10.12.2026:** bestanden mit `3e0b178`. Wiederherstellung im selben und,
+  nach Löschen des Ursprungs, in einem anderen Workspace: 45 von 45
+  Datensätzen, Serienrechnung samt Positionen gleich. In `4a655c1` brachen
+  Sicherungen mit Serienrechnungen mit Fehler 500 ab.
+- [x] Angebot → Auftrag → Zeiterfassung → Rechnung → Teilzahlung → Mahnung als
   zusammenhängenden Fachablauf prüfen.
-  **10.12.2026:** nicht bestanden. „Rechnung aus Auftrag“ scheiterte mit
-  großem Logo (413); mit kleinem Logo lief der Ablauf vollständig durch.
-  Ursache behoben, Wiederholung offen.
+  **10.12.2026:** bestanden mit `3e0b178` und Standardlogo: Rechnung 708 €,
+  Teilzahlung 208 €, Mahnung über 500 € versendet. In `4a655c1` scheiterte
+  „Rechnung aus Auftrag“ mit großem Logo (413).
 - [x] Wiederkehrende Rechnung und wiederkehrenden Auftrag mindestens einmal
   ausführen und Verlauf prüfen.
   **10.12.2026:** bestanden. Monatsende 31.10. auf 30.11., Verlauf vorhanden,
@@ -78,8 +81,8 @@ Punkte bleiben offen, bis sie mit dem neuen Stand wiederholt sind.
 - [ ] Anlagenverzeichnis, Steuerübersicht, Rechnungsjournal und PDF-/CSV-Export
   mit plausiblen Testwerten prüfen.
   **10.12.2026:** teilweise. AfA und Journal plausibel, Journal-PDF nur
-  erzeugt. Gemahnte Rechnungen fehlten bei „Überfällig“ (behoben). Offen:
-  CSV-Export, Umsatzsteuer-Erweiterung.
+  erzeugt. Gemahnte Rechnungen fehlten bei „Überfällig“ (behoben, mit
+  `3e0b178` nachgeprüft). Offen: CSV-Export, Umsatzsteuer-Erweiterung.
 - [ ] Kernansichten auf Desktop, Tablet und Mobilgerät in hellem und dunklem
   Modus prüfen; besonders Navigation, Tabellen, Kalender und lange Dialoge.
   **10.12.2026:** teilweise. 18 Ansichten in 3 Größen, hell und dunkel, ohne
