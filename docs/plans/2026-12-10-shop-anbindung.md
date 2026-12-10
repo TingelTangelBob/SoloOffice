@@ -23,7 +23,7 @@ Was darüber hinausgeht, lehnt die Schnittstelle mit einem klaren Fehler ab, sta
 
 1. Der Nutzer schaltet die Erweiterung ein und legt eine Verbindung an, zum Beispiel „Mein Shop“. SoloOffice zeigt den Schlüssel genau einmal.
 2. Der Nutzer trägt Adresse und Schlüssel im Shop ein. Der Shop prüft die Verbindung.
-3. Ein Ereignis im Shop löst die Meldung aus. Empfehlung: beim Versand.
+3. Ein Ereignis im Shop löst die Meldung aus. Entschieden: beim Versand.
 4. SoloOffice legt Kunde, Rechnung und Verknüpfung in **einer** Datenbanktransaktion an und antwortet mit der Nummer.
 5. PDF und Mail laufen danach in einer Warteschlange. Ein Mailfehler macht die Rechnung nicht ungültig.
 6. Der Shop gleicht einmal täglich ab, ob zu jeder fälligen Bestellung eine Rechnung existiert, und meldet Lücken.
@@ -74,7 +74,7 @@ Antwort `201`:
 ```json
 {
   "externalId": "order_1042-1",
-  "invoiceNumber": "RE-2026-014",
+  "invoiceNumber": "SHOP-2026-014",
   "issueDate": "2026-12-14",
   "totalCents": 5059,
   "status": "issued",
@@ -145,7 +145,7 @@ SoloOffice speichert je Verbindung und `externalId` einen Hash des Inhalts.
 
 | Thema | Vorhanden | Fehlt |
 |---|---|---|
-| Nummernkreis | `generateInvoiceNumber` mit Sperre, auch bei gleichzeitigen Anfragen | – |
+| Nummernkreis | `generateInvoiceNumber` mit Sperre; ein Muster je Dokumentart und Workspace | Mehrere benannte Nummernkreise, siehe unten |
 | Anlage | `createInvoice` mit `transactionHook` für die Verknüpfung | Kundenanlage in derselben Transaktion |
 | Eingefrorene Daten | `document_snapshot` mit Firma und Kunde | Gespeichertes PDF mit Prüfsumme |
 | Gutschrift | Eigener Beleg mit Bezug zur Rechnung | Obergrenze je Rechnung und Zeile |
@@ -165,6 +165,14 @@ SoloOffice speichert je Verbindung und `externalId` einen Hash des Inhalts.
 - `invoice_files`: ausgestelltes PDF mit SHA-256
 
 Alle mit Workspace-RLS, Backup, Wiederherstellung, Löschung des Workspace und Demo-Modus.
+
+**Nummernkreise:** Ein Workspace kann mehrere benannte Nummernkreise führen, zum Beispiel für Shop, App und Dienstleistungen. Das ist eine allgemeine Funktion von SoloOffice und nicht an die Shop-Anbindung gebunden.
+
+- Jeder Kreis hat Name, Muster für Rechnungen, Muster für Gutschriften, Startnummer je Jahr und eigenen Zähler. Neue Tabelle `number_series`.
+- Das bisherige Muster wird zum Standardkreis. Vorhandene Nummern ändern sich nicht.
+- Jede Verbindung ist fest einem Kreis zugeordnet. Bei Rechnungen von Hand ist der Kreis wählbar, vorbelegt ist der Standardkreis.
+- Muster müssen sich eindeutig unterscheiden, etwa durch das Kürzel am Anfang. Jede Nummer bleibt im ganzen Workspace einmalig (`invoices_workspace_number_idx`).
+- Gilt für Bereiche **desselben** Unternehmens. Ein rechtlich eigenes Unternehmen braucht einen eigenen Workspace.
 
 **Kunden:** Zuordnung nur über Verbindung und `customer.externalId`. Gäste ohne ID werden je Rechnung angelegt. Nie über die Mailadresse zusammenführen, sonst landen fremde Daten bei einem Kunden. Shopkunden sind in der Kundenliste filterbar und standardmäßig ausgeblendet.
 
@@ -221,7 +229,7 @@ Bezahlvorgang und Abrechnung sind nicht Teil dieses Plans. Sie folgen mit dem Ta
 |---|---|---|
 | A | PDF auf dem Server, gespeichert mit Prüfsumme | Server und Browser liefern für die Testfälle dasselbe Dokument |
 | B | Warteschlange und Mailversand | Neustart und Mailausfall führen weder zu verlorenen Aufträgen noch zu neuen Rechnungen |
-| C | Verbindungen, Schlüssel, Rechte, Freischaltung | Integrationstest belegt die Trennung zwischen zwei Workspaces und zwei Verbindungen |
+| C | Nummernkreise, Verbindungen, Schlüssel, Rechte, Freischaltung | Integrationstest belegt die Trennung zwischen zwei Workspaces und zwei Verbindungen |
 | D | `shop/v1` für Rechnungen | Zehn gleichzeitige gleiche Anfragen ergeben eine Rechnung |
 | E | Gutschriften mit Obergrenze | Summe aller Gutschriften kann die Rechnung nie übersteigen |
 | F | Oberfläche, Demo, Backup, OpenAPI-Beschreibung | Ein fremder Entwickler kann nur mit der Anleitung anbinden |
@@ -235,10 +243,10 @@ Bis nach G bleibt die Erweiterung für andere unsichtbar. Vor der Freigabe für 
 
 **Produkt**
 
-1. Rechnung beim Versand (Vorschlag) oder schon bei Zahlung?
-2. Gemeinsamer Nummernkreis mit anderen Rechnungen (Vorschlag, weil vorhanden) oder eigener für den Shop?
-3. EÜR-Quelle: Zahlungsimport (Vorschlag) oder Shop?
-4. Preis der Zusatzfunktion im gehosteten Angebot
+Entschieden am 10.12.2026: Rechnung beim Versand, eigener Nummernkreis je Geschäftsbereich.
+
+1. EÜR-Quelle: Zahlungsimport (Vorschlag) oder Shop?
+2. Preis der Zusatzfunktion im gehosteten Angebot
 
 **Steuerberater**
 
