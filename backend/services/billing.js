@@ -1,0 +1,413 @@
+import { createHash } from 'node:crypto';
+
+import { pool } from '../database.js';
+import { BETA_DISCOUNT_PERCENT, GRACE_DAYS, billingConfiguration } from '../utils/billingConfig.js';
+import logger from '../utils/logger.js';
+import { publicAppBaseUrl } from '../utils/publicAppUrl.js';
+import { RUNNING, UNPAID, accessFor, betaDiscountOpen, fromUnix, idOf, isBetaCoupon, pickSubscription, subscriptionState } from './billingRules.js';
+import { sendAccountEmail } from './emailService.js';
+import { systemMails } from './emailTemplates.js';
+import { StripeError, createStripeClient } from './stripeClient.js';
+
+/**
+ * Tarif und Zahlung über Stripe (SO-92), ein Abo je Workspace.
+ *
+ * Stripe ist die Quelle der Wahrheit: Webhook, Rückkehr vom Bezahlen und der
+ * stündliche Lauf lösen nur `syncWorkspace` aus, das den Stand frisch abholt.
+ * Doppelte, verspätete oder vertauschte Meldungen ändern deshalb nichts. Alle
+ * Änderungen laufen unter der Zeilensperre des Workspaces.
+ *
+ * Lesemodus (AGB 4.5): 14 Tage nach Fälligkeit, nach Zahlung sofort wieder frei.
+ * Die Abrechnung hebt nur Sperren auf, die sie selbst gesetzt hat. Hat der
+ * Betreiber von Hand entsperrt, sperrt sie denselben Ausfall nicht erneut.
+ */
+
+export const BILLING_LOCK_REASON = 'Abrechnung: kein bezahltes Abo';
+const DAY_MS = 86_400_000;
+
+export class BillingError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.name = 'BillingError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function inTransaction(db, callback) {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await callback(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function releaseLock(client, workspaceId, reason) {
+  const released = await client.query(
+    'UPDATE workspaces SET suspended_at = NULL, suspended_reason = NULL, updated_at = NOW() WHERE id = $1 AND suspended_at IS NOT NULL AND suspended_reason = $2 RETURNING id',
+    [workspaceId, BILLING_LOCK_REASON],
+  );
+  if (released.rows.length) await audit(client, workspaceId, 'unsuspend', 'suspended', 'active', reason);
+}
+
+const audit = (client, workspaceId, operation, previous, next, reason) => client.query(
+  'INSERT INTO control_plane_audit_events (operation, workspace_id, previous_state, next_state, reason) VALUES ($1, $2, $3, $4, $5)',
+  [operation, workspaceId, previous, next, reason],
+);
+
+export function createBillingService({ env = process.env, db = pool, send = sendAccountEmail, client: injected, now = () => new Date() } = {}) {
+  const config = billingConfiguration(env);
+  const stripe = injected || (config.enabled ? createStripeClient(config) : null);
+  const planById = id => config.plans.find(plan => plan.id === id) || null;
+
+  /** Zeile mit Sperre holen. Stammt sie aus dem anderen Modus (Test/Live), beginnt sie neu. */
+  async function lockRow(client, workspaceId) {
+    await client.query('INSERT INTO workspace_billing (workspace_id, livemode) VALUES ($1, $2) ON CONFLICT (workspace_id) DO NOTHING', [workspaceId, config.livemode]);
+    const row = (await client.query('SELECT * FROM workspace_billing WHERE workspace_id = $1 FOR UPDATE', [workspaceId])).rows[0];
+    if (row.livemode === config.livemode) return row;
+    await releaseLock(client, workspaceId, 'Wechsel zwischen Test- und Livebetrieb');
+    return (await client.query(`
+      UPDATE workspace_billing SET livemode = $2, stripe_customer_id = NULL, stripe_subscription_id = NULL, checkout_session_id = NULL, plan_id = NULL,
+        status = NULL, ended_unpaid = FALSE, ended_at = NULL, current_period_end = NULL, cancel_at_period_end = FALSE, discount_percent = 0, discount_forfeited_at = NULL,
+        grace_until = NULL, locked_at = NULL, synced_at = NULL, updated_at = NOW()
+      WHERE workspace_id = $1 RETURNING *`, [workspaceId, config.livemode])).rows[0];
+  }
+
+  async function joinedBeforeStart(client, workspaceId) {
+    const { rows } = await client.query(`
+      SELECT 1 FROM workspaces w
+      WHERE w.id = $1 AND ($2::timestamptz IS NULL OR w.created_at < $2 OR EXISTS (
+        SELECT 1 FROM beta_requests b JOIN signup_registrations s ON LOWER(s.email) = LOWER(b.email)
+        WHERE s.workspace_id = w.id AND b.created_at < $2))`, [workspaceId, config.startsAt]);
+    return rows.length > 0;
+  }
+
+  const discountOpen = async (client, row) => betaDiscountOpen({
+    joinedBeforeStart: await joinedBeforeStart(client, row.workspace_id), forfeited: Boolean(row.discount_forfeited_at), startsAt: config.startsAt,
+  }, now());
+
+  const viewOf = row => ({ status: row.status, endedUnpaid: row.ended_unpaid, endedAt: row.ended_at, graceUntil: row.grace_until });
+  const accessOf = row => accessFor(viewOf(row), { startsAt: config.startsAt, now: now() });
+
+  async function memberCount(client, workspaceId) {
+    return (await client.query(`
+      SELECT (SELECT COUNT(*) FROM workspace_members WHERE workspace_id = $1)::int
+        + (SELECT COUNT(*) FROM workspace_invitations WHERE workspace_id = $1 AND accepted_at IS NULL AND expires_at > NOW())::int AS count`, [workspaceId])).rows[0].count;
+  }
+
+  async function recipient(client, row) {
+    if (row.billing_profile?.billingEmail) return row.billing_profile.billingEmail;
+    return (await client.query("SELECT u.email FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 AND m.role = 'owner' ORDER BY m.created_at LIMIT 1", [row.workspace_id])).rows[0]?.email || null;
+  }
+
+  /** Stand bei Stripe abholen und Zugang angleichen. Läuft in der Transaktion des Aufrufers. */
+  async function syncLocked(client, row, mails) {
+    if (!row.stripe_customer_id) return row;
+    const list = await stripe.get('/subscriptions', { customer: row.stripe_customer_id, status: 'all', limit: 100, expand: ['data.latest_invoice'] });
+    const subscription = pickSubscription(list.data || [], config.plans);
+    if (!subscription) return (await client.query('UPDATE workspace_billing SET synced_at = NOW() WHERE workspace_id = $1 RETURNING *', [row.workspace_id])).rows[0];
+    const state = subscriptionState(subscription, config.plans);
+
+    const unpaid = UNPAID.has(state.status);
+    const sameFailure = row.grace_until && row.stripe_subscription_id === state.subscriptionId;
+    const graceUntil = unpaid ? (sameFailure ? row.grace_until : new Date((state.due || now()).getTime() + GRACE_DAYS * DAY_MS)) : null;
+    const discounted = state.discountPercent > 0 || (row.stripe_subscription_id === state.subscriptionId && row.discount_percent > 0);
+    let next = (await client.query(`
+      UPDATE workspace_billing SET stripe_subscription_id = $2, plan_id = $3, status = $4, ended_unpaid = $5, current_period_end = $6,
+        cancel_at_period_end = $7, discount_percent = $8, grace_until = $9, ended_at = $11,
+        discount_forfeited_at = CASE WHEN $10 THEN COALESCE(discount_forfeited_at, NOW()) ELSE discount_forfeited_at END,
+        synced_at = NOW(), updated_at = NOW()
+      WHERE workspace_id = $1 RETURNING *`, [row.workspace_id, state.subscriptionId, state.planId, state.status, state.endedUnpaid, state.currentPeriodEnd,
+      state.cancelAtPeriodEnd, state.discountPercent, graceUntil, state.status === 'canceled' && discounted, state.endedAt])).rows[0];
+
+    const access = accessOf(next);
+    const locked = access === 'suspended' || access === 'ended';
+    if (locked && !next.locked_at) {
+      next = (await client.query('UPDATE workspace_billing SET locked_at = NOW() WHERE workspace_id = $1 RETURNING *', [row.workspace_id])).rows[0];
+      const suspended = await client.query('UPDATE workspaces SET suspended_at = NOW(), suspended_reason = $2, updated_at = NOW() WHERE id = $1 AND suspended_at IS NULL RETURNING id', [row.workspace_id, BILLING_LOCK_REASON]);
+      if (suspended.rows.length) {
+        await audit(client, row.workspace_id, 'suspend', 'active', 'suspended', `${BILLING_LOCK_REASON} (${state.status})`);
+        mails.push({ kind: 'billingLocked', to: await recipient(client, next), ended: access === 'ended' });
+      }
+    } else if (!locked && next.locked_at) {
+      next = (await client.query('UPDATE workspace_billing SET locked_at = NULL WHERE workspace_id = $1 RETURNING *', [row.workspace_id])).rows[0];
+      await releaseLock(client, row.workspace_id, 'Abrechnung: Zahlung eingegangen');
+    }
+    if (access === 'grace' && !sameFailure) mails.push({ kind: 'paymentFailed', to: await recipient(client, next), graceUntil });
+    return next;
+  }
+
+  async function deliver(mails) {
+    const link = `${publicAppBaseUrl(env)}/#settings/billing`;
+    for (const { kind, to, ...details } of mails) {
+      if (!to) continue;
+      try {
+        await send({ to, ...systemMails[kind]({ email: to, link, ...details }) });
+      } catch (error) {
+        logger.warn('Mail zur Abrechnung konnte nicht versendet werden', { kind, error: error.message });
+      }
+    }
+  }
+
+  async function withRow(workspaceId, callback) {
+    const mails = [];
+    const result = await inTransaction(db, async client => callback(client, await lockRow(client, workspaceId), mails));
+    await deliver(mails);
+    return result;
+  }
+
+  const syncWorkspace = workspaceId => withRow(workspaceId, (client, row, mails) => syncLocked(client, row, mails));
+
+  /** Gespeicherte Rechnungsanschrift, sonst Vorschlag aus den Firmendaten. */
+  async function billingProfile(client, row) {
+    if (row.billing_profile) return row.billing_profile;
+    const company = (await client.query('SELECT name, address, postal_code, city, country, email FROM company WHERE workspace_id = $1 LIMIT 1', [row.workspace_id])).rows[0];
+    if (!company) return null;
+    return {
+      legalName: company.name || '', contactName: '', billingEmail: company.email || '', vatId: '', addressLine1: company.address || '', addressLine2: '',
+      postalCode: company.postal_code || '', city: company.city || '', countryCode: /^(deutschland|germany|de)$/i.test(company.country || '') ? 'DE' : '', purchaseOrderRef: '',
+    };
+  }
+
+  const customerParams = profile => ({
+    name: profile.legalName,
+    ...(profile.billingEmail ? { email: profile.billingEmail } : {}),
+    address: { line1: profile.addressLine1, line2: profile.addressLine2 || '', postal_code: profile.postalCode, city: profile.city, country: profile.countryCode },
+    invoice_settings: { custom_fields: [
+      ...(profile.vatId ? [{ name: 'USt-IdNr.', value: profile.vatId.slice(0, 30) }] : []),
+      ...(profile.purchaseOrderRef ? [{ name: 'Bestellnummer', value: profile.purchaseOrderRef.slice(0, 30) }] : []),
+    ] },
+  });
+
+  async function assertPlanFits(client, workspaceId, plan) {
+    if (await memberCount(client, workspaceId) > plan.maxMembers) {
+      throw new BillingError(409, 'PLAN_TOO_SMALL', `Der Tarif ${plan.name} ist für ${plan.maxMembers === 1 ? 'eine Person' : `${plan.maxMembers} Nutzer`} gedacht. Bitte entfernen Sie zuerst weitere Mitglieder und offene Einladungen.`);
+    }
+  }
+
+  /** Der Preis bei Stripe muss dem angezeigten entsprechen, sonst wird nicht gebucht. */
+  async function assertPrice(plan) {
+    const price = await stripe.get(`/prices/${encodeURIComponent(plan.stripePriceId)}`);
+    if (price.active !== true || price.unit_amount !== plan.priceCents || price.currency !== 'eur' || price.recurring?.interval !== 'month' || price.recurring?.interval_count !== 1
+      || price.tax_behavior === 'inclusive') {
+      logger.error('Stripe-Preis passt nicht zum Tarif', { planId: plan.id });
+      throw new BillingError(503, 'PLAN_UNAVAILABLE', 'Dieser Tarif ist gerade nicht buchbar. Bitte wenden Sie sich an den Support.');
+    }
+  }
+
+  const requirePlan = planId => {
+    const plan = planById(planId);
+    if (!plan) throw new BillingError(400, 'PLAN_INVALID', 'Bitte einen Tarif auswählen.');
+    return plan;
+  };
+
+  return {
+    config,
+    syncWorkspace,
+
+    async overview(workspaceId, user = {}) {
+      return withRow(workspaceId, async (client, current, mails) => {
+        // Kurz nach dem Bezahlen kann der Webhook noch fehlen: selbst nachsehen.
+        let row = current;
+        if (row.checkout_session_id && !RUNNING.has(row.status)) {
+          try { row = await syncLocked(client, row, mails); } catch (error) { if (!(error instanceof StripeError)) throw error; }
+        }
+        const plan = planById(row.plan_id);
+        const running = RUNNING.has(row.status);
+        const betaRunning = !config.startsAt || now() < config.startsAt;
+        const access = accessOf(row);
+        const freeBeta = !running && betaRunning && access === 'active';
+        return {
+          account: { email: user.email, name: user.name, status: 'active' },
+          subscription: freeBeta
+            ? { planName: 'Beta-Zugang', status: 'active', access: 'active', stripeCustomerConfigured: false }
+            : row.status ? {
+              planId: row.plan_id, planName: plan?.name || null, status: row.status, access, currentPeriodEnd: row.current_period_end,
+              cancelAtPeriodEnd: row.cancel_at_period_end, graceUntil: row.grace_until, stripeCustomerConfigured: Boolean(row.stripe_customer_id),
+            } : null,
+          limits: running && plan ? { maxWorkspaces: null, maxMembers: plan.maxMembers } : null,
+          billingProfile: await billingProfile(client, row),
+          stripeConfigured: true,
+          planChange: running && row.status === 'active' && !row.cancel_at_period_end,
+          testMode: !config.livemode,
+          beta: running
+            ? { eligible: row.discount_percent === BETA_DISCOUNT_PERCENT, discountPercent: row.discount_percent }
+            : { eligible: await discountOpen(client, row), discountPercent: BETA_DISCOUNT_PERCENT },
+        };
+      });
+    },
+
+    plans: () => ({ plans: config.plans.map(plan => ({ ...plan, maxWorkspaces: null, checkoutAvailable: true, netPrice: true })) }),
+
+    async saveProfile(workspaceId, profile) {
+      return withRow(workspaceId, async (client, row) => {
+        if (row.stripe_customer_id) await stripe.post(`/customers/${row.stripe_customer_id}`, customerParams(profile));
+        await client.query('UPDATE workspace_billing SET billing_profile = $2, updated_at = NOW() WHERE workspace_id = $1', [workspaceId, JSON.stringify(profile)]);
+        return { billingProfile: profile };
+      });
+    },
+
+    async checkout(workspaceId, planId, user = {}) {
+      const plan = requirePlan(planId);
+      // Der Kunde wird in einer eigenen Transaktion gemerkt, damit ein Fehler danach keinen zweiten anlegt.
+      await withRow(workspaceId, async (client, row) => {
+        const profile = await billingProfile(client, row);
+        if (!profile || ['legalName', 'addressLine1', 'postalCode', 'city', 'countryCode'].some(field => !profile[field])) {
+          throw new BillingError(409, 'BILLING_PROFILE_REQUIRED', 'Bitte speichern Sie zuerst unten Ihre Rechnungsanschrift.');
+        }
+        if (!config.automaticTax && profile.countryCode !== 'DE') {
+          throw new BillingError(409, 'COUNTRY_NOT_SUPPORTED', 'Die Buchung ist derzeit nur mit einer Rechnungsanschrift in Deutschland möglich. Bitte wenden Sie sich an den Support.');
+        }
+        await assertPlanFits(client, workspaceId, plan);
+        if (row.stripe_customer_id) return;
+        const params = { ...customerParams({ ...profile, billingEmail: profile.billingEmail || user.email }), preferred_locales: ['de'], metadata: { workspace_id: workspaceId } };
+        // Schlüssel samt Inhalt: Nach einer Korrektur der Anschrift würde Stripe denselben Schlüssel ablehnen.
+        const customer = await stripe.post('/customers', params, `so-customer-${createHash('sha256').update(JSON.stringify(params)).digest('hex')}`);
+        await client.query('UPDATE workspace_billing SET stripe_customer_id = $2, billing_profile = COALESCE(billing_profile, $3), updated_at = NOW() WHERE workspace_id = $1', [workspaceId, customer.id, JSON.stringify(profile)]);
+      });
+      await assertPrice(plan);
+      return withRow(workspaceId, async (client, current, mails) => {
+        const row = await syncLocked(client, current, mails);
+        if (RUNNING.has(row.status)) return { running: true };
+        const discount = await discountOpen(client, row);
+        if (discount && !isBetaCoupon(await stripe.get(`/coupons/${encodeURIComponent(config.betaCoupon)}`), config.betaCoupon)) {
+          logger.error('Stripe-Gutschein für Beta-Teilnehmer ist nicht dauerhaft 30 %');
+          throw new BillingError(503, 'BETA_DISCOUNT_UNAVAILABLE', 'Ihr Beta-Rabatt ist gerade nicht verfügbar. Bitte versuchen Sie es später erneut, damit Sie nicht zum vollen Preis buchen.');
+        }
+        // Nur ein offener Bezahlvorgang je Workspace, sonst wären zwei Abos möglich.
+        if (row.checkout_session_id) {
+          const previous = await stripe.get(`/checkout/sessions/${row.checkout_session_id}`);
+          if (previous.status === 'complete' && !previous.subscription) return { running: true };
+          if (previous.status === 'open') await stripe.post(`/checkout/sessions/${previous.id}/expire`);
+        }
+        const base = `${publicAppBaseUrl(env)}/#settings/billing`;
+        const session = await stripe.post('/checkout/sessions', {
+          mode: 'subscription',
+          customer: row.stripe_customer_id,
+          client_reference_id: workspaceId,
+          line_items: [{ price: plan.stripePriceId, quantity: 1, ...(config.automaticTax ? {} : { tax_rates: [config.taxRate] }) }],
+          ...(discount ? { discounts: [{ coupon: config.betaCoupon }] } : {}),
+          ...(config.automaticTax ? { automatic_tax: { enabled: true }, tax_id_collection: { enabled: true }, customer_update: { name: 'auto', address: 'auto' } } : {}),
+          locale: 'de',
+          success_url: `${base}?checkout=success`,
+          cancel_url: `${base}?checkout=cancelled`,
+          metadata: { workspace_id: workspaceId },
+          subscription_data: { metadata: { workspace_id: workspaceId } },
+        });
+        await client.query('UPDATE workspace_billing SET checkout_session_id = $2, updated_at = NOW() WHERE workspace_id = $1', [workspaceId, session.id]);
+        return { url: session.url };
+      }).then(result => {
+        if (result.running) throw new BillingError(409, 'SUBSCRIPTION_EXISTS', 'Für diesen Workspace läuft bereits ein Abo. Bitte laden Sie die Seite neu.');
+        return result;
+      });
+    },
+
+    async portal(workspaceId) {
+      return withRow(workspaceId, async (_client, row) => {
+        if (!row.stripe_customer_id) throw new BillingError(409, 'NO_CUSTOMER', 'Das Kundenportal gibt es ab der ersten Buchung.');
+        const session = await stripe.post('/billing_portal/sessions', { customer: row.stripe_customer_id, configuration: config.portalConfiguration, locale: 'de', return_url: `${publicAppBaseUrl(env)}/#settings/billing` });
+        return { url: session.url };
+      });
+    },
+
+    /**
+     * AGB 4.4: höhere Stufe sofort mit anteiliger Berechnung; niedrigere ohne
+     * Erstattung, der kleinere Preis gilt ab der nächsten Rechnung.
+     */
+    async changePlan(workspaceId, planId) {
+      const plan = requirePlan(planId);
+      await assertPrice(plan);
+      const outcome = await withRow(workspaceId, async (client, current, mails) => {
+        const row = await syncLocked(client, current, mails);
+        if (row.status !== 'active' || row.cancel_at_period_end) return { error: [409, 'PLAN_CHANGE_UNAVAILABLE', 'Der Tarif lässt sich nur bei einem laufenden, bezahlten Abo wechseln.'] };
+        if (row.plan_id === plan.id) return {};
+        await assertPlanFits(client, workspaceId, plan);
+        const upgrade = plan.priceCents > (planById(row.plan_id)?.priceCents ?? 0);
+        const subscription = await stripe.get(`/subscriptions/${row.stripe_subscription_id}`);
+        const updated = await stripe.post(`/subscriptions/${row.stripe_subscription_id}`, {
+          items: [{ id: subscription.items.data[0].id, price: plan.stripePriceId }],
+          ...(upgrade ? { proration_behavior: 'always_invoice', payment_behavior: 'pending_if_incomplete' } : { proration_behavior: 'none' }),
+        });
+        await syncLocked(client, row, mails);
+        return updated.pending_update ? { error: [402, 'PLAN_CHANGE_UNPAID', 'Die Zahlung für den Wechsel hat nicht geklappt. Ihr bisheriger Tarif läuft weiter. Bitte prüfen Sie Ihre Zahlungsart.'] } : {};
+      });
+      if (outcome.error) throw new BillingError(...outcome.error);
+      return { planId: plan.id };
+    },
+
+    async history(workspaceId) {
+      const row = (await db.query('SELECT stripe_customer_id, livemode FROM workspace_billing WHERE workspace_id = $1', [workspaceId])).rows[0];
+      if (!row?.stripe_customer_id || row.livemode !== config.livemode) return { payments: [] };
+      const invoices = await stripe.get('/invoices', { customer: row.stripe_customer_id, limit: 36 });
+      return {
+        payments: (invoices.data || []).filter(invoice => !['draft', 'void'].includes(invoice.status)).map(invoice => ({
+          id: invoice.number || invoice.id,
+          planName: config.plans.find(plan => invoice.lines?.data?.some(line => idOf(line.price) === plan.stripePriceId))?.name || null,
+          amountCents: invoice.total,
+          currency: invoice.currency,
+          status: invoice.status,
+          paidAt: fromUnix(invoice.status_transitions?.paid_at),
+          hostedInvoiceUrl: invoice.hosted_invoice_url,
+          // Offene Rechnungen führen auf die Bezahlseite, nicht auf das PDF.
+          invoicePdf: invoice.status === 'paid' ? invoice.invoice_pdf : null,
+        })),
+      };
+    },
+
+    /** Signaturgeprüftes Ereignis. Fremde Kunden im selben Stripe-Konto werden ignoriert. */
+    async handleEvent(event) {
+      if (event?.livemode !== config.livemode) return { ignored: true };
+      const customerId = idOf(event.data?.object?.customer);
+      if (!customerId) return { ignored: true };
+      const row = (await db.query('SELECT workspace_id FROM workspace_billing WHERE stripe_customer_id = $1', [customerId])).rows[0];
+      if (!row) return { ignored: true };
+      await syncWorkspace(row.workspace_id);
+      return { ignored: false };
+    },
+
+    /** Stündlich: abgelaufene Fristen und Abos, deren letzter Abgleich über einen Tag her ist. */
+    async maintain() {
+      if (!config.enabled) return { checked: 0, failed: 0 };
+      const { rows } = await db.query(`
+        SELECT workspace_id FROM workspace_billing
+        WHERE livemode = $1 AND stripe_subscription_id IS NOT NULL
+          AND ((grace_until <= $2 AND locked_at IS NULL) OR synced_at IS NULL OR synced_at < $2::timestamptz - INTERVAL '1 day')
+        ORDER BY synced_at NULLS FIRST LIMIT 200`, [config.livemode, now()]);
+      let failed = 0;
+      for (const { workspace_id: workspaceId } of rows) {
+        try { await syncWorkspace(workspaceId); } catch (error) {
+          failed += 1;
+          logger.warn('Abgleich der Abrechnung fehlgeschlagen', { workspaceId, code: error.code });
+        }
+      }
+      return { checked: rows.length, failed };
+    },
+
+    /** Höchstzahl der Nutzer aus dem laufenden Abo; ohne Abo (Beta, Self-Hosting) keine Grenze. */
+    async assertMemberSlot(client, workspaceId) {
+      if (!config.enabled) return;
+      const row = (await client.query('SELECT plan_id, status, livemode FROM workspace_billing WHERE workspace_id = $1 FOR UPDATE', [workspaceId])).rows[0];
+      const plan = row && row.livemode === config.livemode && RUNNING.has(row.status) ? planById(row.plan_id) : null;
+      if (!plan || await memberCount(client, workspaceId) < plan.maxMembers) return;
+      throw new BillingError(409, 'MEMBER_LIMIT_REACHED', plan.id === 'solo'
+        ? 'Im Tarif Solo arbeitet eine Person. Wechseln Sie unter Tarif & Abrechnung zu Team, um weitere Nutzer einzuladen.'
+        : `Im Tarif ${plan.name} sind bis zu ${plan.maxMembers} Nutzer enthalten, offene Einladungen zählen mit.`);
+    },
+
+    /** Ein laufendes Abo würde nach dem Löschen weiter abgebucht. */
+    async assertDeletable(client, workspaceId) {
+      if (!config.enabled) return;
+      const row = (await client.query('SELECT status, cancel_at_period_end, livemode FROM workspace_billing WHERE workspace_id = $1 FOR UPDATE', [workspaceId])).rows[0];
+      if (row && row.livemode === config.livemode && RUNNING.has(row.status) && !row.cancel_at_period_end) {
+        throw new BillingError(409, 'SUBSCRIPTION_RUNNING', 'Für diesen Workspace läuft noch ein Abo. Bitte kündigen Sie es zuerst unter Tarif & Abrechnung.');
+      }
+    },
+  };
+}

@@ -127,7 +127,10 @@ export function mapAccountResponse(raw) {
     entitlements,
     billingProfile: mapBillingProfile(data.billingProfile),
     stripeConfigured: Boolean(data.stripeConfigured),
-    // SO-52: Beta-Teilnehmer zahlen später dauerhaft 50 % (vom Control Plane bei Stripe erzwungen).
+    // Abrechnung in der Fachapp (SO-92): Tarifwechsel möglich, Testbetrieb ohne echte Abbuchung.
+    ...(typeof data.planChange === 'boolean' ? { planChange: data.planChange } : {}),
+    ...(data.testMode ? { testMode: true } : {}),
+    // Dauerhafter Rabatt für Beta-Teilnehmer; den Satz nennt die Abrechnung (SO-92: 30 %).
     beta: {
       eligible: Boolean(data.beta?.eligible),
       discountPercent: Number.isInteger(data.beta?.discountPercent) && data.beta.discountPercent > 0 && data.beta.discountPercent <= 100 ? data.beta.discountPercent : 0,
@@ -164,6 +167,7 @@ export function mapPlansResponse(raw) {
         maxWorkspaces: integerOrNull(plan.maxWorkspaces ?? plan.max_workspaces),
         maxMembers: integerOrNull(plan.maxMembers ?? plan.max_members),
         checkoutAvailable: plan.checkoutAvailable !== false,
+        ...(plan.netPrice === true ? { netPrice: true } : {}),
       })),
   };
 }

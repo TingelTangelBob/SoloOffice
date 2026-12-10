@@ -326,6 +326,41 @@ export const systemMails = {
     return { subject: `SoloOffice: Ihr Arbeitsbereich „${workspaceName}“ steht bereit`, ...body };
   },
 
+  /** Zahlung für das SoloOffice-Abo fehlgeschlagen; `graceUntil` ist der letzte Tag mit vollem Zugang. */
+  paymentFailed({ email, link, graceUntil }) {
+    const until = new Date(graceUntil).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
+    const body = renderSystemEmail({
+      title: 'Ihre Zahlung hat nicht geklappt',
+      preheader: `Bitte prüfen Sie Ihre Zahlungsart bis zum ${until}.`,
+      greeting: 'Guten Tag,',
+      paragraphs: [
+        'die letzte Zahlung für Ihr SoloOffice-Abo konnte nicht eingezogen werden. Wir versuchen es in den nächsten Tagen erneut.',
+        `Bitte prüfen Sie Ihre Zahlungsart. Bis zum ${until} arbeiten Sie wie gewohnt weiter. Danach wechselt Ihr Arbeitsbereich in den Lesemodus: Ihre Daten bleiben sichtbar und exportierbar, neue Eingaben sind erst nach der Zahlung wieder möglich.`,
+      ],
+      cta: { label: 'Zahlungsart prüfen', url: link },
+      reason: 'Sie erhalten diese E-Mail, weil unter dieser Adresse ein SoloOffice-Abo abgerechnet wird.',
+      recipient: email,
+    });
+    return { subject: 'SoloOffice: Ihre Zahlung hat nicht geklappt', ...body };
+  },
+
+  /** Arbeitsbereich ist im Lesemodus: Zahlung offen oder (`ended`) Abo beendet. */
+  billingLocked({ email, link, ended = false }) {
+    const body = renderSystemEmail({
+      title: 'Ihr Arbeitsbereich ist im Lesemodus',
+      preheader: 'Ihre Daten bleiben sichtbar und exportierbar.',
+      greeting: 'Guten Tag,',
+      paragraphs: [
+        ended ? 'Ihr SoloOffice-Abo ist beendet.' : 'für Ihr SoloOffice-Abo ist weiterhin eine Zahlung offen.',
+        `Ihr Arbeitsbereich ist deshalb jetzt im Lesemodus. Alle Daten bleiben sichtbar und lassen sich exportieren. ${ended ? 'Sobald Sie wieder einen Tarif buchen, können Sie weiterarbeiten.' : 'Sobald die Zahlung eingegangen ist, geben wir ihn automatisch wieder frei.'}`,
+      ],
+      cta: { label: 'Tarif & Abrechnung öffnen', url: link },
+      reason: 'Sie erhalten diese E-Mail, weil unter dieser Adresse ein SoloOffice-Abo abgerechnet wird.',
+      recipient: email,
+    });
+    return { subject: 'SoloOffice: Ihr Arbeitsbereich ist im Lesemodus', ...body };
+  },
+
   /**
    * Tägliche Wiedervorlage aus den Benachrichtigungs-Einstellungen.
    * @param {{email: string, name?: string, workspaceName: string, appUrl: string, sections: object[], settingsUrl: string}} input

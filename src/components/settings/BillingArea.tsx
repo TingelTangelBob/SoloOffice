@@ -5,9 +5,10 @@ import { SettingsCard, SettingsField } from './SettingsUi';
 import { settingsInputClass } from './settingsStyles';
 import { Notice } from '../Notice';
 import { SkeletonBlock } from '../TableSkeleton';
-import { apiService } from '../../services/api';
+import { ApiResponseError, apiService } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useCompany } from '../../context/CompanyContext';
+import { useFeedback } from '../../context/FeedbackContext';
 import { useAccountBillingStatus } from '../../hooks/useAccountBilling';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import {
@@ -56,6 +57,7 @@ function errorText(error: unknown, fallback: string): string {
 export function BillingArea() {
   const { workspace } = useAuth();
   const { company } = useCompany();
+  const { confirm, notify } = useFeedback();
   const status = useAccountBillingStatus(workspace?.id);
   const locale = company.locale || 'de-DE';
   const money = (cents: number | null, currency: string) => (cents === null ? '' : formatCurrency(cents / 100, locale, company.numberFormat, currency));
@@ -74,6 +76,7 @@ export function BillingArea() {
   const [pollTimedOut, setPollTimedOut] = useState(false);
 
   const [redirecting, setRedirecting] = useState(false);
+  const [changingPlan, setChangingPlan] = useState(false);
   const [actionError, setActionError] = useState('');
 
   const [profile, setProfile] = useState<AccountBillingProfile>(EMPTY_PROFILE);
@@ -153,22 +156,8 @@ export function BillingArea() {
     return () => { stopped = true; window.clearInterval(timer); };
   }, [checkoutReturn, overviewReady, loadOverview]);
 
-  const goToStripe = async (start: () => Promise<{ url: string }>) => {
-    if (redirecting) return;
-    setActionError('');
-    setRedirecting(true);
-    try {
-      const { url } = await start();
-      window.location.assign(url);
-    } catch (error) {
-      setRedirecting(false);
-      setActionError(errorText(error, 'Die Weiterleitung zum Zahlungsanbieter ist gerade nicht möglich.'));
-    }
-  };
-
-  const saveProfile = async (event: FormEvent) => {
-    event.preventDefault();
-    if (profileSaving) return;
+  /** Prüft die Rechnungsanschrift, markiert Fehler und springt zum ersten betroffenen Feld. */
+  const validateProfile = (): boolean => {
     const errors: Record<string, string> = {};
     if (!profile.legalName.trim()) errors.legalName = 'Bitte Name oder Firma angeben.';
     if (!profile.addressLine1.trim()) errors.addressLine1 = 'Bitte Straße und Hausnummer angeben.';
@@ -180,8 +169,56 @@ export function BillingArea() {
     if (Object.keys(errors).length) {
       setProfileMessage({ type: 'error', text: 'Bitte prüfen Sie die markierten Felder.' });
       document.getElementById(`billing-${Object.keys(errors)[0]}`)?.focus();
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const goToStripe = async (start: () => Promise<{ url: string }>) => {
+    if (redirecting) return;
+    setActionError('');
+    setRedirecting(true);
+    try {
+      const { url } = await start();
+      window.location.assign(url);
+    } catch (error) {
+      setRedirecting(false);
+      // Die Anschrift steht weiter unten: dort die fehlenden Felder zeigen statt nur oben zu melden.
+      if (error instanceof ApiResponseError && error.code === 'BILLING_PROFILE_REQUIRED' && !validateProfile()) {
+        setProfileMessage({ type: 'error', text: 'Für die Buchung fehlt noch Ihre Rechnungsanschrift. Bitte ergänzen und speichern Sie die markierten Felder.' });
+        return;
+      }
+      setActionError(errorText(error, 'Die Weiterleitung zum Zahlungsanbieter ist gerade nicht möglich.'));
+    }
+  };
+
+  const changePlan = async (plan: AccountPlan, upgrade: boolean) => {
+    if (redirecting || changingPlan) return;
+    const accepted = await confirm({
+      title: `Zu ${plan.name} wechseln`,
+      message: upgrade
+        ? `${plan.name} gilt sofort. Den Aufpreis für den laufenden Monat buchen wir jetzt anteilig ab.`
+        : `${plan.name} gilt sofort, der niedrigere Preis ab der nächsten Rechnung. Für den laufenden Monat gibt es keine Erstattung.`,
+      confirmText: 'Tarif wechseln',
+    });
+    if (!accepted) return;
+    setActionError('');
+    setChangingPlan(true);
+    try {
+      await apiService.changeAccountPlan(plan.id);
+      notify({ variant: 'success', message: `Sie nutzen jetzt ${plan.name}.` });
+      await loadAll();
+    } catch (error) {
+      setActionError(errorText(error, 'Der Tarif konnte nicht gewechselt werden.'));
+    } finally {
+      setChangingPlan(false);
+    }
+  };
+
+  const saveProfile = async (event: FormEvent) => {
+    event.preventDefault();
+    if (profileSaving) return;
+    if (!validateProfile()) return;
     setProfileSaving(true);
     setProfileMessage(null);
     try {
@@ -266,6 +303,15 @@ export function BillingArea() {
   const canCheckout = stripeReady && (!running || betaFree) && kind !== 'suspended';
   const showPortal = stripeReady && Boolean(subscription?.hasStripeCustomer);
   const bookablePlans = (plans ?? []).filter(plan => plan.checkoutAvailable);
+  const currentPlan = (plans ?? []).find(plan => plan.id === subscription?.planId);
+  const otherPlans = overview.planChange && currentPlan ? bookablePlans.filter(plan => plan.id !== currentPlan.id) : [];
+  const perInterval = (plan: AccountPlan) => `pro ${formatInterval(plan.interval)}${plan.netPrice ? ' zzgl. USt.' : ''}`;
+  const planPrice = (plan: AccountPlan) => plan.priceCents !== null && (betaPercent > 0 ? (
+    <p className="text-sm text-gray-800">
+      {money(Math.round(plan.priceCents * (100 - betaPercent) / 100), plan.currency)} {perInterval(plan)}{' '}
+      <span className="text-gray-500">(statt <s>{money(plan.priceCents, plan.currency)}</s>, dauerhaft −{betaPercent} % Beta-Rabatt)</span>
+    </p>
+  ) : <p className="text-sm text-gray-800">{money(plan.priceCents, plan.currency)} {perInterval(plan)}</p>);
 
   const portalButton = (label: string, primary = false) => (
     <button
@@ -280,6 +326,7 @@ export function BillingArea() {
 
   return (
     <>
+      {overview.testMode && <Notice variant="info" title="Testmodus">Buchungen laufen gerade über die Testumgebung von Stripe. Es wird nichts abgebucht.</Notice>}
       {checkoutReturn === 'cancelled' && (
         <Notice variant="info" icon={AlertTriangle} onDismiss={() => setCheckoutReturn(null)}>Der Bezahlvorgang wurde abgebrochen. Es wurde nichts berechnet.</Notice>
       )}
@@ -338,7 +385,7 @@ export function BillingArea() {
         {betaPercent > 0 && (
           <p className="mt-2 text-sm text-gray-600">
             {betaFree ? 'Sie nutzen SoloOffice kostenlos in der Beta. ' : ''}
-            Als Beta-Teilnehmer erhalten Sie dauerhaft {betaPercent} % Rabatt auf Ihren Tarif.
+            Als Beta-Teilnehmer erhalten Sie dauerhaft {betaPercent} % Rabatt auf Ihren Tarif, solange Ihr Abo läuft.
           </p>
         )}
 
@@ -364,7 +411,7 @@ export function BillingArea() {
           title={canCheckout ? 'Tarif wählen' : 'Zahlungsart & Rechnungen'}
           description={canCheckout
             ? 'Die Bezahlung läuft über unseren Zahlungsanbieter Stripe.'
-            : 'Zahlungsart ändern, Rechnungen laden, Tarif wechseln oder kündigen: Das erledigen Sie im Kundenportal von Stripe.'}
+            : `Zahlungsart ändern, Rechnungen laden${overview.planChange === undefined ? ', Tarif wechseln' : ''} oder kündigen: Das erledigen Sie im Kundenportal von Stripe.`}
         >
           {canCheckout ? (
             plansError ? (
@@ -379,12 +426,7 @@ export function BillingArea() {
                   <li key={plan.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-gray-200 p-4">
                     <p className="font-semibold text-gray-900">{plan.name}</p>
                     {plan.description && <p className="text-sm text-gray-600">{plan.description}</p>}
-                    {plan.priceCents !== null && (betaPercent > 0 ? (
-                      <p className="text-sm text-gray-800">
-                        {money(Math.round(plan.priceCents * (100 - betaPercent) / 100), plan.currency)} pro {formatInterval(plan.interval)}{' '}
-                        <span className="text-gray-500">(statt <s>{money(plan.priceCents, plan.currency)}</s>, dauerhaft −{betaPercent} % Beta-Rabatt)</span>
-                      </p>
-                    ) : <p className="text-sm text-gray-800">{money(plan.priceCents, plan.currency)} pro {formatInterval(plan.interval)}</p>)}
+                    {planPrice(plan)}
                     <button
                       type="button"
                       onClick={() => void goToStripe(() => apiService.startAccountCheckout(plan.id))}
@@ -403,6 +445,28 @@ export function BillingArea() {
           ) : (
             <p className="text-sm text-gray-600">Für Ihr Konto gibt es noch kein Kundenportal. Es wird mit der ersten Zahlung angelegt.</p>
           )}
+        </SettingsCard>
+      )}
+
+      {otherPlans.length > 0 && (
+        <SettingsCard sectionId="tarifwechsel" icon={RefreshCw} title="Tarif wechseln">
+          <ul className="grid gap-3 md:grid-cols-2" aria-label="Andere Tarife">
+            {otherPlans.map(plan => (
+              <li key={plan.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-gray-200 p-4">
+                <p className="font-semibold text-gray-900">{plan.name}</p>
+                {plan.description && <p className="text-sm text-gray-600">{plan.description}</p>}
+                {planPrice(plan)}
+                <button
+                  type="button"
+                  onClick={() => void changePlan(plan, (plan.priceCents ?? 0) > (currentPlan?.priceCents ?? 0))}
+                  disabled={changingPlan || redirecting}
+                  className="btn-secondary mt-auto inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {changingPlan && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}Zu {plan.name} wechseln
+                </button>
+              </li>
+            ))}
+          </ul>
         </SettingsCard>
       )}
 
@@ -430,7 +494,7 @@ export function BillingArea() {
                     <span className={`status-badge inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${PAYMENT_TONE[state.tone]}`}>{state.label}</span>
                     {(payment.invoiceUrl || payment.invoicePdfUrl) && (
                       <a href={(payment.invoicePdfUrl || payment.invoiceUrl) as string} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 font-medium text-primary-custom hover:underline">
-                        <FileText className="h-4 w-4" aria-hidden="true" />Rechnung<span className="sr-only"> vom {day(payment.paidAt)} öffnen</span><ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        <FileText className="h-4 w-4" aria-hidden="true" />{payment.status === 'open' ? 'Jetzt bezahlen' : 'Rechnung'}{payment.paidAt && <span className="sr-only"> vom {day(payment.paidAt)} öffnen</span>}<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
                     )}
                   </div>

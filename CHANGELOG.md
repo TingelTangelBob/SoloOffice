@@ -6,6 +6,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Tarif & Abrechnung: Solo und Team lassen sich im gehosteten Betrieb direkt in der App über Stripe buchen und wechseln, vorerst im Testmodus. Beta-Teilnehmer zahlen dauerhaft 30 % weniger. Bleibt eine Zahlung 14 Tage offen, wechselt der Arbeitsbereich in den Lesemodus und wird nach der Zahlung automatisch frei (SO-92). Für Self-Hosting ändert sich nichts.
 - Betrieb: Der gehostete Betrieb ist mit `SOLOOFFICE_HOSTED=true` gekennzeichnet (fest in `docker-compose.saas.yml`). Registrierung auf Einladung, gesperrte Mailserver im internen Netz und die übrigen Regeln gelten damit auch ohne Control Plane (SO-89). Für Self-Hosting ändert sich nichts.
 
 ## v1.0.0-beta.1.13 – Korrekturen bei Backup, Rechnung aus Auftrag und Auswertungen (10. Dezember 2026)

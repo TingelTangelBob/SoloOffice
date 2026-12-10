@@ -9,8 +9,11 @@ import {
   mapReferralLinkResponse,
   validateBillingProfileInput,
 } from '../services/accountMapping.js';
+import { BillingError, createBillingService } from '../services/billing.js';
+import { StripeError } from '../services/stripeClient.js';
 import { persistentRateLimit } from '../middleware/rateLimit.js';
 import { pool } from '../database.js';
+import logger from '../utils/logger.js';
 import { hostedInstance } from '../utils/signupConfig.js';
 
 /**
@@ -27,6 +30,10 @@ import { hostedInstance } from '../utils/signupConfig.js';
  * und alle Konto-Aktionen antworten 409 `BILLING_PENDING` mit einem
  * verständlichen Text, ohne das Control Plane zu fragen. Gleiches gilt im
  * gehosteten Betrieb ganz ohne Control Plane.
+ *
+ * Ist Stripe in der Fachapp eingerichtet (SO-92, utils/billingConfig.js),
+ * übernimmt services/billing.js genau diese Workspaces. Bestehende Konten im
+ * Control Plane bleiben dort, solange er angebunden ist.
  */
 
 const OWNER_ONLY_MESSAGE = 'Tarif und Abrechnung kann nur der Eigentümer des Workspace verwalten.';
@@ -60,6 +67,11 @@ function billingPendingResponse(res) {
 function handleError(res, error, next) {
   // Das Control Plane kennt den Workspace nicht: wie ein lokal angelegter behandeln.
   if (error instanceof ControlPlaneClientError && error.code === 'WORKSPACE_NOT_BOUND') return billingPendingResponse(res);
+  if (error instanceof BillingError) return res.status(error.status).json({ error: error.message, code: error.code });
+  if (error instanceof StripeError) {
+    logger.warn('Stripe-Anfrage fehlgeschlagen', { code: error.code, status: error.stripeStatus, error: error.message });
+    return res.status(502).json({ error: 'Der Zahlungsanbieter ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.', code: 'STRIPE_UNAVAILABLE' });
+  }
   if (error instanceof ControlPlaneClientError) return res.status(error.status).json({ error: error.message, code: error.code });
   return next(error);
 }
@@ -78,6 +90,7 @@ export function createAccountRouter({
   }),
   env = process.env,
   isLocalWorkspace = isLocallyRegisteredWorkspace,
+  billing = createBillingService({ env }),
 } = {}) {
   const router = express.Router();
   router.use(limiter);
@@ -92,7 +105,7 @@ export function createAccountRouter({
     try {
       const configuration = controlPlaneClientConfiguration(env);
       const isOwner = req.auth?.role === 'owner';
-      if (await billingPending(req)) return res.json({ available: true, canManage: isOwner, billingPending: true });
+      if (await billingPending(req)) return res.json({ available: true, canManage: isOwner, ...(billing.config.enabled ? {} : { billingPending: true }) });
       return res.json({
         available: configuration.enabled,
         canManage: configuration.enabled && isOwner,
@@ -106,13 +119,27 @@ export function createAccountRouter({
   router.use(requireOwner);
   router.use(async (req, res, next) => {
     try {
-      return (await billingPending(req)) ? billingPendingResponse(res) : next();
+      req.localBilling = await billingPending(req);
+      return req.localBilling && !billing.config.enabled ? billingPendingResponse(res) : next();
     } catch (error) {
       return next(error);
     }
   });
 
-  const call = (action, req, extra) => callAccountAction(action, relayContext(req), extra, { env });
+  const call = (action, req, extra = {}) => {
+    if (!req.localBilling) return callAccountAction(action, relayContext(req), extra, { env });
+    const { workspaceId } = req.auth;
+    const { requester } = relayContext(req);
+    switch (action) {
+      case 'account/get': return billing.overview(workspaceId, requester);
+      case 'account/billing-profile': return billing.saveProfile(workspaceId, extra.billingProfile);
+      case 'plans/list': return billing.plans();
+      case 'billing/checkout': return billing.checkout(workspaceId, extra.planId, requester);
+      case 'billing/portal': return billing.portal(workspaceId);
+      case 'billing/history': return billing.history(workspaceId);
+      default: throw new BillingError(404, 'NOT_AVAILABLE', 'Diese Funktion ist nicht verfügbar.');
+    }
+  };
 
   router.get('/', async (req, res, next) => {
     try {
@@ -148,6 +175,18 @@ export function createAccountRouter({
       const redirect = mapRedirectResponse(await call('billing/checkout', req, { planId }), env);
       if (!redirect) return res.status(502).json({ error: BAD_REDIRECT_MESSAGE, code: 'REDIRECT_URL_REJECTED' });
       return res.json(redirect);
+    } catch (error) {
+      return handleError(res, error, next);
+    }
+  });
+
+  // Tarifwechsel nur bei Abrechnung in der Fachapp; Konten im Control Plane wechseln im Kundenportal.
+  router.post('/plan', async (req, res, next) => {
+    const planId = typeof req.body?.planId === 'string' ? req.body.planId.trim() : '';
+    if (!PLAN_ID_PATTERN.test(planId)) return res.status(400).json({ error: 'Bitte einen Tarif auswählen.', code: 'PLAN_INVALID' });
+    if (!req.localBilling) return res.status(409).json({ error: 'Den Tarif wechseln Sie im Kundenportal.', code: 'PLAN_CHANGE_IN_PORTAL' });
+    try {
+      return res.json(await billing.changePlan(req.auth.workspaceId, planId));
     } catch (error) {
       return handleError(res, error, next);
     }

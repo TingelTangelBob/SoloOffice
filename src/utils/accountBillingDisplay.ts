@@ -36,8 +36,9 @@ export function activePeriodText(subscription: Pick<AccountSubscription, 'hasStr
   return subscription.hasStripeCustomer ? `Verlängert sich am ${formattedDay}.` : `Zugang bis ${formattedDay}.`;
 }
 
-/** Abo ist bezahlt und nutzbar; Ziel der Nachfrage nach dem Checkout. */
+/** Abo ist bezahlt und nutzbar; Ziel der Nachfrage nach dem Checkout. Der kostenlose Beta-Zugang zählt nicht. */
 export function isSubscriptionConfirmed(subscription: AccountSubscription | null | undefined): boolean {
+  if (!subscription?.hasStripeCustomer) return false;
   const kind = subscriptionKind(subscription);
   return kind === 'active' || kind === 'trial' || kind === 'cancelling';
 }

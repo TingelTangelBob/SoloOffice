@@ -1,0 +1,58 @@
+# Abrechnung über Stripe in der Fachapp
+
+Gilt nur für den gehosteten Betrieb. Ohne Stripe-Angaben zeigt „Tarif & Abrechnung“
+weiter „Abrechnung folgt“. Ein Abo gehört zu genau einem Workspace.
+
+## Regeln (AGB 4 bis 6)
+
+| Thema | Verhalten |
+| --- | --- |
+| Tarife | Solo 6 € (1 Nutzer), Team 12 € (bis 5 Nutzer), je Monat netto |
+| Beta-Rabatt | dauerhaft 30 %, wenn Workspace oder Beta-Anfrage vor `HOSTED_START_AT` entstanden ist und bis drei Monate danach gebucht wird. Verfällt mit dem Ende des Vertrags |
+| Höherer Tarif | sofort, anteilige Abbuchung. Schlägt sie fehl, bleibt der alte Tarif |
+| Niedrigerer Tarif | sofort, kleinerer Preis ab der nächsten Rechnung, nur bei passender Nutzerzahl |
+| Zahlungsausfall | Mail an den Kunden, 14 Tage nach Fälligkeit Lesemodus, nach Zahlung automatisch frei |
+| Kündigung | im Kundenportal zum Monatsende, danach Lesemodus. Vor `HOSTED_START_AT` bleibt der kostenlose Beta-Zugang |
+| Löschen | erst nach der Kündigung, sonst würde weiter abgebucht |
+
+Sperren des Betreibers hebt die Abrechnung nie auf. Entsperrt der Betreiber von Hand,
+sperrt sie denselben Ausfall nicht erneut.
+
+Stripe ist die Quelle der Wahrheit. Jede Meldung an `/api/stripe/webhook` löst nur einen
+frischen Abgleich aus; zusätzlich gleicht ein stündlicher Lauf fällige Fristen und alle
+Abos ab, deren Stand älter als ein Tag ist.
+
+## Testmodus einrichten
+
+1. Datei mit `STRIPE_SECRET_KEY=` anlegen (nur für den Besitzer lesbar) und den
+   Testschlüssel `sk_test_…` selbst eintragen. Nicht in Chat, Commit oder Log kopieren.
+2. Einrichten. Das Skript prüft oder legt an: Preise, Gutschein, Steuersatz, Kundenportal
+   und mit Adresse auch den Webhook. Die Kennungen landen in derselben Datei.
+
+   ```bash
+   node backend/scripts/stripeSetup.js <datei> --webhook-url https://<app>/api/stripe/webhook
+   ```
+
+3. Werte in die Umgebung der Instanz übernehmen und das Backend neu starten. Fehlt
+   etwas, warnt das Log mit „Stripe-Abrechnung bleibt aus“ und dem Grund. Läuft sie, zeigt
+   „Tarif & Abrechnung“ die Tarife und den Hinweis „Testmodus“.
+4. Im Stripe-Dashboard unter Abrechnung die Wiederholversuche auf mindestens 14 Tage stellen
+   und nach dem letzten Versuch das Abo auf „unbezahlt“ lassen. Wird es stattdessen beendet,
+   muss der Kunde neu buchen und verliert den Beta-Rabatt.
+
+In der Sandbox gibt es Solo `price_1UbzcN2RrP3lMUBjr3cVz7Oe` und Team
+`price_1UbzcO2RrP3lMUBj7vODB5Ko`. Der frühere Gutschein über 50 % wird nicht verwendet.
+
+## Livebetrieb
+
+Erst nach ausdrücklicher Freigabe: Live-Schlüssel, Lauf des Skripts mit `--live`,
+`STRIPE_LIVE_ENABLED=true` und `HOSTED_START_AT`. Testabos gelten danach nicht mehr.
+
+## Offen
+
+- Die Website nennt für Team mehrere Mandanten. Ein Abo deckt heute einen Workspace ab.
+- Was mit Beta-Workspaces ohne Buchung nach dem Start passiert, ist nicht festgelegt. Sie
+  werden nicht gesperrt.
+- AGB 4.4 sieht den Wechsel in einen niedrigeren Tarif zum nächsten Zeitraum vor. Heute gelten
+  dessen Grenzen sofort, nur der Preis ändert sich erst mit der nächsten Rechnung.
+- Ohne Stripe Tax sind nur Rechnungsanschriften in Deutschland buchbar.

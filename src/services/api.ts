@@ -280,6 +280,10 @@ class ApiService {
     return this.request<{ url: string }>('/account/checkout', { method: 'POST', body: JSON.stringify({ planId }) });
   }
 
+  async changeAccountPlan(planId: string): Promise<{ planId: string }> {
+    return this.request<{ planId: string }>('/account/plan', { method: 'POST', body: JSON.stringify({ planId }) });
+  }
+
   async createReferralLink(): Promise<{ url: string; createdAt: string | null }> {
     return this.request<{ url: string; createdAt: string | null }>('/account/referrals', { method: 'POST', body: '{}' });
   }
