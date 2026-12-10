@@ -125,7 +125,7 @@ SoloOffice speichert je Verbindung und `externalId` einen Hash des Inhalts.
 |---|---|---|
 | `400` | Anfrage nicht lesbar | Nicht wiederholen, anzeigen |
 | `401` | Schlüssel fehlt, falsch oder gesperrt | Anhalten, anzeigen |
-| `403` | Erweiterung aus oder Workspace gesperrt | Anhalten, anzeigen |
+| `403` | Erweiterung aus, nicht gebucht oder Workspace gesperrt | Anhalten, anzeigen |
 | `404` | Rechnung gibt es in dieser Verbindung nicht | Anzeigen |
 | `409` | Gleiche ID, anderer Inhalt | Nicht wiederholen, anzeigen |
 | `422` | Fachlich nicht möglich, mit Code und Feld, z. B. `company_incomplete`, `total_mismatch`, `vat_not_supported` | Ursache beheben, dann erneut |
@@ -151,7 +151,7 @@ SoloOffice speichert je Verbindung und `externalId` einen Hash des Inhalts.
 | Gutschrift | Eigener Beleg mit Bezug zur Rechnung | Obergrenze je Rechnung und Zeile |
 | PDF | jsPDF im Frontend (`src/utils/pdfGenerator.ts`) | Erzeugung auf dem Server mit demselben Aussehen |
 | Mail | Versand im Backend, PDF kommt aber vom Browser | Warteschlange mit Wiederholung, Kontingent für Shopmails |
-| Erweiterungen | Katalog, Schalter je Workspace, `requireExtension` | Eintrag `shopConnection` |
+| Erweiterungen | Katalog, Schalter je Workspace, `requireExtension` | Eintrag `shopConnection`, Freischaltung als Zusatzfunktion |
 | Zugang | Nur Sitzung; Dashboard-Listener ist ein anderer Zweck | Schlüssel je Verbindung, eigener Router vor `csrfProtection` und `requireAuth` |
 
 **Größtes Einzelstück ist das PDF auf dem Server.** Empfehlung: den vorhandenen jsPDF-Code in ein gemeinsames Modul ziehen, kein zweites Layout mit `pdfkit`. Die Frontend-Tests führen echtes jsPDF schon außerhalb des Browsers aus; Bilder brauchen dort einen eigenen Decoder. Vorab mit Logo, langen Positionen und allen Vorlagen erproben.
@@ -190,13 +190,34 @@ Ob Zahltag, Gutschrift beim Zahlungsdienst oder Auszahlung der maßgebliche Tag 
 - **Rechnungsliste:** Herkunft und Bestellnummer sichtbar, Filter „Shop“.
 - **Fehlgeschlagene Mail:** Hinweis in SoloOffice mit „Erneut senden“.
 
-## 8. Bauabschnitte
+## 8. Preis und Freischaltung
+
+Die Shop-Anbindung wird im gehosteten Angebot eine **kostenpflichtige Zusatzfunktion** zum normalen Tarif. Beim Selbsthosten bleibt sie kostenlos enthalten. Der Code ist AGPL; bezahlt wird der Betrieb, nicht die Lizenz.
+
+- **Ein Preis je Workspace und Monat**, unabhängig vom Umsatz. Höhe offen, siehe Abschnitt 10.
+- **Dieselbe Regel für spätere Anbindungen:** Das offene Format und fertige Übersetzer (WooCommerce, Shopify) gehören zu einer Zusatzfunktion, nicht zu mehreren.
+- **Einzeln buchbar**, nicht an einen größeren Tarif gebunden.
+
+Technisch fehlt dafür etwas: Der Erweiterungskatalog kennt nur `free` und `pro`. Der Tarif wird zwar abgefragt (`req.auth.workspace.plan`), im Backend aber nirgends gesetzt, es gilt immer `free`. Mit `requiredPlan: 'pro'` wäre die Erweiterung also für alle gesperrt, auch beim Selbsthosten.
+
+Nötig ist deshalb:
+
+- Katalogfeld `billing: 'included' | 'addon'`
+- Freischaltung je Workspace und Erweiterung mit Herkunft, Beginn und Ende; gesetzt nur über einen vertrauenswürdigen Serverweg, nie durch den Nutzer oder eine Wiederherstellung
+- Selbsthosten: Zusatzfunktionen sind ohne Freischaltung verfügbar
+- Freischaltung ohne Zahlung für den eigenen Shop und Testkunden
+
+**Nach Kündigung** nimmt die Schnittstelle bis zum Ende des bezahlten Zeitraums normal an. Danach gibt es keine neuen Rechnungen (`403`, Code `addon_inactive`). Vorhandene Rechnungen und PDFs bleiben lesbar, und **Gutschriften zu bestehenden Rechnungen bleiben möglich**. Auch der Export bleibt.
+
+Bezahlvorgang und Abrechnung sind nicht Teil dieses Plans. Sie folgen mit dem Tarifmodell des gehosteten Angebots. Die erste Fassung braucht nur die Freischaltung.
+
+## 9. Bauabschnitte
 
 | Schritt | Inhalt | Fertig, wenn |
 |---|---|---|
 | A | PDF auf dem Server, gespeichert mit Prüfsumme | Server und Browser liefern für die Testfälle dasselbe Dokument |
 | B | Warteschlange und Mailversand | Neustart und Mailausfall führen weder zu verlorenen Aufträgen noch zu neuen Rechnungen |
-| C | Verbindungen, Schlüssel, Rechte | Integrationstest belegt die Trennung zwischen zwei Workspaces und zwei Verbindungen |
+| C | Verbindungen, Schlüssel, Rechte, Freischaltung | Integrationstest belegt die Trennung zwischen zwei Workspaces und zwei Verbindungen |
 | D | `shop/v1` für Rechnungen | Zehn gleichzeitige gleiche Anfragen ergeben eine Rechnung |
 | E | Gutschriften mit Obergrenze | Summe aller Gutschriften kann die Rechnung nie übersteigen |
 | F | Oberfläche, Demo, Backup, OpenAPI-Beschreibung | Ein fremder Entwickler kann nur mit der Anleitung anbinden |
@@ -206,13 +227,14 @@ Bis nach G bleibt die Erweiterung für andere unsichtbar. Vor der Freigabe für 
 
 **Mailversand:** Bricht die Verbindung zum Mailserver genau nach der Annahme ab, lässt sich eine doppelte Mail nicht völlig ausschließen. Sie enthält dann dieselbe Rechnung. Unklare Fälle werden angezeigt und nicht automatisch wiederholt.
 
-## 9. Offene Entscheidungen
+## 10. Offene Entscheidungen
 
 **Produkt**
 
 1. Rechnung beim Versand (Vorschlag) oder schon bei Zahlung?
 2. Gemeinsamer Nummernkreis mit anderen Rechnungen (Vorschlag, weil vorhanden) oder eigener für den Shop?
 3. EÜR-Quelle: Zahlungsimport (Vorschlag) oder Shop?
+4. Preis der Zusatzfunktion im gehosteten Angebot
 
 **Steuerberater**
 
