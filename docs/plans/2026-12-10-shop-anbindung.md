@@ -169,6 +169,7 @@ Alle mit Workspace-RLS, Backup, Wiederherstellung, Löschung des Workspace und D
 **Nummernkreise:** Ein Workspace kann mehrere benannte Nummernkreise führen, zum Beispiel für Shop, App und Dienstleistungen. Das ist eine allgemeine Funktion von SoloOffice und nicht an die Shop-Anbindung gebunden.
 
 - Jeder Kreis hat Name, Muster für Rechnungen, Muster für Gutschriften, Startnummer je Jahr und eigenen Zähler. Neue Tabelle `number_series`.
+- Jede Rechnung und Gutschrift speichert ihren Kreis, und gezählt wird nur darin. Heute zählt `generateInvoiceNumber` über `legacyCounter` auch Nummern mit anderem Muster mit; `SHOP-2026-050` würde den Standardkreis auf 051 ziehen. Auch gelöschte Entwürfe in `invoice_history` brauchen die Zuordnung.
 - Das bisherige Muster wird zum Standardkreis. Vorhandene Nummern ändern sich nicht.
 - Jede Verbindung ist fest einem Kreis zugeordnet. Bei Rechnungen von Hand ist der Kreis wählbar, vorbelegt ist der Standardkreis.
 - Muster müssen sich eindeutig unterscheiden, etwa durch das Kürzel am Anfang. Jede Nummer bleibt im ganzen Workspace einmalig (`invoices_workspace_number_idx`).
