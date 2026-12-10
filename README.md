@@ -22,7 +22,7 @@
 </picture>
 
 > [!NOTE]
-> SoloOffice ist eine **Beta** (aktuell v1.0.0-beta.1.10). Selbst hosten geht sofort und ohne Registrierung; das gehostete Angebot läuft als geschlossene Beta per [Einladung](https://solooffice.de/einladung/). Wer heute einsteigt, sollte Backups machen und mit Fehlern rechnen. SoloOffice ersetzt keine Steuer-, Rechts- oder Datenschutzberatung.
+> SoloOffice ist eine **Beta** (aktueller Stand unter [Releases](https://github.com/TingelTangelBob/SoloOffice/releases)). Selbst hosten geht sofort und ohne Registrierung; das gehostete Angebot läuft als geschlossene Beta per [Einladung](https://solooffice.de/einladung/). Wer heute einsteigt, sollte Backups machen und mit Fehlern rechnen. SoloOffice ersetzt keine Steuer-, Rechts- oder Datenschutzberatung.
 
 ## Warum SoloOffice
 
