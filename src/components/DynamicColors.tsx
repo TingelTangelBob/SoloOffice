@@ -456,6 +456,15 @@ export function DynamicColors() {
         #app-shell[data-theme="dark"] .bg-white {
           background-color: #141416 !important;
         }
+        /* Karten, die erst ab sm eine Fläche haben (mobil transparent). */
+        @media (min-width: 640px) {
+          #app-shell[data-theme="dark"] .sm\\:bg-white {
+            background-color: #141416 !important;
+          }
+          #app-shell[data-theme="dark"] .sm\\:border-gray-200 {
+            border-color: #2f2f34 !important;
+          }
+        }
         /* Weiße Aktionsflächen sind im Dunkelmodus genauso ruhig wie die
            übrigen Bedienelemente. Karten und Dialogflächen behalten dagegen
            ihr bewusst helleres Oberflächen-Token. */

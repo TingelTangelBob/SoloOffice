@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.12",
+      "version": "1.0.0-beta.1.12",
+      "title": "Neu in Version 1.0.0-beta.1.12",
+      "body": "- Formulare: Einheiten wie „€“, „%“ oder „€ / h“ stehen direkt im Eingabefeld, und die Dialoge sind einheitlich aufgebaut.\n- Positionen: Vorlagen sind nach Dienstleistungen, Produkten und Material sortiert. Bestehende Vorlagen stehen unter „Material“ und lassen sich dort umstellen.\n- Belege: Fotos lassen sich vor dem Hochladen verkleinern.\n- EÜR: Die Monatsübersicht ist auf dem Smartphone kompakter.\n- Dunkelmodus: „Grundinformationen“ in „Neue Rechnung“ ist wieder lesbar.",
+      "released_at": "2026-12-10T07:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.11",
       "version": "1.0.0-beta.1.11",
       "title": "Neu in Version 1.0.0-beta.1.11",

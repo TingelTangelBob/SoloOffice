@@ -1,6 +1,6 @@
 {
   "name": "solooffice-backend",
-  "version": "1.0.0-beta.1.11",
+  "version": "1.0.0-beta.1.12",
   "description": "Backend for SoloOffice",
   "main": "server.js",
   "type": "module",

@@ -6,7 +6,10 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.0-beta.1.12 – Einheitliche Formulare und Kategorien für Positionen (10. Dezember 2026)
+
 - Formulare: Einheiten wie „€“, „%“ oder „€ / h“ stehen jetzt im Eingabefeld statt in der Beschriftung, Dialoge haben einheitliche Aktionen (mobil als Symbolknöpfe), und Formularabschnitte haben einheitliche Überschriften. Positionsvorlagen haben eine Kategorie (Migration 074). Fotos von Belegen lassen sich vor dem Hochladen verkleinern. Die mobile Monatsübersicht der EÜR ist kompakter.
+- Darstellung: „Grundinformationen“ in „Neue Rechnung“ ist im Dunkelmodus wieder lesbar, der MwSt.-Satz in „Neue Position“ ist vollständig zu sehen, und der Knopf „Rabatt“ im Angebot ist mobil nicht mehr abgeschnitten.
 
 ## v1.0.0-beta.1.11 – Vorschläge in „EÜR starten“, Einnahmen je Quelle, Sicherheit (8. Dezember 2026)
 
