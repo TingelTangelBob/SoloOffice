@@ -6,27 +6,37 @@ import { controlPlaneClientConfiguration } from '../services/controlPlaneClient.
  * prüfen lassen.
  *
  * - SIGNUP_ENABLED               `true` schaltet die Registrierung samt Beta-
- *                                Anfragen ein, `false` aus. Ohne Wert gilt wie
- *                                bisher: an, sobald ein Control Plane
- *                                angebunden ist (gehosteter Betrieb). Self-Hosting
+ *                                Anfragen ein, `false` aus. Ohne Wert gilt: an
+ *                                im gehosteten Betrieb (SOLOOFFICE_HOSTED oder
+ *                                angebundener Control Plane). Self-Hosting
  *                                lässt sie damit aus.
  * - SIGNUP_REGISTRATION_MODE     `invite_only` (Standard) oder `open`.
  *                                Unbekannte Werte fallen auf `invite_only`
  *                                zurück: ein Tippfehler darf die Beta nicht öffnen.
+ * - SOLOOFFICE_HOSTED            `true` kennzeichnet den gehosteten Betrieb
+ *                                (docker-compose.saas.yml setzt es fest). Daran
+ *                                hängen Schutzregeln wie gesperrte interne
+ *                                Mailziele. Sie dürfen nicht davon abhängen, ob
+ *                                ein Control Plane läuft oder die Registrierung
+ *                                gerade offen ist.
  */
 
 export const REGISTRATION_MODES = Object.freeze(['invite_only', 'open']);
+
+function markedHosted(env) {
+  return String(env.SOLOOFFICE_HOSTED || '').trim().toLowerCase() === 'true';
+}
 
 export function signupEnabled(env = process.env) {
   const flag = String(env.SIGNUP_ENABLED || '').trim().toLowerCase();
   if (flag === 'true') return true;
   if (flag === 'false') return false;
-  return controlPlaneClientConfiguration(env).enabled;
+  return markedHosted(env) || controlPlaneClientConfiguration(env).enabled;
 }
 
-/** Gehosteter Betrieb: lokale Registrierung an oder Control Plane angebunden. */
+/** Gehosteter Betrieb: ausdrücklich gesetzt, lokale Registrierung an oder Control Plane angebunden. */
 export function hostedInstance(env = process.env) {
-  return signupEnabled(env) || controlPlaneClientConfiguration(env).enabled;
+  return markedHosted(env) || signupEnabled(env) || controlPlaneClientConfiguration(env).enabled;
 }
 
 export function normaliseRegistrationMode(value, fallback = 'invite_only') {

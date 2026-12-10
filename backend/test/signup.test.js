@@ -85,12 +85,15 @@ async function withServer({ env = LOCAL_ENV, answers = {}, writeMax = 1000 }, ru
   }
 }
 
-test('Schalter: SIGNUP_ENABLED schaltet ein und aus, ohne Wert gilt der Control-Plane-Anschluss; Modus fällt auf invite_only zurück', () => {
+test('Schalter: SIGNUP_ENABLED schaltet ein und aus, ohne Wert gilt der gehostete Betrieb; Modus fällt auf invite_only zurück', () => {
   assert.equal(signupEnabled({}), false);
   assert.equal(signupEnabled(CONFIGURED_ENV), true);
   assert.equal(signupEnabled({ ...CONFIGURED_ENV, SIGNUP_ENABLED: 'false' }), false);
   assert.equal(signupEnabled({ SIGNUP_ENABLED: 'true' }), true);
   assert.equal(signupEnabled({ SIGNUP_ENABLED: 'ja' }), false);
+  assert.equal(signupEnabled({ SOLOOFFICE_HOSTED: 'true' }), true);
+  assert.equal(signupEnabled({ SOLOOFFICE_HOSTED: 'true', SIGNUP_ENABLED: 'false' }), false);
+  assert.equal(signupEnabled({ SOLOOFFICE_HOSTED: 'ja' }), false);
   assert.equal(signupRegistrationMode({}), 'invite_only');
   assert.equal(signupRegistrationMode({ SIGNUP_REGISTRATION_MODE: 'OPEN' }), 'open');
   assert.equal(signupRegistrationMode({ SIGNUP_REGISTRATION_MODE: 'offen' }), 'invite_only');

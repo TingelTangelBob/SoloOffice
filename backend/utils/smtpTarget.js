@@ -7,7 +7,7 @@
 // weiterhin einen Mailserver im eigenen Netz nutzen.
 import net from 'node:net';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { controlPlaneClientConfiguration } from '../services/controlPlaneClient.js';
+import { hostedInstance } from './signupConfig.js';
 import { SmtpSettingsError } from './smtpSettings.js';
 
 export const SMTP_PORTS = new Set([25, 465, 587, 2525]);
@@ -16,7 +16,7 @@ export function smtpTargetsRestricted(env = process.env) {
   const flag = String(env.SMTP_ALLOW_PRIVATE_TARGETS || '').trim().toLowerCase();
   if (flag === 'true') return false;
   if (flag === 'false') return true;
-  return controlPlaneClientConfiguration(env).enabled;
+  return hostedInstance(env);
 }
 
 const v4ToNumber = address => address.split('.').reduce((sum, part) => (sum * 256) + Number(part), 0);

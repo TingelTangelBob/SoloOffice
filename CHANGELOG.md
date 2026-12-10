@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Betrieb: Der gehostete Betrieb ist mit `SOLOOFFICE_HOSTED=true` gekennzeichnet (fest in `docker-compose.saas.yml`). Registrierung auf Einladung, gesperrte Mailserver im internen Netz und die übrigen Regeln gelten damit auch ohne Control Plane (SO-89). Für Self-Hosting ändert sich nichts.
+
 ## v1.0.0-beta.1.13 – Korrekturen bei Backup, Rechnung aus Auftrag und Auswertungen (10. Dezember 2026)
 
 - Backup: Sicherungen mit Serienrechnungen lassen sich wieder einspielen. Bisher brach die Wiederherstellung ab, weil die Positionen der Serie falsch übergeben wurden. Ein Test gleicht jetzt alle JSON-Spalten der gesicherten Tabellen mit dem Datenbankschema ab.

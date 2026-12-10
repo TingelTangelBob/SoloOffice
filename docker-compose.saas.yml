@@ -29,6 +29,10 @@
 services:
   backend:
     environment:
+      # Kennzeichnet den gehosteten Betrieb (utils/signupConfig.js). Fest gesetzt,
+      # damit Schutzregeln (interne Mailziele gesperrt, Registrierung nur auf
+      # Einladung, kein Workspace per Selbstbedienung) auch ohne Control Plane gelten.
+      - SOLOOFFICE_HOSTED=true
       # Sitzungscookies nur über HTTPS ausliefern (middleware/auth.js).
       - COOKIE_SECURE=true
       - COOKIE_SAME_SITE=${COOKIE_SAME_SITE:-lax}
@@ -58,7 +62,7 @@ services:
       - CONTROL_PLANE_URL=${CONTROL_PLANE_URL:-}
       - CONTROL_PLANE_TIMEOUT_MS=${CONTROL_PLANE_TIMEOUT_MS:-8000}
       # Registrierung, Beta-Anfragen und Tickets laufen in der Fachapp.
-      # Leer: an, sobald ein Control Plane angebunden ist bzw. (Tickets) der
+      # Leer: Registrierung an (gehosteter Betrieb), Tickets an, sobald der
       # BP-Dashboard-Listener eingerichtet ist. Siehe .env.saas.example.
       - SIGNUP_ENABLED=${SIGNUP_ENABLED:-}
       - SIGNUP_REGISTRATION_MODE=${SIGNUP_REGISTRATION_MODE:-invite_only}

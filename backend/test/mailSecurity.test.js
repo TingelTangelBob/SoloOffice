@@ -57,6 +57,13 @@ test('SMTP-Ziele: private Adressen sind gesperrt, öffentliche erlaubt', () => {
   for (const address of ['93.184.216.34', '2606:4700:4700::1111']) assert.equal(isPrivateAddress(address), false, address);
 });
 
+test('SMTP-Ziele bleiben ohne Control Plane gesperrt, auch bei geschlossener Registrierung (SO-89)', async () => {
+  for (const env of [{ SOLOOFFICE_HOSTED: 'true' }, { SOLOOFFICE_HOSTED: 'true', SIGNUP_ENABLED: 'false' }, { SIGNUP_ENABLED: 'true' }]) {
+    assert.equal(smtpTargetsRestricted(env), true, JSON.stringify(env));
+    await assert.rejects(assertSmtpTarget('127.0.0.1', 587, { env, lookup: async () => [] }), /öffentliche Adresse/);
+  }
+});
+
 test('SMTP-Ziele werden nur im gehosteten Betrieb geprüft', async () => {
   assert.equal(smtpTargetsRestricted({}), false);
   assert.equal(smtpTargetsRestricted(HOSTED), true);
