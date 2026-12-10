@@ -321,11 +321,6 @@ export function DynamicColors() {
           color: var(--secondary-text-color) !important;
         }
 
-        /* Toggle track colors */
-        #app-shell label:has(> input[type="checkbox"]:checked) > div {
-          background-color: var(--primary-color) !important;
-        }
-        
         /* Border colors */
         #app-shell .border-primary-custom {
           border-color: var(--primary-color) !important;

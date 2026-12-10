@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
+import { crc32, deflateSync } from 'node:zlib';
 import { rolldown } from 'rolldown';
 import { jsPDF } from 'jspdf';
 import { PDFDocument } from 'pdf-lib';
@@ -21,6 +22,22 @@ const model = {
 
 // Ein gültiges PNG; der Browser-Decoder/Canvas wird im Node-Test injiziert.
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAAAyCAYAAAAZUZThAAAAnElEQVR4nO3ToREAIAzAwO6/dFmAiwXx4n1MZmcWuJvXAfAzg0AwCASDQDAIBINAMAgEg0AwCASDQDAIBINAMAgEg0AwCASDQDAIBINAMAgEg0AwCASDQDAIBINAMAgEg0AwCASDQDAIBINAMAgEg0AwCASDQDAIBINAMAgEg0AwCASDQDAIBINAMAgEg0AwCASDQDAIBINAMAiEA1lX1mSnS824AAAAAElFTkSuQmCC';
+
+// Einfarbiges RGBA-PNG: als Datei klein, unkomprimiert mehrere Megabyte groß.
+function largePng(size) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const frame = Buffer.alloc(body.length + 8);
+    frame.writeUInt32BE(data.length, 0); body.copy(frame, 4); frame.writeUInt32BE(crc32(body), body.length + 4);
+    return frame;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0); header.writeUInt32BE(size, 4); header.set([8, 6, 0, 0, 0], 8);
+  const pixels = Buffer.alloc(size * (size * 4 + 1), 200);
+  for (let row = 0; row < size; row += 1) pixels[row * (size * 4 + 1)] = 0;
+  return `data:image/png;base64,${Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', header), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]).toString('base64')}`;
+}
 
 test('Geschäftsdokumente: echte jsPDF-Metriken, Seitenumbrüche und gemeinsame Bildquelle', async t => {
   await mkdir('.test-dist', { recursive: true });
@@ -151,6 +168,17 @@ test('Geschäftsdokumente: echte jsPDF-Metriken, Seitenumbrüche und gemeinsame 
       // Ein sehr langer Signaturtext darf selbst Seiten wechseln. Auch dann
       // muss das folgende echte PNG auf der letzten Seite Platz erhalten.
       await render({ ...model, signature: { heading: 'Unterschrift', lines: [Array(100).fill('Signaturzeile').join('\n')], image: png } });
+    });
+
+    await t.test('große Logos und Unterschriften werden im PDF komprimiert', async () => {
+      const image = largePng(1254);
+      globalThis.Image = class { naturalWidth = 1254; naturalHeight = 1254; set src(_value) { queueMicrotask(() => this.onload()); } };
+      globalThis.document = { createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => image }) };
+      const result = await render({ ...model, signature: { heading: 'Unterschrift', lines: ['Ort und Datum'], image } },
+        { ...settings, showLogo: true }, { ...company, logo: image });
+      assert.ok(Object.keys(result.pdf.internal.collections.addImage_images).length > 0);
+      // Unkomprimiert sind es über 6 MB; als Anhang scheiterte damit „Rechnung aus Auftrag“.
+      assert.ok(result.pdf.output().length < 500_000, `PDF zu groß: ${result.pdf.output().length}`);
     });
 
     await t.test('SVG wird vor beiden Zeichenflächen zu einem gültigen PNG normalisiert', async () => {

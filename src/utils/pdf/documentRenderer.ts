@@ -73,7 +73,7 @@ export interface PdfSurface {
   text(text: string | string[], x: number, y: number, options?: { align?: 'left' | 'center' | 'right'; charSpace?: number }): unknown;
   splitTextToSize(text: string, maxWidth: number): string[];
   getTextWidth(text: string): number;
-  addImage(imageData: string, format: string, x: number, y: number, width: number, height: number): unknown;
+  addImage(imageData: string, format: string, x: number, y: number, width: number, height: number, alias?: string, compression?: 'NONE' | 'FAST' | 'MEDIUM' | 'SLOW'): unknown;
   addPage(): unknown;
   setPage(pageNumber: number): unknown;
 }
@@ -290,7 +290,8 @@ class DocumentWriter {
         const width = ratio > maxWidth / maxHeight ? maxWidth : maxHeight * ratio;
         const height = width / ratio;
         const startX = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
-        this.pdf.addImage(image.source, image.format, startX, y + (maxHeight - height) / 2, width, height);
+        // Ohne Kompression legt jsPDF die rohen Bildpunkte ab: Das Standardlogo allein ergäbe 6 MB je PDF.
+        this.pdf.addImage(image.source, image.format, startX, y + (maxHeight - height) / 2, width, height, undefined, 'FAST');
         return;
       } catch (error) {
         logger.warn('Logo konnte nicht geladen werden:', { error: String(error) });
@@ -796,7 +797,7 @@ class DocumentWriter {
     this.ensure(30);
     this.y += 1;
     try {
-      this.pdf.addImage(signature.image, 'PNG', LEFT, this.y, 80, 25);
+      this.pdf.addImage(signature.image, 'PNG', LEFT, this.y, 80, 25, undefined, 'FAST');
       this.stroke(LINE_STRONG, 0.3);
       this.pdf.rect(LEFT, this.y, 80, 25);
       this.y += 29;

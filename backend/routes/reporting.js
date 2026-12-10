@@ -6,6 +6,9 @@ import PDFDocument from 'pdfkit';
 
 const router = express.Router();
 
+// Eine gemahnte Rechnung ist weiterhin überfällig; die Mahnstufe ersetzt nur den Status.
+const OVERDUE_STATUSES = "'overdue', 'reminded_1x', 'reminded_2x', 'reminded_3x'";
+
 function formatReportDate(value, company) {
   const date = new Date(value);
   const day = String(date.getDate()).padStart(2, '0');
@@ -83,7 +86,7 @@ router.get('/invoice-journal', async (req, res) => {
           ), 0), 0)
         ) as paid_amount,
         CASE
-          WHEN i.status = 'overdue' THEN GREATEST(i.total - COALESCE((
+          WHEN i.status IN (${OVERDUE_STATUSES}) THEN GREATEST(i.total - COALESCE((
             SELECT SUM(e.amount)
             FROM euer_entries e
             WHERE e.source_type = 'invoice_payment'
@@ -225,7 +228,7 @@ router.post('/invoice-journal/pdf', async (req, res) => {
           ), 0), 0)
         ) as paid_amount,
         CASE
-          WHEN i.status = 'overdue' THEN GREATEST(i.total - COALESCE((
+          WHEN i.status IN (${OVERDUE_STATUSES}) THEN GREATEST(i.total - COALESCE((
             SELECT SUM(e.amount)
             FROM euer_entries e
             WHERE e.source_type = 'invoice_payment'
@@ -458,7 +461,7 @@ router.get('/statistics', async (req, res) => {
         ) as subtotal_sum,
         SUM(i.tax_amount) as tax_sum,
         SUM(i.total) as total_sum,
-        SUM(CASE WHEN i.status = 'overdue' THEN GREATEST(i.total - COALESCE((
+        SUM(CASE WHEN i.status IN (${OVERDUE_STATUSES}) THEN GREATEST(i.total - COALESCE((
           SELECT SUM(e.amount)
           FROM euer_entries e
           WHERE e.source_type = 'invoice_payment'
@@ -573,7 +576,7 @@ router.get('/statistics', async (req, res) => {
         ) as total_subtotal,
         SUM(i.tax_amount) as total_tax,
         SUM(i.total) as total_amount,
-        SUM(CASE WHEN i.status = 'overdue' THEN GREATEST(i.total - COALESCE((
+        SUM(CASE WHEN i.status IN (${OVERDUE_STATUSES}) THEN GREATEST(i.total - COALESCE((
           SELECT SUM(e.amount)
           FROM euer_entries e
           WHERE e.source_type = 'invoice_payment'

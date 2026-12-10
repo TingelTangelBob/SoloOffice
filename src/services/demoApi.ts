@@ -3139,6 +3139,8 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     const paidAmountOf = (invoice: DemoRecord) => Math.min(Number(invoice.total || 0), Math.max(0,
       activeInvoicePayments.filter(entry => String(entry.sourceId) === String(invoice.id))
         .reduce((sum, entry) => sum + Number(entry.amount || 0), 0)));
+    // Wie auf dem Server: Gemahnte Rechnungen bleiben überfällig.
+    const isOverdueStatus = (status: unknown) => ['overdue', 'reminded_1x', 'reminded_2x', 'reminded_3x'].includes(String(status));
     const outstandingAmountOf = (invoice: DemoRecord) =>
       invoice.status === 'paid' ? 0 : Math.max(Number(invoice.total || 0) - paidAmountOf(invoice), 0);
     const paymentReceipts = activeInvoicePayments.map(entry => ({ date: String(entry.entryDate || ''),
@@ -3160,7 +3162,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         total: Number(invoice.total || 0),
         status: invoice.status,
         paidAmount: paidAmountOf(invoice),
-        overdueAmount: invoice.status === 'overdue' ? outstandingAmountOf(invoice) : 0,
+        overdueAmount: isOverdueStatus(invoice.status) ? outstandingAmountOf(invoice) : 0,
         outstandingAmount: outstandingAmountOf(invoice),
         createdAt: invoice.createdAt,
       }));
@@ -3195,7 +3197,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         taxSum: monthInvoices.reduce((sum, invoice) => sum + Number(invoice.taxAmount || 0), 0),
         totalSum: monthInvoices.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0),
         paidSum: paymentReceiptsByMonth.get(index + 1) || 0,
-        overdueSum: monthInvoices.filter(invoice => invoice.status === 'overdue').reduce((sum, invoice) => sum + outstandingAmountOf(invoice), 0),
+        overdueSum: monthInvoices.filter(invoice => isOverdueStatus(invoice.status)).reduce((sum, invoice) => sum + outstandingAmountOf(invoice), 0),
       };
     });
     const customerTotals = new Map<string, DemoRecord[]>();
@@ -3249,7 +3251,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         totalTax,
         totalAmount,
         paidAmount: [...paymentReceiptsByMonth.values()].reduce((sum, amount) => sum + amount, 0),
-        overdueAmount: yearInvoices.filter(invoice => invoice.status === 'overdue').reduce((sum, invoice) => sum + outstandingAmountOf(invoice), 0),
+        overdueAmount: yearInvoices.filter(invoice => isOverdueStatus(invoice.status)).reduce((sum, invoice) => sum + outstandingAmountOf(invoice), 0),
         avgInvoiceAmount: yearInvoices.length ? totalAmount / yearInvoices.length : 0,
         otherIncome: otherIncome.reduce((sum, entry) => sum + Number(entry.amount || 0), 0),
         otherIncomeCount: otherIncome.length,

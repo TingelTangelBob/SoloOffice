@@ -142,6 +142,9 @@ app.use('/api/signup', express.json({ limit: '16kb' }), signupRouter);
 // room; ordinary API requests must stay small.
 // Große Limits gelten nur mit gültiger Sitzung (rejectAnonymousBody, SO-63 M6).
 app.use('/api/receipts', rejectAnonymousBody, express.json({ limit: '35mb' }));
+// Rechnungen, Angebote und Aufträge tragen ihre Anhänge als Base64 im Body. Die
+// Formulare erlauben 25 MB je Datei; „Rechnung aus Auftrag“ legt die Auftrags-PDFs bei.
+app.use(['/api/invoices', '/api/quotes', '/api/jobs'], rejectAnonymousBody, express.json({ limit: '35mb' }));
 app.use('/api/e-invoices', rejectAnonymousBody, express.json({ limit: '15mb' }));
 app.use('/api/email', rejectAnonymousBody, express.json({ limit: '100mb' }));
 app.use('/api/backup', rejectAnonymousBody, express.json({ limit: '50mb' }));
