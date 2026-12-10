@@ -170,16 +170,20 @@ Alle mit Workspace-RLS, Backup, Wiederherstellung, Löschung des Workspace und D
 
 ## 6. Zahlung und EÜR
 
-Hier drohen zwei Fehler:
+Hier drohen drei Fehler:
 
 1. **Doppelte Einnahme.** Der Stripe-Import bucht Zahlungen direkt als Einnahme. Bucht die Shop-Anbindung dieselbe Zahlung noch einmal, steht sie zweimal in der EÜR. Der Import warnt heute nur bei gleichem Datum und Betrag.
 2. **Falsche Mahnung.** Ohne gebuchte Zahlung gilt die Rechnung als offen und wird überfällig.
+3. **Sammelauszahlung als Einnahme.** Stripe überweist mehrere Käufe in einem Betrag, abzüglich Gebühren und Erstattungen. Ein Kontoumsatz lässt sich deshalb keiner einzelnen Bestellung zuordnen. Werden Einzelzahlungen und Auszahlung beide als Einnahme gebucht, zählt das Geld doppelt.
+
+Den dritten Punkt behandelt SO-91 (in Arbeit, Stand laut dortiger Planung): Der Stripe-Bericht wird je Auszahlung eingelesen, mit Einzelzahlungen brutto, Gebühren und Erstattungen getrennt, und danach mit dem Kontoumsatz abgeglichen. Die Shop-Anbindung baut das nicht noch einmal.
 
 Vorschlag für die erste Fassung:
 
 - Die Rechnung trägt den Vermerk „Bereits bezahlt am …“ und ist von Mahnungen ausgenommen, unabhängig von der EÜR.
 - Je Verbindung ist genau **eine** Quelle für die EÜR eingestellt: *Shop* oder *Zahlungsimport*. Standard ist *Zahlungsimport*, dann bucht die Anbindung nichts.
-- Später ordnet der Import Zahlungen über `payment.reference` der Rechnung zu. Das löst beides dauerhaft.
+- Die Zuordnung zur Rechnung über `payment.reference` (`pi_…`) ist in SO-91 nicht enthalten und kommt später. Dafür muss der Stripe-Bericht die Spalte `payment_intent_id` enthalten; sie gehört nicht zu den Standardspalten.
+- Bis dahin steht die Einnahme in der EÜR ohne Verknüpfung zur Rechnung. Der Vermerk „Bereits bezahlt“ kommt allein aus der Meldung des Shops.
 
 Ob Zahltag, Gutschrift beim Zahlungsdienst oder Auszahlung der maßgebliche Tag ist, klärt der Steuerberater.
 
