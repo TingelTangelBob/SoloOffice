@@ -53,8 +53,9 @@ Erst nach ausdrücklicher Freigabe: Live-Schlüssel, Lauf des Skripts mit `--liv
 Festgelegt von Steffen am 11.12.2026: Start am **1. Februar 2027**
 (`HOSTED_START_AT=2027-02-01`) mit offener Registrierung
 (`SIGNUP_REGISTRATION_MODE=open`). Beta-Teilnehmer arbeiten damit bis 30.04.2027
-kostenlos. Der stündliche Lauf verschickt die ersten Erinnerungen ab 11.01.2027, also muss
-dieser Stand samt `HOSTED_START_AT` bis dahin ausgerollt sein. Die Website-Startfassung
+kostenlos, ihre Erinnerungen gehen am 10.04. und 24.04.2027 raus. Dieser Stand muss samt
+`HOSTED_START_AT` vor dem 01.02.2027 ausgerollt sein, damit neue Konten ab dem Start die
+Testphase bekommen. Die Website-Startfassung
 liegt im landingpage-Repo auf dem Branch `start/so-92-testphase`.
 
 ## Offen
