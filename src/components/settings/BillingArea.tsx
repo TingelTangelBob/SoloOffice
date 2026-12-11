@@ -293,14 +293,18 @@ export function BillingArea() {
 
   const subscription = overview.subscription;
   const kind = subscriptionKind(subscription);
-  const badge = KIND_BADGE[kind];
+  // SO-52/SO-92: Beta-Zugang und Testphase laufen ohne Stripe-Abo. Gebucht werden
+  // kann jederzeit; Beta-Teilnehmer zahlen dann dauerhaft den Beta-Preis.
+  const free = Boolean(subscription?.free);
+  const freeBeta = subscription?.freeKind === 'beta';
+  const freeUntil = subscription?.freeUntil ?? null;
+  const badge = free
+    ? (kind === 'active' ? { label: freeBeta ? 'Kostenlos' : 'Testphase', className: KIND_BADGE.trial.className } : { ...KIND_BADGE.ended, label: 'Abgelaufen' })
+    : KIND_BADGE[kind];
   const stripeReady = overview.stripeConfigured;
-  const running = hasRunningSubscription(kind);
-  // SO-52: Der kostenlose Beta-Zugang läuft ohne Stripe-Abo. Beta-Teilnehmer
-  // können jederzeit freiwillig buchen und zahlen dann dauerhaft den Beta-Preis.
+  const running = hasRunningSubscription(kind) && !free;
   const betaPercent = overview.beta?.eligible ? overview.beta.discountPercent : 0;
-  const betaFree = betaPercent > 0 && !subscription?.hasStripeCustomer && kind === 'active';
-  const canCheckout = stripeReady && (!running || betaFree) && kind !== 'suspended';
+  const canCheckout = stripeReady && !running && kind !== 'suspended';
   const showPortal = stripeReady && Boolean(subscription?.hasStripeCustomer);
   const bookablePlans = (plans ?? []).filter(plan => plan.checkoutAvailable);
   const currentPlan = (plans ?? []).find(plan => plan.id === subscription?.planId);
@@ -362,6 +366,19 @@ export function BillingArea() {
           <span className={`status-badge inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${badge.className}`}>{badge.label}</span>
         </div>
 
+        {free && kind === 'active' && (
+          <p className="mt-2 text-sm text-gray-600">
+            {freeBeta
+              ? `Sie nutzen SoloOffice kostenlos in der Beta${freeUntil ? `, noch bis ${day(freeUntil)}. Danach arbeiten Sie mit einem Tarif weiter` : ''}.`
+              : `Ihre kostenlose Testphase läuft bis ${day(freeUntil)}. Danach bleiben Ihre Daten sichtbar und exportierbar, zum Weiterarbeiten buchen Sie einen Tarif.`}
+          </p>
+        )}
+        {free && kind === 'ended' && (
+          <div className="mt-3"><Notice variant="warning" icon={AlertTriangle} title={freeBeta ? 'Die kostenlose Beta-Zeit ist abgelaufen' : 'Die Testphase ist abgelaufen'}>
+            {freeUntil ? `Seit ${day(freeUntil)} ist Ihr Arbeitsbereich im Lesemodus. ` : 'Ihr Arbeitsbereich ist im Lesemodus. '}
+            Ihre Daten bleiben sichtbar und exportierbar. Wählen Sie unten einen Tarif, dann können Sie sofort weiterarbeiten.
+          </Notice></div>
+        )}
         {kind === 'active' && subscription?.currentPeriodEnd && <p className="mt-2 text-sm text-gray-600">{activePeriodText(subscription, day(subscription.currentPeriodEnd))}</p>}
         {kind === 'trial' && subscription?.currentPeriodEnd && <p className="mt-2 text-sm text-gray-600">Der Testzeitraum läuft bis {day(subscription.currentPeriodEnd)}.</p>}
         {kind === 'cancelling' && (
@@ -380,11 +397,10 @@ export function BillingArea() {
             Ihre Daten bleiben sichtbar und exportierbar. Sobald die offene Zahlung beglichen ist, wird der Zugang wieder freigegeben.
           </Notice></div>
         )}
-        {kind === 'ended' && <p className="mt-2 text-sm text-gray-600">Ihr Abo ist beendet. Wählen Sie unten einen Tarif, um es neu zu starten.</p>}
+        {kind === 'ended' && !free && <p className="mt-2 text-sm text-gray-600">Ihr Abo ist beendet. Wählen Sie unten einen Tarif, um es neu zu starten.</p>}
         {kind === 'none' && <p className="mt-2 text-sm text-gray-600">Es besteht noch kein Abo.</p>}
         {betaPercent > 0 && (
           <p className="mt-2 text-sm text-gray-600">
-            {betaFree ? 'Sie nutzen SoloOffice kostenlos in der Beta. ' : ''}
             Als Beta-Teilnehmer erhalten Sie dauerhaft {betaPercent} % Rabatt auf Ihren Tarif, solange Ihr Abo läuft.
           </p>
         )}

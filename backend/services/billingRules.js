@@ -1,4 +1,4 @@
-import { BETA_BOOKING_MONTHS, BETA_DISCOUNT_PERCENT } from '../utils/billingConfig.js';
+import { BETA_BOOKING_MONTHS, BETA_DISCOUNT_PERCENT, TRIAL_DAYS } from '../utils/billingConfig.js';
 
 /** Regeln der Abrechnung (SO-92) ohne Datenbank und Netz. */
 
@@ -21,9 +21,38 @@ export function isBetaCoupon(coupon, id) {
 export function betaDiscountOpen({ joinedBeforeStart, forfeited, startsAt }, now = new Date()) {
   if (!joinedBeforeStart || forfeited) return false;
   if (!startsAt) return true;
+  return now < betaWindowEnd(startsAt);
+}
+
+/** Ende des Rabattfensters: drei Monate nach dem Start. */
+export function betaWindowEnd(startsAt) {
   const end = new Date(startsAt);
   end.setUTCMonth(end.getUTCMonth() + BETA_BOOKING_MONTHS);
-  return now < end;
+  return end;
+}
+
+/**
+ * Ende der kostenlosen Nutzung ohne Abo; `null` heißt unbegrenzt (die Beta läuft noch).
+ * Beta-Teilnehmer arbeiten bis zum Ende des Rabattfensters kostenlos, neue
+ * Workspaces TRIAL_DAYS Tage ab Anlage, frühestens ab dem Start.
+ */
+export function freeUntil({ joinedBeforeStart, createdAt, startsAt }) {
+  if (!startsAt) return null;
+  if (joinedBeforeStart) return betaWindowEnd(startsAt);
+  const start = new Date(startsAt);
+  const from = createdAt && new Date(createdAt) > start ? new Date(createdAt) : start;
+  return new Date(from.getTime() + TRIAL_DAYS * 86_400_000);
+}
+
+/** Erinnerungen vor dem Ende der kostenlosen Zeit, in Tagen davor. */
+export const freeReminderDays = beta => (beta ? [21, 7] : [7, 1]);
+
+/** Wie viele Erinnerungen bis jetzt fällig sind (0 bis 2). */
+export function freeReminderStage({ until, beta }, now = new Date()) {
+  if (!until) return 0;
+  const daysLeft = (new Date(until).getTime() - now.getTime()) / 86_400_000;
+  if (daysLeft <= 0) return 0;
+  return freeReminderDays(beta).filter(days => daysLeft <= days).length;
 }
 
 /** Maßgebliches Abo: das laufende, sonst das zuletzt beendete. Nie bezahlte Versuche zählen nicht. */
@@ -52,11 +81,15 @@ export function subscriptionState(subscription, plans) {
   };
 }
 
-/** `active`, `grace` (Frist läuft), `suspended` (Zahlung offen) oder `ended` (Vertrag beendet). */
-export function accessFor({ status, endedUnpaid, endedAt, graceUntil }, { startsAt = null, now = new Date() } = {}) {
-  if (!status || status === 'active' || status === 'trialing') return 'active';
+/**
+ * `active`, `grace` (Frist läuft), `suspended` (Zahlung offen) oder `ended` (Vertrag
+ * oder kostenlose Zeit beendet). Ohne laufendes Abo, also nie gebucht oder regulär
+ * gekündigt, gilt die kostenlose Zeit aus `freeUntil`.
+ */
+export function accessFor({ status, endedUnpaid, graceUntil }, { startsAt = null, now = new Date(), freeUntil: until = null } = {}) {
+  if (status === 'active' || status === 'trialing') return 'active';
   if (UNPAID.has(status)) return graceUntil && new Date(graceUntil) > now ? 'grace' : 'suspended';
-  // Regulär beendet, während die Beta noch kostenlos war: gestellt wie ohne Buchung.
-  if (!endedUnpaid && (!startsAt || (endedAt && new Date(endedAt) < startsAt))) return 'active';
-  return 'ended';
+  if (status && endedUnpaid) return 'ended';
+  if (!startsAt) return 'active';
+  return until && now < new Date(until) ? 'active' : 'ended';
 }

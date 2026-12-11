@@ -1398,6 +1398,10 @@ export interface AccountSubscription {
   cancelAtPeriodEnd: boolean;
   graceUntil: string | null;
   hasStripeCustomer: boolean;
+  /** Kostenlose Zeit ohne Abo (Beta oder Testphase); `freeUntil` fehlt, solange die Beta läuft. */
+  free?: boolean;
+  freeUntil?: string | null;
+  freeKind?: 'beta' | 'trial';
 }
 
 export interface AccountOverview {

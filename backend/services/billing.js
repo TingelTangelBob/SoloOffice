@@ -4,7 +4,7 @@ import { pool } from '../database.js';
 import { BETA_DISCOUNT_PERCENT, GRACE_DAYS, billingConfiguration } from '../utils/billingConfig.js';
 import logger from '../utils/logger.js';
 import { publicAppBaseUrl } from '../utils/publicAppUrl.js';
-import { RUNNING, UNPAID, accessFor, betaDiscountOpen, fromUnix, idOf, isBetaCoupon, pickSubscription, subscriptionState } from './billingRules.js';
+import { RUNNING, UNPAID, accessFor, betaDiscountOpen, freeReminderStage, freeUntil, fromUnix, idOf, isBetaCoupon, pickSubscription, subscriptionState } from './billingRules.js';
 import { sendAccountEmail } from './emailService.js';
 import { systemMails } from './emailTemplates.js';
 import { StripeError, createStripeClient } from './stripeClient.js';
@@ -18,6 +18,8 @@ import { StripeError, createStripeClient } from './stripeClient.js';
  * Änderungen laufen unter der Zeilensperre des Workspaces.
  *
  * Lesemodus (AGB 4.5): 14 Tage nach Fälligkeit, nach Zahlung sofort wieder frei.
+ * Ohne Abo gilt er nach dem Ende der kostenlosen Zeit (`freeUntil`), nach einer
+ * Buchung ist der Workspace sofort wieder frei.
  * Die Abrechnung hebt nur Sperren auf, die sie selbst gesetzt hat. Hat der
  * Betreiber von Hand entsperrt, sperrt sie denselben Ausfall nicht erneut.
  */
@@ -93,8 +95,16 @@ export function createBillingService({ env = process.env, db = pool, send = send
     joinedBeforeStart: await joinedBeforeStart(client, row.workspace_id), forfeited: Boolean(row.discount_forfeited_at), startsAt: config.startsAt,
   }, now());
 
+  /** Kostenlose Zeit ohne Abo: `{ until, beta }`, `until` ist `null`, solange die Beta läuft. */
+  async function freePeriod(client, workspaceId) {
+    const beta = await joinedBeforeStart(client, workspaceId);
+    if (!config.startsAt) return { until: null, beta };
+    const createdAt = (await client.query('SELECT created_at FROM workspaces WHERE id = $1', [workspaceId])).rows[0]?.created_at || null;
+    return { until: freeUntil({ joinedBeforeStart: beta, createdAt, startsAt: config.startsAt }), beta };
+  }
+
   const viewOf = row => ({ status: row.status, endedUnpaid: row.ended_unpaid, endedAt: row.ended_at, graceUntil: row.grace_until });
-  const accessOf = row => accessFor(viewOf(row), { startsAt: config.startsAt, now: now() });
+  const accessOf = (row, free) => accessFor(viewOf(row), { startsAt: config.startsAt, now: now(), freeUntil: free?.until || null });
 
   async function memberCount(client, workspaceId) {
     return (await client.query(`
@@ -109,38 +119,62 @@ export function createBillingService({ env = process.env, db = pool, send = send
 
   /** Stand bei Stripe abholen und Zugang angleichen. Läuft in der Transaktion des Aufrufers. */
   async function syncLocked(client, row, mails) {
-    if (!row.stripe_customer_id) return row;
+    if (!row.stripe_customer_id) return applyAccess(client, row, mails);
     const list = await stripe.get('/subscriptions', { customer: row.stripe_customer_id, status: 'all', limit: 100, expand: ['data.latest_invoice'] });
     const subscription = pickSubscription(list.data || [], config.plans);
-    if (!subscription) return (await client.query('UPDATE workspace_billing SET synced_at = NOW() WHERE workspace_id = $1 RETURNING *', [row.workspace_id])).rows[0];
+    if (!subscription) {
+      const touched = (await client.query('UPDATE workspace_billing SET synced_at = NOW() WHERE workspace_id = $1 RETURNING *', [row.workspace_id])).rows[0];
+      return applyAccess(client, touched, mails);
+    }
     const state = subscriptionState(subscription, config.plans);
 
     const unpaid = UNPAID.has(state.status);
     const sameFailure = row.grace_until && row.stripe_subscription_id === state.subscriptionId;
     const graceUntil = unpaid ? (sameFailure ? row.grace_until : new Date((state.due || now()).getTime() + GRACE_DAYS * DAY_MS)) : null;
     const discounted = state.discountPercent > 0 || (row.stripe_subscription_id === state.subscriptionId && row.discount_percent > 0);
-    let next = (await client.query(`
+    const next = (await client.query(`
       UPDATE workspace_billing SET stripe_subscription_id = $2, plan_id = $3, status = $4, ended_unpaid = $5, current_period_end = $6,
         cancel_at_period_end = $7, discount_percent = $8, grace_until = $9, ended_at = $11,
         discount_forfeited_at = CASE WHEN $10 THEN COALESCE(discount_forfeited_at, NOW()) ELSE discount_forfeited_at END,
         synced_at = NOW(), updated_at = NOW()
       WHERE workspace_id = $1 RETURNING *`, [row.workspace_id, state.subscriptionId, state.planId, state.status, state.endedUnpaid, state.currentPeriodEnd,
       state.cancelAtPeriodEnd, state.discountPercent, graceUntil, state.status === 'canceled' && discounted, state.endedAt])).rows[0];
+    return applyAccess(client, next, mails, { paymentFailed: unpaid && !sameFailure ? graceUntil : null });
+  }
 
-    const access = accessOf(next);
+  /**
+   * Sperre setzen oder aufheben, wie es der Zugang verlangt, und vor dem Ende der
+   * kostenlosen Zeit erinnern. Hat der Betreiber von Hand entsperrt, bleibt `locked_at`
+   * stehen und dieselbe Sperre kommt nicht wieder.
+   */
+  async function applyAccess(client, row, mails, { paymentFailed = null } = {}) {
+    let next = row;
+    const running = RUNNING.has(next.status);
+    const free = running ? null : await freePeriod(client, next.workspace_id);
+    const access = accessOf(next, free);
     const locked = access === 'suspended' || access === 'ended';
     if (locked && !next.locked_at) {
-      next = (await client.query('UPDATE workspace_billing SET locked_at = NOW() WHERE workspace_id = $1 RETURNING *', [row.workspace_id])).rows[0];
-      const suspended = await client.query('UPDATE workspaces SET suspended_at = NOW(), suspended_reason = $2, updated_at = NOW() WHERE id = $1 AND suspended_at IS NULL RETURNING id', [row.workspace_id, BILLING_LOCK_REASON]);
+      next = (await client.query('UPDATE workspace_billing SET locked_at = NOW() WHERE workspace_id = $1 RETURNING *', [next.workspace_id])).rows[0];
+      const suspended = await client.query('UPDATE workspaces SET suspended_at = NOW(), suspended_reason = $2, updated_at = NOW() WHERE id = $1 AND suspended_at IS NULL RETURNING id', [next.workspace_id, BILLING_LOCK_REASON]);
       if (suspended.rows.length) {
-        await audit(client, row.workspace_id, 'suspend', 'active', 'suspended', `${BILLING_LOCK_REASON} (${state.status})`);
-        mails.push({ kind: 'billingLocked', to: await recipient(client, next), ended: access === 'ended' });
+        const neverBooked = !next.stripe_subscription_id;
+        await audit(client, next.workspace_id, 'suspend', 'active', 'suspended', `${BILLING_LOCK_REASON} (${neverBooked ? (free?.beta ? 'Beta-Zeit abgelaufen' : 'Testphase abgelaufen') : next.status})`);
+        mails.push(neverBooked
+          ? { kind: 'freePeriodEnded', to: await recipient(client, next), beta: Boolean(free?.beta) }
+          : { kind: 'billingLocked', to: await recipient(client, next), ended: access === 'ended' });
       }
     } else if (!locked && next.locked_at) {
-      next = (await client.query('UPDATE workspace_billing SET locked_at = NULL WHERE workspace_id = $1 RETURNING *', [row.workspace_id])).rows[0];
-      await releaseLock(client, row.workspace_id, 'Abrechnung: Zahlung eingegangen');
+      next = (await client.query('UPDATE workspace_billing SET locked_at = NULL WHERE workspace_id = $1 RETURNING *', [next.workspace_id])).rows[0];
+      await releaseLock(client, next.workspace_id, running ? 'Abrechnung: Zahlung eingegangen' : 'Abrechnung: kostenlose Zeit verlängert');
     }
-    if (access === 'grace' && !sameFailure) mails.push({ kind: 'paymentFailed', to: await recipient(client, next), graceUntil });
+    if (access === 'grace' && paymentFailed) mails.push({ kind: 'paymentFailed', to: await recipient(client, next), graceUntil: paymentFailed });
+    if (!running && access === 'active' && free?.until) {
+      const stage = freeReminderStage(free, now());
+      if (stage > next.free_reminder_stage) {
+        next = (await client.query('UPDATE workspace_billing SET free_reminder_stage = $2, updated_at = NOW() WHERE workspace_id = $1 RETURNING *', [next.workspace_id, stage])).rows[0];
+        mails.push({ kind: 'freePeriodEnding', to: await recipient(client, next), until: free.until, beta: free.beta, discountPercent: (await discountOpen(client, next)) ? BETA_DISCOUNT_PERCENT : 0 });
+      }
+    }
     return next;
   }
 
@@ -219,15 +253,21 @@ export function createBillingService({ env = process.env, db = pool, send = send
         if (row.checkout_session_id && !RUNNING.has(row.status)) {
           try { row = await syncLocked(client, row, mails); } catch (error) { if (!(error instanceof StripeError)) throw error; }
         }
+        // Ohne Abo die kostenlose Zeit gleich hier prüfen, nicht erst im stündlichen Lauf.
+        if (!RUNNING.has(row.status)) row = await applyAccess(client, row, mails);
         const plan = planById(row.plan_id);
         const running = RUNNING.has(row.status);
-        const betaRunning = !config.startsAt || now() < config.startsAt;
-        const access = accessOf(row);
-        const freeBeta = !running && betaRunning && access === 'active';
+        const free = running ? null : await freePeriod(client, row.workspace_id);
+        const access = accessOf(row, free);
+        // Ohne laufendes Abo: kostenlose Zeit, solange sie läuft. Nie gebucht und abgelaufen: Lesemodus ohne Vertrag.
+        const freeView = free && (access === 'active' || !row.stripe_subscription_id);
         return {
           account: { email: user.email, name: user.name, status: 'active' },
-          subscription: freeBeta
-            ? { planName: 'Beta-Zugang', status: 'active', access: 'active', stripeCustomerConfigured: false }
+          subscription: freeView
+            ? {
+              planName: free.beta ? 'Beta-Zugang' : 'Testphase', status: access === 'active' ? 'active' : 'canceled', access,
+              free: true, freeUntil: free.until, freeKind: free.beta ? 'beta' : 'trial', stripeCustomerConfigured: Boolean(row.stripe_customer_id),
+            }
             : row.status ? {
               planId: row.plan_id, planName: plan?.name || null, status: row.status, access, currentPeriodEnd: row.current_period_end,
               cancelAtPeriodEnd: row.cancel_at_period_end, graceUntil: row.grace_until, stripeCustomerConfigured: Boolean(row.stripe_customer_id),
@@ -372,8 +412,12 @@ export function createBillingService({ env = process.env, db = pool, send = send
       return { ignored: false };
     },
 
-    /** Stündlich: abgelaufene Fristen und Abos, deren letzter Abgleich über einen Tag her ist. */
-    async maintain() {
+    /**
+     * Stündlich: abgelaufene Fristen und Abos, deren letzter Abgleich über einen Tag her ist,
+     * dazu die kostenlose Zeit aller Workspaces ohne Abo. `workspaceIds` beschränkt diesen
+     * zweiten Teil auf bestimmte Workspaces (Tests in einer geteilten Datenbank).
+     */
+    async maintain({ workspaceIds = null } = {}) {
       if (!config.enabled) return { checked: 0, failed: 0 };
       const { rows } = await db.query(`
         SELECT workspace_id FROM workspace_billing
@@ -387,7 +431,25 @@ export function createBillingService({ env = process.env, db = pool, send = send
           logger.warn('Abgleich der Abrechnung fehlgeschlagen', { workspaceId, code: error.code });
         }
       }
-      return { checked: rows.length, failed };
+      // Kostenlose Zeit: Erinnerungen und Lesemodus für Workspaces ohne laufendes Abo.
+      // Vor dem Start nur, wenn die ersten Erinnerungen schon fällig sein können.
+      let free = [];
+      if (config.startsAt && now().getTime() >= config.startsAt.getTime() - 21 * DAY_MS) {
+        ({ rows: free } = await db.query(`
+          SELECT w.id AS workspace_id FROM workspaces w
+          LEFT JOIN workspace_billing b ON b.workspace_id = w.id
+          WHERE ($3::uuid[] IS NULL OR w.id = ANY($3::uuid[]))
+            AND (b.workspace_id IS NULL
+              OR (b.livemode = $1 AND b.locked_at IS NULL AND (b.status IS NULL OR NOT (b.status = ANY($2::text[])))))
+          ORDER BY w.created_at LIMIT 1000`, [config.livemode, [...RUNNING], workspaceIds]));
+        for (const { workspace_id: workspaceId } of free) {
+          try { await withRow(workspaceId, (client, row, mails) => applyAccess(client, row, mails)); } catch (error) {
+            failed += 1;
+            logger.warn('Prüfung der kostenlosen Zeit fehlgeschlagen', { workspaceId, code: error.code });
+          }
+        }
+      }
+      return { checked: rows.length + free.length, failed };
     },
 
     /** Höchstzahl der Nutzer aus dem laufenden Abo; ohne Abo (Beta, Self-Hosting) keine Grenze. */

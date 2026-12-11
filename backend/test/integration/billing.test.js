@@ -146,7 +146,7 @@ test('Sperren des Betreibers bleiben, und eine Freigabe von Hand wird nicht zur�
   assert.equal((await suspension(id)).suspended_at, null);
 });
 
-test('K체ndigung: in der Beta weiter frei, nach dem Start Lesemodus, Rabatt verf채llt, Neubuchung gibt frei', async () => {
+test('K체ndigung: in der Beta weiter frei, nach Ende der kostenlosen Zeit Lesemodus, Rabatt verf채llt, Neubuchung gibt frei', async () => {
   const beta = service();
   const first = await booked(beta);
   stripe.cancel(first.subscription);
@@ -154,18 +154,82 @@ test('K체ndigung: in der Beta weiter frei, nach dem Start Lesemodus, Rabatt verf
   assert.equal((await suspension(first.id)).suspended_at, null);
   assert.equal((await beta.overview(first.id)).beta.eligible, false);
 
-  clock = new Date('2026-12-20');
+  clock = new Date('2027-01-20');
   const started = service({ HOSTED_START_AT: '2026-12-05' });
-  const { id, subscription } = await booked(started);
+  const early = await booked(started);
+  stripe.cancel(early.subscription);
+  await started.syncWorkspace(early.id);
+  assert.equal((await suspension(early.id)).suspended_at, null, 'Beta-Teilnehmer: frei bis drei Monate nach dem Start');
+  assert.equal((await started.overview(early.id)).subscription.freeKind, 'beta');
+
+  const { id, subscription } = await booked(started, 'solo', { createdAt: '2026-12-10' });
   stripe.cancel(subscription);
   await started.syncWorkspace(id);
-  assert.ok((await suspension(id)).suspended_at);
+  assert.ok((await suspension(id)).suspended_at, 'nach dem Start angelegt, Testphase vorbei');
   assert.equal((await started.overview(id)).subscription.access, 'ended');
   await started.checkout(id, 'solo');
   const again = stripe.pay((await row(id)).checkout_session_id);
   assert.equal(again.discount, null);
   await started.overview(id);
   assert.equal((await suspension(id)).suspended_at, null, 'auch ohne Webhook wieder frei');
+});
+
+test('Testphase: 30 Tage frei, zwei Erinnerungen, danach Lesemodus, nach Buchung wieder frei', async () => {
+  const billing = service({ HOSTED_START_AT: '2027-02-01' });
+  clock = new Date('2027-02-15T10:00:00Z');
+  const id = await workspace({ createdAt: '2027-02-10T00:00:00Z' });
+  const only = { workspaceIds: [id] };
+  let overview = await billing.overview(id);
+  assert.deepEqual([overview.subscription.planName, overview.subscription.free, overview.subscription.freeKind, overview.subscription.access], ['Testphase', true, 'trial', 'active']);
+  assert.equal(new Date(overview.subscription.freeUntil).toISOString(), '2027-03-12T00:00:00.000Z');
+  assert.equal(overview.beta.eligible, false);
+  assert.equal(mails.length, 0);
+
+  clock = new Date('2027-03-06T00:00:00Z');
+  await billing.maintain(only);
+  await billing.maintain(only);
+  assert.equal(mails.length, 1, 'eine Erinnerung sieben Tage vorher');
+  assert.match(mails[0].subject, /Testphase endet am 12\.03\.2027/);
+  clock = new Date('2027-03-11T12:00:00Z');
+  await billing.maintain(only);
+  assert.equal(mails.length, 2, 'zweite Erinnerung am Vortag');
+
+  clock = new Date('2027-03-12T01:00:00Z');
+  await billing.maintain(only);
+  assert.equal((await suspension(id)).suspended_reason, BILLING_LOCK_REASON);
+  assert.equal(mails.length, 3);
+  assert.match(mails[2].text, /Testphase bei SoloOffice ist abgelaufen/);
+  overview = await billing.overview(id);
+  assert.deepEqual([overview.subscription.access, overview.subscription.status, overview.subscription.free], ['ended', 'canceled', true]);
+  await billing.maintain(only);
+  assert.equal(mails.length, 3, 'keine zweite Sperrmail');
+
+  await billing.saveProfile(id, PROFILE);
+  await billing.checkout(id, 'solo');
+  stripe.pay((await row(id)).checkout_session_id);
+  await billing.syncWorkspace(id);
+  assert.equal((await suspension(id)).suspended_at, null);
+  overview = await billing.overview(id);
+  assert.deepEqual([overview.subscription.planId, overview.subscription.free], ['solo', undefined]);
+});
+
+test('Beta-Konto: kostenlos bis drei Monate nach dem Start, Erinnerung nennt den Rabatt', async () => {
+  const billing = service({ HOSTED_START_AT: '2027-02-01' });
+  const id = await workspace({ createdAt: '2026-12-01' });
+  clock = new Date('2027-01-05T00:00:00Z');
+  assert.equal((await billing.overview(id)).subscription.freeKind, 'beta');
+  assert.equal(mails.length, 0, 'vor dem Start keine Erinnerung');
+  clock = new Date('2027-04-12T00:00:00Z');
+  const overview = await billing.overview(id);
+  assert.deepEqual([overview.subscription.planName, overview.beta.eligible], ['Beta-Zugang', true]);
+  assert.equal(new Date(overview.subscription.freeUntil).toISOString(), '2027-05-01T00:00:00.000Z');
+  assert.equal(mails.length, 1);
+  assert.match(mails[0].subject, /Beta-Zeit bis 01\.05\.2027/);
+  assert.match(mails[0].text, /dauerhaft 30 % Rabatt/);
+  clock = new Date('2027-05-01T00:00:01Z');
+  await billing.maintain({ workspaceIds: [id] });
+  assert.equal((await suspension(id)).suspended_reason, BILLING_LOCK_REASON);
+  assert.match(mails.at(-1).text, /Beta-Zeit bei SoloOffice ist abgelaufen/);
 });
 
 test('Tarifwechsel: hoch sofort anteilig, runter ohne Erstattung und nur bei passender Nutzerzahl', async () => {

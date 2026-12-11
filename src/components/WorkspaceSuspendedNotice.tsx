@@ -38,7 +38,7 @@ export function WorkspaceSuspendedNotice({ onNavigate }: WorkspaceSuspendedNotic
       >
         <p>
           Daten lassen sich weiterhin ansehen und exportieren; Änderungen sind bis zur Freigabe nicht möglich
-          {since ? ` (gesperrt seit ${since})` : ''}. {canPay ? 'Ist eine Zahlung offen, wird der Arbeitsbereich nach dem Bezahlen automatisch freigegeben.' : 'Bei Fragen zur Freigabe wenden Sie sich an den Betreiber Ihres Hosting-Abos.'}
+          {since ? ` (gesperrt seit ${since})` : ''}. {canPay ? 'Mit einem gebuchten Tarif oder nach Eingang einer offenen Zahlung wird der Arbeitsbereich automatisch freigegeben.' : 'Bei Fragen zur Freigabe wenden Sie sich an den Betreiber Ihres Hosting-Abos.'}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {canPay && (

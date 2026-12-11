@@ -14,11 +14,16 @@ import { hostedInstance } from './signupConfig.js';
  *                                dann sind nur Rechnungsanschriften in Deutschland buchbar.
  * - HOSTED_START_AT              Start des gehosteten Angebots (JJJJ-MM-TT). Ohne Wert
  *                                läuft die Beta noch. Wer vorher dabei war, erhält den
- *                                Rabatt bei Buchung bis drei Monate nach dem Start.
+ *                                Rabatt bei Buchung bis drei Monate nach dem Start und
+ *                                arbeitet bis dahin kostenlos. Neue Workspaces nach dem
+ *                                Start sind TRIAL_DAYS Tage frei. Danach gilt ohne Abo
+ *                                der Lesemodus.
  */
 
 export const BETA_DISCOUNT_PERCENT = 30;
 export const BETA_BOOKING_MONTHS = 3;
+/** Kostenlose Testphase neuer Workspaces nach dem Start. */
+export const TRIAL_DAYS = 30;
 /** AGB 4.5: Lesemodus frühestens 14 Tage nach Fälligkeit. */
 export const GRACE_DAYS = 14;
 

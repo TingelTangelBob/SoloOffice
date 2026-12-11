@@ -97,6 +97,7 @@ function mapSubscription(raw) {
     cancelAtPeriodEnd: Boolean(raw.cancelAtPeriodEnd ?? raw.cancel_at_period_end),
     graceUntil: isoOrNull(firstDefined(raw.graceUntil, raw.grace_until, raw.graceEndsAt)),
     hasStripeCustomer: Boolean(firstDefined(raw.stripeCustomerConfigured, raw.hasStripeCustomer)),
+    ...(raw.free === true ? { free: true, freeUntil: isoOrNull(raw.freeUntil), freeKind: raw.freeKind === 'beta' ? 'beta' : 'trial' } : {}),
   };
 }
 

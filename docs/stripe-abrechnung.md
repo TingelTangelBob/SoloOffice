@@ -11,8 +11,9 @@ weiter „Abrechnung folgt“. Ein Abo gehört zu genau einem Workspace.
 | Beta-Rabatt | dauerhaft 30 %, wenn Workspace oder Beta-Anfrage vor `HOSTED_START_AT` entstanden ist und bis drei Monate danach gebucht wird. Verfällt mit dem Ende des Vertrags |
 | Höherer Tarif | sofort, anteilige Abbuchung. Schlägt sie fehl, bleibt der alte Tarif |
 | Niedrigerer Tarif | sofort, kleinerer Preis ab der nächsten Rechnung, nur bei passender Nutzerzahl |
+| Ohne Abo | Vor `HOSTED_START_AT` unbegrenzt kostenlos. Danach: Beta-Teilnehmer bis drei Monate nach dem Start (Ende des Rabattfensters), neue Workspaces 30 Tage ab Anlage. Erinnerung 21 und 7 Tage (Beta) bzw. 7 und 1 Tag (Testphase) vorher, danach Lesemodus mit Mail. Eine Buchung gibt sofort frei |
 | Zahlungsausfall | Mail an den Kunden, 14 Tage nach Fälligkeit Lesemodus, nach Zahlung automatisch frei |
-| Kündigung | im Kundenportal zum Monatsende, danach Lesemodus. Vor `HOSTED_START_AT` bleibt der kostenlose Beta-Zugang |
+| Kündigung | im Kundenportal zum Monatsende. Danach gilt die kostenlose Zeit wie ohne Abo, ist sie vorbei, der Lesemodus |
 | Löschen | erst nach der Kündigung, sonst würde weiter abgebucht |
 
 Sperren des Betreibers hebt die Abrechnung nie auf. Entsperrt der Betreiber von Hand,
@@ -20,7 +21,8 @@ sperrt sie denselben Ausfall nicht erneut.
 
 Stripe ist die Quelle der Wahrheit. Jede Meldung an `/api/stripe/webhook` löst nur einen
 frischen Abgleich aus; zusätzlich gleicht ein stündlicher Lauf fällige Fristen und alle
-Abos ab, deren Stand älter als ein Tag ist.
+Abos ab, deren Stand älter als ein Tag ist. Ab drei Wochen vor `HOSTED_START_AT` prüft er
+außerdem die kostenlose Zeit aller Workspaces ohne laufendes Abo.
 
 ## Testmodus einrichten
 
@@ -51,8 +53,6 @@ Erst nach ausdrücklicher Freigabe: Live-Schlüssel, Lauf des Skripts mit `--liv
 ## Offen
 
 - Die Website nennt für Team mehrere Mandanten. Ein Abo deckt heute einen Workspace ab.
-- Was mit Beta-Workspaces ohne Buchung nach dem Start passiert, ist nicht festgelegt. Sie
-  werden nicht gesperrt.
 - AGB 4.4 sieht den Wechsel in einen niedrigeren Tarif zum nächsten Zeitraum vor. Heute gelten
   dessen Grenzen sofort, nur der Preis ändert sich erst mit der nächsten Rechnung.
 - Ohne Stripe Tax sind nur Rechnungsanschriften in Deutschland buchbar.

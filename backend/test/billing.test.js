@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accessFor, betaDiscountOpen, isBetaCoupon, pickSubscription, subscriptionState } from '../services/billingRules.js';
+import { accessFor, betaDiscountOpen, freeReminderStage, freeUntil, isBetaCoupon, pickSubscription, subscriptionState } from '../services/billingRules.js';
 import { readEnv, setupStripe, writeEnv } from '../scripts/stripeSetup.js';
 import { encodeForm, verifyStripeSignature } from '../services/stripeClient.js';
 import { billingConfiguration } from '../utils/billingConfig.js';
@@ -39,19 +39,38 @@ test('Gutschein: nur dauerhaft und genau 30 %', () => {
   }
 });
 
-test('Zugang: Frist, Lesemodus und Vertragsende', () => {
+test('Zugang: Frist, Lesemodus, Vertragsende und kostenlose Zeit', () => {
   const now = new Date('2027-03-10');
   const startsAt = new Date('2027-02-01');
   const access = (row, options = {}) => accessFor(row, { startsAt, now, ...options });
-  assert.equal(access({ status: null }), 'active');
+  assert.equal(access({ status: null }, { startsAt: null }), 'active', 'vor dem Start unbegrenzt');
+  assert.equal(access({ status: null }, { freeUntil: '2027-03-11' }), 'active');
+  assert.equal(access({ status: null }, { freeUntil: '2027-03-10' }), 'ended', 'kostenlose Zeit abgelaufen');
+  assert.equal(access({ status: null }), 'ended', 'nach dem Start ohne kostenlose Zeit');
   assert.equal(access({ status: 'active' }), 'active');
   assert.equal(access({ status: 'past_due', graceUntil: '2027-03-11' }), 'grace');
   assert.equal(access({ status: 'past_due', graceUntil: '2027-03-10' }), 'suspended');
   assert.equal(access({ status: 'unpaid', graceUntil: null }), 'suspended');
   assert.equal(access({ status: 'canceled', endedAt: '2027-03-01' }), 'ended');
-  assert.equal(access({ status: 'canceled', endedAt: '2027-01-15' }), 'active', 'in der kostenlosen Beta beendet');
-  assert.equal(access({ status: 'canceled', endedUnpaid: true, endedAt: '2027-01-15' }), 'ended');
+  assert.equal(access({ status: 'canceled', endedAt: '2027-03-01' }, { freeUntil: '2027-05-01' }), 'active', 'gekündigt, Beta-Zeit läuft noch');
+  assert.equal(access({ status: 'canceled', endedUnpaid: true, endedAt: '2027-01-15' }, { freeUntil: '2027-05-01' }), 'ended', 'unbezahlt beendet hat keine kostenlose Zeit');
   assert.equal(access({ status: 'canceled', endedAt: '2027-03-01' }, { startsAt: null }), 'active');
+});
+
+test('Kostenlose Zeit: Beta bis drei Monate nach dem Start, sonst 30 Tage ab Anlage', () => {
+  const startsAt = new Date('2027-02-01T00:00:00Z');
+  assert.equal(freeUntil({ joinedBeforeStart: true, createdAt: '2026-11-01', startsAt: null }), null);
+  assert.equal(freeUntil({ joinedBeforeStart: true, createdAt: '2026-11-01', startsAt }).toISOString(), '2027-05-01T00:00:00.000Z');
+  assert.equal(freeUntil({ joinedBeforeStart: false, createdAt: '2027-02-10T00:00:00Z', startsAt }).toISOString(), '2027-03-12T00:00:00.000Z');
+  assert.equal(freeUntil({ joinedBeforeStart: false, createdAt: '2027-01-20T00:00:00Z', startsAt }).toISOString(), '2027-03-03T00:00:00.000Z', 'frühestens ab dem Start');
+});
+
+test('Erinnerungen: Beta 21 und 7 Tage, Testphase 7 und 1 Tag vorher', () => {
+  const until = new Date('2027-05-01T00:00:00Z');
+  const stage = (beta, iso) => freeReminderStage({ until, beta }, new Date(iso));
+  assert.deepEqual(['2027-04-09', '2027-04-10', '2027-04-24', '2027-04-30T12:00Z', '2027-05-02'].map(day => stage(true, day)), [0, 1, 2, 2, 0]);
+  assert.deepEqual(['2027-04-23', '2027-04-24', '2027-04-30', '2027-04-30T12:00Z'].map(day => stage(false, day)), [0, 1, 2, 2]);
+  assert.equal(freeReminderStage({ until: null, beta: true }, new Date()), 0);
 });
 
 test('Maßgebliches Abo: laufend vor beendet, fremde Preise und unbezahlte Versuche zählen nicht', () => {
