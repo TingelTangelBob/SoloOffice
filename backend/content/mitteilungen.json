@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.14",
+      "version": "1.0.0-beta.1.14",
+      "title": "Neu in Version 1.0.0-beta.1.14",
+      "body": "- Gehostetes Angebot: Unter „Tarif & Abrechnung“ lassen sich Solo und Team ab dem Start am 1. Februar 2027 direkt in der App buchen. Wer schon in der Beta dabei ist, arbeitet bis 30. April 2027 kostenlos weiter und zahlt danach dauerhaft 30 % weniger.\n- Neue Konten nach dem Start sind 30 Tage kostenlos. Vor dem Ende der kostenlosen Zeit kommen zwei Erinnerungen per E-Mail.\n- Self-Hosting: Für selbst betriebene Installationen ändert sich nichts.",
+      "released_at": "2026-12-11T12:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.13",
       "version": "1.0.0-beta.1.13",
       "title": "Neu in Version 1.0.0-beta.1.13",
