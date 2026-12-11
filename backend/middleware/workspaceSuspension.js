@@ -22,7 +22,7 @@ function isSupportPath(path) {
 
 // Ebenso Tarif und Abrechnung: Eine Sperre wegen offener Zahlung lässt sich nur
 // über Checkout oder Kundenportal beheben. Die Fachdaten bleiben unberührt.
-const ACCOUNT_WRITE_PATHS = new Set(['/account/checkout', '/account/portal', '/account/billing-profile']);
+const ACCOUNT_WRITE_PATHS = new Set(['/account/checkout', '/account/portal', '/account/billing-profile', '/account/plan']);
 
 export function workspaceSuspensionGuard(req, res, next) {
   const suspendedAt = req.auth?.workspace?.suspendedAt;

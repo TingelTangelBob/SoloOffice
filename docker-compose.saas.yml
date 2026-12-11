@@ -11,10 +11,8 @@
 # WICHTIG – was diese Datei NICHT leistet
 #
 # Sie macht aus dem Stack kein buchbares Produkt. Es fehlen weiterhin:
-#   * Control Plane (Tarife, Abrechnung) – die Fachapp-Seite für
-#     Bereitstellung und Sperren steht seit AP-4.4 unter
-#     `/internal/control-plane` bereit, siehe
-#     docs/control-plane-internal-api.md
+#   * Freigegebene Live-Zahlungen: Die Abrechnung über Stripe ist eingebaut,
+#     läuft aber im Testmodus, siehe docs/stripe-abrechnung.md
 #   * Objektspeicher für Belege – diese liegen weiterhin als Base64 in der
 #     Datenbank (Audit 1 · B5). `STORAGE_DRIVER` existiert im Code NICHT.
 #   * Offsite-Backups – `BACKUP_TARGET` existiert im Code NICHT.
@@ -29,6 +27,10 @@
 services:
   backend:
     environment:
+      # Kennzeichnet den gehosteten Betrieb (utils/signupConfig.js). Fest gesetzt,
+      # damit Schutzregeln (interne Mailziele gesperrt, Registrierung nur auf
+      # Einladung, kein Workspace per Selbstbedienung) auch ohne Control Plane gelten.
+      - SOLOOFFICE_HOSTED=true
       # Sitzungscookies nur über HTTPS ausliefern (middleware/auth.js).
       - COOKIE_SECURE=true
       - COOKIE_SAME_SITE=${COOKIE_SAME_SITE:-lax}
@@ -58,12 +60,23 @@ services:
       - CONTROL_PLANE_URL=${CONTROL_PLANE_URL:-}
       - CONTROL_PLANE_TIMEOUT_MS=${CONTROL_PLANE_TIMEOUT_MS:-8000}
       # Registrierung, Beta-Anfragen und Tickets laufen in der Fachapp.
-      # Leer: an, sobald ein Control Plane angebunden ist bzw. (Tickets) der
+      # Leer: Registrierung an (gehosteter Betrieb), Tickets an, sobald der
       # BP-Dashboard-Listener eingerichtet ist. Siehe .env.saas.example.
       - SIGNUP_ENABLED=${SIGNUP_ENABLED:-}
       - SIGNUP_REGISTRATION_MODE=${SIGNUP_REGISTRATION_MODE:-invite_only}
       - BETA_REQUEST_EMAIL=${BETA_REQUEST_EMAIL:-}
       - SUPPORT_TICKETS_ENABLED=${SUPPORT_TICKETS_ENABLED:-}
+      # Tarif und Zahlung über Stripe, siehe docs/stripe-abrechnung.md. Leer: aus.
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-}
+      - STRIPE_LIVE_ENABLED=${STRIPE_LIVE_ENABLED:-}
+      - STRIPE_PRICE_SOLO=${STRIPE_PRICE_SOLO:-}
+      - STRIPE_PRICE_TEAM=${STRIPE_PRICE_TEAM:-}
+      - STRIPE_BETA_COUPON=${STRIPE_BETA_COUPON:-}
+      - STRIPE_PORTAL_CONFIGURATION=${STRIPE_PORTAL_CONFIGURATION:-}
+      - STRIPE_AUTOMATIC_TAX=${STRIPE_AUTOMATIC_TAX:-}
+      - STRIPE_TAX_RATE=${STRIPE_TAX_RATE:-}
+      - HOSTED_START_AT=${HOSTED_START_AT:-}
       # Privater Listener für das BP-Dashboard (bp-dashboard/v1). Er ist aus,
       # solange kein Schlüssel-Hash gesetzt ist. Im Container lauscht er auf
       # allen Adressen, nach außen veröffentlicht Compose ihn nur auf

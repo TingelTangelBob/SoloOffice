@@ -1398,6 +1398,10 @@ export interface AccountSubscription {
   cancelAtPeriodEnd: boolean;
   graceUntil: string | null;
   hasStripeCustomer: boolean;
+  /** Kostenlose Zeit ohne Abo (Beta oder Testphase); `freeUntil` fehlt, solange die Beta läuft. */
+  free?: boolean;
+  freeUntil?: string | null;
+  freeKind?: 'beta' | 'trial';
 }
 
 export interface AccountOverview {
@@ -1407,7 +1411,11 @@ export interface AccountOverview {
   entitlements: Record<string, boolean>;
   billingProfile: AccountBillingProfile | null;
   stripeConfigured: boolean;
-  /** SO-52: Beta-Teilnahme; später dauerhaft discountPercent Rabatt. */
+  /** Tarifwechsel in der App gerade möglich (Abrechnung in der Fachapp, SO-92). Fehlt der Wert, wechselt man im Kundenportal. */
+  planChange?: boolean;
+  /** Stripe läuft im Testmodus, es wird nichts abgebucht. */
+  testMode?: boolean;
+  /** Beta-Teilnahme: dauerhaft discountPercent Rabatt. */
   beta?: { eligible: boolean; discountPercent: number };
   /** SO-53: Empfehlungslinks verfügbar. */
   referrals?: { available: boolean };
@@ -1423,6 +1431,8 @@ export interface AccountPlan {
   maxWorkspaces: number | null;
   maxMembers: number | null;
   checkoutAvailable: boolean;
+  /** Preis versteht sich zuzüglich Umsatzsteuer. */
+  netPrice?: boolean;
 }
 
 export interface AccountPayment {

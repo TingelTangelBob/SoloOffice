@@ -32,6 +32,7 @@ test('Checkout ist nur ohne laufendes Abo sinnvoll, Bestätigung nur bei bezahlt
   assert.equal(isSubscriptionConfirmed(sub({})), true);
   assert.equal(isSubscriptionConfirmed(sub({ status: 'past_due' })), false);
   assert.equal(isSubscriptionConfirmed(null), false);
+  assert.equal(isSubscriptionConfirmed(sub({ planId: null, planName: 'Beta-Zugang', hasStripeCustomer: false })), false, 'kostenloser Beta-Zugang ist keine bestätigte Buchung');
 });
 
 test('Rückkehr aus dem Checkout wird aus dem Hash gelesen und entfernt', () => {

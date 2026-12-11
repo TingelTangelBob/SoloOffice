@@ -46,7 +46,7 @@ Basis: `/api/bp-dashboard/v1`, Authentifizierung mit `Authorization: Bearer <Sch
   - `einladung-erneut` gilt nur für angenommene, noch nicht eingelöste Anfragen. Der alte Code wird ungültig. Sonst `409`.
   - Idempotenz über `vorgangId` (Tabelle `beta_request_operations`): gleiche `vorgangId` mit gleichem Inhalt ist eine Wiederholung ohne neue Mail, mit anderem Inhalt `409`. Eine schon anders entschiedene Anfrage ergibt `409`.
   - Mails gehen erst nach dem Commit raus. Scheitert die Einladungsmail, bleibt die Entscheidung stehen und `einladungVersendet` leer; `einladung-erneut` holt sie nach.
-- **Registrierung:** Läuft ohne Control Plane in der Fachapp (`/api/signup/*`, Tabelle `signup_registrations`): Adresse bestätigen, danach legt die Fachapp den Workspace direkt an und schickt die Eigentümer-Einladung. Es gibt keinen Checkout. Für solche Workspaces zeigt „Tarif & Abrechnung“ „Abrechnung folgt“, bis Tarif und Zahlung eingerichtet sind. Schalter: `SIGNUP_ENABLED`, `SIGNUP_REGISTRATION_MODE` (`invite_only` oder `open`).
+- **Registrierung:** Läuft ohne Control Plane in der Fachapp (`/api/signup/*`, Tabelle `signup_registrations`): Adresse bestätigen, danach legt die Fachapp den Workspace direkt an und schickt die Eigentümer-Einladung. Es gibt keinen Checkout. Für solche Workspaces zeigt „Tarif & Abrechnung“ „Abrechnung folgt“, bis Tarif und Zahlung eingerichtet sind. Schalter: `SIGNUP_ENABLED`, `SIGNUP_REGISTRATION_MODE` (`invite_only` oder `open`). Ohne `SIGNUP_ENABLED` gilt: im gehosteten Betrieb an (`SOLOOFFICE_HOSTED=true`, fest in `docker-compose.saas.yml`), sonst aus.
 
 ## Einrichten auf dem Server
 

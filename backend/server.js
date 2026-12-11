@@ -31,6 +31,8 @@ import { startBpDashboardListener } from './bpDashboardListener.js';
 import telemetryRouter from './routes/telemetry.js';
 import supportRouter from './routes/support.js';
 import accountRouter from './routes/account.js';
+import stripeWebhookRouter from './routes/stripeWebhook.js';
+import { createBillingService } from './services/billing.js';
 import mitteilungenRouter from './routes/mitteilungen.js';
 import signupRouter from './routes/signup.js';
 import betaRequestRouter from './routes/betaRequest.js';
@@ -96,6 +98,9 @@ app.use((req, res, next) => {
 // Formular der Website solooffice.de: eigene CORS-Regel ohne Cookies, deshalb
 // vor dem globalen CORS und außerhalb der CSRF-Prüfung (routes/betaRequest.js).
 app.use('/api/signup/beta-request', betaRequestRouter);
+
+// Meldungen von Stripe: eigene Signaturprüfung über den Rohtext, deshalb vor CSRF und JSON-Parsern.
+app.use('/api/stripe/webhook', stripeWebhookRouter);
 
 // Middleware
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:8080,http://localhost:5173')
@@ -277,10 +282,14 @@ async function startServer() {
     logger.info('Connecting to database...');
     await createTables();
     logger.info('Database initialized successfully');
+    const billing = createBillingService();
+    if (billing.config.enabled) logger.info('Stripe-Abrechnung aktiv', { livemode: billing.config.livemode });
+    else if (billing.config.reason !== 'not_configured') logger.warn('Stripe-Abrechnung bleibt aus', { reason: billing.config.reason, missing: billing.config.missing });
     await pruneSessions();
     const maintenanceInterval = setInterval(() => {
       pruneRateLimitBuckets().catch(error => logger.warn('Rate-Limit-Bereinigung fehlgeschlagen', { error: error.message }));
       pruneSessions().catch(error => logger.warn('Session-Bereinigung fehlgeschlagen', { error: error.message }));
+      billing.maintain().catch(error => logger.warn('Abgleich der Abrechnung fehlgeschlagen', { error: error.message }));
     }, 60 * 60 * 1000);
     app.locals.maintenanceInterval = maintenanceInterval;
     // Tägliche Wiedervorlage per E-Mail: alle 15 Minuten prüfen, ob für einen

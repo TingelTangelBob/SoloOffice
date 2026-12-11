@@ -16,6 +16,7 @@ import { sendSystemEmail } from '../services/emailService.js';
 import { systemMails } from '../services/emailTemplates.js';
 import logger from '../utils/logger.js';
 import { clearWorkspaceBusinessData } from '../services/workspaceData.js';
+import { BillingError, createBillingService } from '../services/billing.js';
 import { deleteWorkspaceData } from '../services/workspaceDeletion.js';
 import { assertWorkspaceCapacity, getWorkspaceCapacity, WorkspaceLimitError, WorkspaceSelfServiceError, workspaceSelfServiceAllowed } from '../services/workspaceQuota.js';
 import fs from 'node:fs/promises';
@@ -23,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const router = express.Router();
+const billing = createBillingService();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 router.get('/limits', async (req, res) => {
@@ -280,11 +282,13 @@ router.delete('/:workspaceId', requireWorkspaceFromParam('workspaceId'), require
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'Legen Sie zuerst einen Ersatz-Workspace an. Danach können Sie diesen Workspace löschen und werden in den Ersatz gewechselt.', code: 'LAST_WORKSPACE' });
     }
+    await billing.assertDeletable(client, workspaceId);
     await client.query('UPDATE sessions SET workspace_id = $1 WHERE id = $2 AND user_id = $3', [nextWorkspaceId, req.auth.sessionId, req.auth.userId]);
     await runWithRequestContext({ userId: req.auth.userId, workspaceId }, () => deleteWorkspaceData(client, workspaceId));
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
+    if (error instanceof BillingError) return res.status(error.status).json({ error: error.message, code: error.code });
     logger.error('Workspace-Löschung fehlgeschlagen', { workspaceId, error: error.message });
     return res.status(500).json({ error: 'Workspace konnte nicht gelöscht werden.' });
   } finally {
@@ -374,12 +378,26 @@ router.post('/:workspaceId/invitations', requireWorkspaceFromParam('workspaceId'
   if (existingMember.rows.length > 0) return res.status(409).json({ error: 'Diese Person ist bereits Mitglied.' });
 
   const token = createOpaqueToken();
-  const result = await query(`
-    INSERT INTO workspace_invitations (workspace_id, email, role, token_hash, invited_by, expires_at)
-    VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '7 days')
-    RETURNING id, email, role, expires_at, created_at
-  `, [req.params.workspaceId, email, role, hashOpaqueToken(token), req.auth.userId]);
-  const row = result.rows[0];
+  const client = await pool.connect();
+  let row;
+  try {
+    await client.query('BEGIN');
+    await billing.assertMemberSlot(client, req.params.workspaceId);
+    const result = await client.query(`
+      INSERT INTO workspace_invitations (workspace_id, email, role, token_hash, invited_by, expires_at)
+      VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '7 days')
+      RETURNING id, email, role, expires_at, created_at
+    `, [req.params.workspaceId, email, role, hashOpaqueToken(token), req.auth.userId]);
+    await client.query('COMMIT');
+    row = result.rows[0];
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    if (error instanceof BillingError) return res.status(error.status).json({ error: error.message, code: error.code });
+    logger.error('Workspace-Einladung fehlgeschlagen', { error: error.message });
+    return res.status(500).json({ error: 'Die Einladung konnte nicht angelegt werden.' });
+  } finally {
+    client.release();
+  }
   const inviteLink = `${publicAppUrl(req)}?invite=${encodeURIComponent(token)}`;
   try {
     await sendSystemEmail({
