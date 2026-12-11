@@ -443,7 +443,9 @@ export function BillingArea() {
           ) : showPortal ? (
             portalButton('Zahlungsart und Rechnungen verwalten', true)
           ) : (
-            <p className="text-sm text-gray-600">Für Ihr Konto gibt es noch kein Kundenportal. Es wird mit der ersten Zahlung angelegt.</p>
+            <p className="text-sm text-gray-600">{payments && payments.length > 0
+              ? 'Ihr Abo ist beendet. Frühere Rechnungen finden Sie unten im Zahlungsverlauf. Mit einer neuen Buchung steht auch das Kundenportal wieder bereit.'
+              : 'Für Ihr Konto gibt es noch kein Kundenportal. Es wird mit der ersten Zahlung angelegt.'}</p>
           )}
         </SettingsCard>
       )}
