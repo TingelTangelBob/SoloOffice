@@ -280,8 +280,9 @@ class ApiService {
     return this.request<{ url: string }>('/account/checkout', { method: 'POST', body: JSON.stringify({ planId }) });
   }
 
-  async changeAccountPlan(planId: string): Promise<{ planId: string }> {
-    return this.request<{ planId: string }>('/account/plan', { method: 'POST', body: JSON.stringify({ planId }) });
+  /** `effectiveAt` ist gesetzt, wenn der Wechsel erst zum nächsten Zeitraum gilt. */
+  async changeAccountPlan(planId: string): Promise<{ planId: string; effectiveAt?: string | null }> {
+    return this.request<{ planId: string; effectiveAt?: string | null }>('/account/plan', { method: 'POST', body: JSON.stringify({ planId }) });
   }
 
   async createReferralLink(): Promise<{ url: string; createdAt: string | null }> {

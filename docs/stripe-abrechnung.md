@@ -10,7 +10,7 @@ weiter „Abrechnung folgt“. Ein Abo gehört zu genau einem Workspace.
 | Tarife | Solo 6 € (1 Nutzer), Team 12 € (bis 5 Nutzer), je Monat netto |
 | Beta-Rabatt | dauerhaft 30 %, wenn Workspace oder Beta-Anfrage vor `HOSTED_START_AT` entstanden ist und bis drei Monate danach gebucht wird. Verfällt mit dem Ende des Vertrags |
 | Höherer Tarif | sofort, anteilige Abbuchung. Schlägt sie fehl, bleibt der alte Tarif |
-| Niedrigerer Tarif | sofort, kleinerer Preis ab der nächsten Rechnung, nur bei passender Nutzerzahl |
+| Niedrigerer Tarif | zum Ende des bezahlten Zeitraums, nur bei passender Nutzerzahl (SO-98). Bei Stripe steht sofort der neue Preis für die nächste Rechnung, in der App gelten Name und Grenzen des bisherigen Tarifs bis dahin weiter (`downgrade_from_plan_id`, `downgrade_effective_at`). Bis dahin lässt sich der Wechsel ohne Nachberechnung zurücknehmen, neue Mitglieder über die Grenze des kleineren Tarifs sind gesperrt. Bewusst kein Zeitplan (Subscription Schedule) bei Stripe: Der würde die Kündigung im Kundenportal sperren |
 | Ohne Abo | Vor `HOSTED_START_AT` unbegrenzt kostenlos. Danach: Beta-Teilnehmer bis drei Monate nach dem Start (Ende des Rabattfensters), neue Workspaces 30 Tage ab Anlage. Erinnerung 21 und 7 Tage (Beta) bzw. 7 und 1 Tag (Testphase) vorher, danach Lesemodus mit Mail. Eine Buchung gibt sofort frei |
 | Zahlungsausfall | Mail an den Kunden, 14 Tage nach Fälligkeit Lesemodus, nach Zahlung automatisch frei |
 | Kündigung | im Kundenportal zum Monatsende. Danach gilt die kostenlose Zeit wie ohne Abo, ist sie vorbei, der Lesemodus |
@@ -62,6 +62,4 @@ liegt im landingpage-Repo auf dem Branch `start/so-92-testphase`.
 
 - Die Website nennt für Team mehrere Mandanten. Ein Abo deckt heute einen Workspace ab. In der
   Startfassung der Website korrigiert.
-- AGB 4.4 sieht den Wechsel in einen niedrigeren Tarif zum nächsten Zeitraum vor. Heute gelten
-  dessen Grenzen sofort, nur der Preis ändert sich erst mit der nächsten Rechnung.
 - Ohne Stripe Tax sind nur Rechnungsanschriften in Deutschland buchbar.

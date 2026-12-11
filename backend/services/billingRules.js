@@ -82,6 +82,20 @@ export function subscriptionState(subscription, plans) {
 }
 
 /**
+ * AGB 4.4: vorgemerkter Wechsel in einen kleineren Tarif. Bei Stripe steht schon der
+ * neue Preis (gilt ab der nächsten Rechnung), bis `effectiveAt` gilt in der App noch
+ * der bezahlte Tarif `fromPlanId`. Liefert `null`, wenn nichts (mehr) vorgemerkt ist.
+ */
+export function pendingDowngrade({ downgradeFromPlanId, downgradeEffectiveAt, planId, status }, plans, now = new Date()) {
+  if (!downgradeFromPlanId || !downgradeEffectiveAt || !planId || downgradeFromPlanId === planId || !RUNNING.has(status)) return null;
+  const from = plans.find(plan => plan.id === downgradeFromPlanId);
+  const to = plans.find(plan => plan.id === planId);
+  if (!from || !to || to.priceCents >= from.priceCents) return null;
+  const effectiveAt = new Date(downgradeEffectiveAt);
+  return now < effectiveAt ? { fromPlanId: from.id, toPlanId: to.id, effectiveAt } : null;
+}
+
+/**
  * `active`, `grace` (Frist läuft), `suspended` (Zahlung offen) oder `ended` (Vertrag
  * oder kostenlose Zeit beendet). Ohne laufendes Abo, also nie gebucht oder regulär
  * gekündigt, gilt die kostenlose Zeit aus `freeUntil`.

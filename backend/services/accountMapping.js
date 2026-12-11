@@ -98,6 +98,9 @@ function mapSubscription(raw) {
     graceUntil: isoOrNull(firstDefined(raw.graceUntil, raw.grace_until, raw.graceEndsAt)),
     hasStripeCustomer: Boolean(firstDefined(raw.stripeCustomerConfigured, raw.hasStripeCustomer)),
     ...(raw.free === true ? { free: true, freeUntil: isoOrNull(raw.freeUntil), freeKind: raw.freeKind === 'beta' ? 'beta' : 'trial' } : {}),
+    ...(raw.scheduledPlanId ? {
+      scheduledPlanId: textOrNull(raw.scheduledPlanId, 80), scheduledPlanName: textOrNull(raw.scheduledPlanName, 120), scheduledPlanAt: isoOrNull(raw.scheduledPlanAt),
+    } : {}),
   };
 }
 

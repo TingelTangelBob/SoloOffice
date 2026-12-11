@@ -4,7 +4,7 @@ import { pool } from '../database.js';
 import { BETA_DISCOUNT_PERCENT, GRACE_DAYS, billingConfiguration } from '../utils/billingConfig.js';
 import logger from '../utils/logger.js';
 import { publicAppBaseUrl } from '../utils/publicAppUrl.js';
-import { RUNNING, UNPAID, accessFor, betaDiscountOpen, freeReminderStage, freeUntil, fromUnix, idOf, isBetaCoupon, pickSubscription, subscriptionState } from './billingRules.js';
+import { RUNNING, UNPAID, accessFor, betaDiscountOpen, freeReminderStage, freeUntil, fromUnix, idOf, isBetaCoupon, pendingDowngrade, pickSubscription, subscriptionState } from './billingRules.js';
 import { sendAccountEmail } from './emailService.js';
 import { systemMails } from './emailTemplates.js';
 import { StripeError, createStripeClient } from './stripeClient.js';
@@ -78,7 +78,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
     return (await client.query(`
       UPDATE workspace_billing SET livemode = $2, stripe_customer_id = NULL, stripe_subscription_id = NULL, checkout_session_id = NULL, plan_id = NULL,
         status = NULL, ended_unpaid = FALSE, ended_at = NULL, current_period_end = NULL, cancel_at_period_end = FALSE, discount_percent = 0, discount_forfeited_at = NULL,
-        grace_until = NULL, locked_at = NULL, synced_at = NULL, updated_at = NOW()
+        grace_until = NULL, locked_at = NULL, synced_at = NULL, downgrade_from_plan_id = NULL, downgrade_effective_at = NULL, updated_at = NOW()
       WHERE workspace_id = $1 RETURNING *`, [workspaceId, config.livemode])).rows[0];
   }
 
@@ -102,6 +102,12 @@ export function createBillingService({ env = process.env, db = pool, send = send
     const createdAt = (await client.query('SELECT created_at FROM workspaces WHERE id = $1', [workspaceId])).rows[0]?.created_at || null;
     return { until: freeUntil({ joinedBeforeStart: beta, createdAt, startsAt: config.startsAt }), beta };
   }
+
+  /** Vorgemerkter Wechsel nach unten (AGB 4.4); bis dahin gilt der bezahlte Tarif. */
+  const pendingOf = (row, planId = row.plan_id, status = row.status) => pendingDowngrade({
+    downgradeFromPlanId: row.downgrade_from_plan_id, downgradeEffectiveAt: row.downgrade_effective_at, planId, status,
+  }, config.plans, now());
+  const paidPlanOf = row => planById(pendingOf(row)?.fromPlanId ?? row.plan_id);
 
   const viewOf = row => ({ status: row.status, endedUnpaid: row.ended_unpaid, endedAt: row.ended_at, graceUntil: row.grace_until });
   const accessOf = (row, free) => accessFor(viewOf(row), { startsAt: config.startsAt, now: now(), freeUntil: free?.until || null });
@@ -132,13 +138,16 @@ export function createBillingService({ env = process.env, db = pool, send = send
     const sameFailure = row.grace_until && row.stripe_subscription_id === state.subscriptionId;
     const graceUntil = unpaid ? (sameFailure ? row.grace_until : new Date((state.due || now()).getTime() + GRACE_DAYS * DAY_MS)) : null;
     const discounted = state.discountPercent > 0 || (row.stripe_subscription_id === state.subscriptionId && row.discount_percent > 0);
+    // Der vorgemerkte Wechsel bleibt, bis der bezahlte Zeitraum vorbei ist oder Stripe einen anderen Tarif meldet.
+    const pending = row.stripe_subscription_id === state.subscriptionId ? pendingOf(row, state.planId, state.status) : null;
     const next = (await client.query(`
       UPDATE workspace_billing SET stripe_subscription_id = $2, plan_id = $3, status = $4, ended_unpaid = $5, current_period_end = $6,
         cancel_at_period_end = $7, discount_percent = $8, grace_until = $9, ended_at = $11,
         discount_forfeited_at = CASE WHEN $10 THEN COALESCE(discount_forfeited_at, NOW()) ELSE discount_forfeited_at END,
-        synced_at = NOW(), updated_at = NOW()
+        downgrade_from_plan_id = $12, downgrade_effective_at = $13, synced_at = NOW(), updated_at = NOW()
       WHERE workspace_id = $1 RETURNING *`, [row.workspace_id, state.subscriptionId, state.planId, state.status, state.endedUnpaid, state.currentPeriodEnd,
-      state.cancelAtPeriodEnd, state.discountPercent, graceUntil, state.status === 'canceled' && discounted, state.endedAt])).rows[0];
+      state.cancelAtPeriodEnd, state.discountPercent, graceUntil, state.status === 'canceled' && discounted, state.endedAt,
+      pending?.fromPlanId ?? null, pending?.effectiveAt ?? null])).rows[0];
     return applyAccess(client, next, mails, { paymentFailed: unpaid && !sameFailure ? graceUntil : null });
   }
 
@@ -255,7 +264,8 @@ export function createBillingService({ env = process.env, db = pool, send = send
         }
         // Ohne Abo die kostenlose Zeit gleich hier prüfen, nicht erst im stündlichen Lauf.
         if (!RUNNING.has(row.status)) row = await applyAccess(client, row, mails);
-        const plan = planById(row.plan_id);
+        const plan = paidPlanOf(row);
+        const pending = row.cancel_at_period_end ? null : pendingOf(row);
         const running = RUNNING.has(row.status);
         const free = running ? null : await freePeriod(client, row.workspace_id);
         const access = accessOf(row, free);
@@ -269,8 +279,9 @@ export function createBillingService({ env = process.env, db = pool, send = send
               free: true, freeUntil: free.until, freeKind: free.beta ? 'beta' : 'trial', stripeCustomerConfigured: Boolean(row.stripe_customer_id),
             }
             : row.status ? {
-              planId: row.plan_id, planName: plan?.name || null, status: row.status, access, currentPeriodEnd: row.current_period_end,
+              planId: plan?.id ?? row.plan_id, planName: plan?.name || null, status: row.status, access, currentPeriodEnd: row.current_period_end,
               cancelAtPeriodEnd: row.cancel_at_period_end, graceUntil: row.grace_until, stripeCustomerConfigured: Boolean(row.stripe_customer_id),
+              ...(pending ? { scheduledPlanId: pending.toPlanId, scheduledPlanName: planById(pending.toPlanId)?.name || null, scheduledPlanAt: pending.effectiveAt } : {}),
             } : null,
           limits: running && plan ? { maxWorkspaces: null, maxMembers: plan.maxMembers } : null,
           billingProfile: await billingProfile(client, row),
@@ -358,8 +369,11 @@ export function createBillingService({ env = process.env, db = pool, send = send
     },
 
     /**
-     * AGB 4.4: höhere Stufe sofort mit anteiliger Berechnung; niedrigere ohne
-     * Erstattung, der kleinere Preis gilt ab der nächsten Rechnung.
+     * AGB 4.4: höhere Stufe sofort mit anteiliger Berechnung. Niedrigere Stufe zum
+     * nächsten Zeitraum: Stripe berechnet ab der nächsten Rechnung den kleineren Preis,
+     * bis dahin gilt in der App der bezahlte Tarif. Der Wechsel lässt sich bis dahin
+     * zurücknehmen, ohne dass etwas nachberechnet wird. Kein Zeitplan bei Stripe, weil
+     * der die Kündigung im Kundenportal sperren würde.
      */
     async changePlan(workspaceId, planId) {
       const plan = requirePlan(planId);
@@ -367,19 +381,37 @@ export function createBillingService({ env = process.env, db = pool, send = send
       const outcome = await withRow(workspaceId, async (client, current, mails) => {
         const row = await syncLocked(client, current, mails);
         if (row.status !== 'active' || row.cancel_at_period_end) return { error: [409, 'PLAN_CHANGE_UNAVAILABLE', 'Der Tarif lässt sich nur bei einem laufenden, bezahlten Abo wechseln.'] };
-        if (row.plan_id === plan.id) return {};
-        await assertPlanFits(client, workspaceId, plan);
-        const upgrade = plan.priceCents > (planById(row.plan_id)?.priceCents ?? 0);
+        const pending = pendingOf(row);
+        const paid = paidPlanOf(row);
+        if (row.plan_id === plan.id) return pending ? { effectiveAt: pending.effectiveAt } : {};
         const subscription = await stripe.get(`/subscriptions/${row.stripe_subscription_id}`);
+        const item = { id: subscription.items.data[0].id, price: plan.stripePriceId };
+        const remember = (from, at) => client.query(
+          'UPDATE workspace_billing SET downgrade_from_plan_id = $2, downgrade_effective_at = $3, updated_at = NOW() WHERE workspace_id = $1 RETURNING *', [workspaceId, from, at],
+        ).then(result => result.rows[0]);
+
+        // Zurück zum bezahlten Tarif: nur die nächste Rechnung wieder anpassen.
+        if (pending && plan.id === pending.fromPlanId) {
+          await stripe.post(`/subscriptions/${row.stripe_subscription_id}`, { items: [item], proration_behavior: 'none' });
+          await syncLocked(client, await remember(null, null), mails);
+          return {};
+        }
+        await assertPlanFits(client, workspaceId, plan);
+        const upgrade = plan.priceCents > (paid?.priceCents ?? 0);
         const updated = await stripe.post(`/subscriptions/${row.stripe_subscription_id}`, {
-          items: [{ id: subscription.items.data[0].id, price: plan.stripePriceId }],
+          items: [item],
           ...(upgrade ? { proration_behavior: 'always_invoice', payment_behavior: 'pending_if_incomplete' } : { proration_behavior: 'none' }),
         });
-        await syncLocked(client, row, mails);
-        return updated.pending_update ? { error: [402, 'PLAN_CHANGE_UNPAID', 'Die Zahlung für den Wechsel hat nicht geklappt. Ihr bisheriger Tarif läuft weiter. Bitte prüfen Sie Ihre Zahlungsart.'] } : {};
+        if (upgrade) {
+          await syncLocked(client, await remember(null, null), mails);
+          return updated.pending_update ? { error: [402, 'PLAN_CHANGE_UNPAID', 'Die Zahlung für den Wechsel hat nicht geklappt. Ihr bisheriger Tarif läuft weiter. Bitte prüfen Sie Ihre Zahlungsart.'] } : {};
+        }
+        const effectiveAt = subscriptionState(updated, config.plans).currentPeriodEnd || row.current_period_end;
+        const next = await syncLocked(client, await remember(paid?.id ?? row.plan_id, effectiveAt), mails);
+        return { effectiveAt: pendingOf(next)?.effectiveAt ?? null };
       });
       if (outcome.error) throw new BillingError(...outcome.error);
-      return { planId: plan.id };
+      return { planId: plan.id, effectiveAt: outcome.effectiveAt ?? null };
     },
 
     async history(workspaceId) {
@@ -455,9 +487,16 @@ export function createBillingService({ env = process.env, db = pool, send = send
     /** Höchstzahl der Nutzer aus dem laufenden Abo; ohne Abo (Beta, Self-Hosting) keine Grenze. */
     async assertMemberSlot(client, workspaceId) {
       if (!config.enabled) return;
-      const row = (await client.query('SELECT plan_id, status, livemode FROM workspace_billing WHERE workspace_id = $1 FOR UPDATE', [workspaceId])).rows[0];
-      const plan = row && row.livemode === config.livemode && RUNNING.has(row.status) ? planById(row.plan_id) : null;
-      if (!plan || await memberCount(client, workspaceId) < plan.maxMembers) return;
+      const row = (await client.query('SELECT plan_id, status, livemode, downgrade_from_plan_id, downgrade_effective_at FROM workspace_billing WHERE workspace_id = $1 FOR UPDATE', [workspaceId])).rows[0];
+      const plan = row && row.livemode === config.livemode && RUNNING.has(row.status) ? paidPlanOf(row) : null;
+      if (!plan) return;
+      const count = await memberCount(client, workspaceId);
+      // Ist ein kleinerer Tarif vorgemerkt, muss die Nutzung auch nach dem Wechsel hineinpassen (AGB 4.4).
+      const scheduled = pendingOf(row) ? planById(row.plan_id) : null;
+      if (scheduled && count >= scheduled.maxMembers) {
+        throw new BillingError(409, 'MEMBER_LIMIT_SCHEDULED', `Zum ${pendingOf(row).effectiveAt.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' })} ist der Wechsel zu ${scheduled.name} vorgemerkt. Nehmen Sie ihn unter Tarif & Abrechnung zurück, um weitere Nutzer einzuladen.`);
+      }
+      if (count < plan.maxMembers) return;
       throw new BillingError(409, 'MEMBER_LIMIT_REACHED', plan.id === 'solo'
         ? 'Im Tarif Solo arbeitet eine Person. Wechseln Sie unter Tarif & Abrechnung zu Team, um weitere Nutzer einzuladen.'
         : `Im Tarif ${plan.name} sind bis zu ${plan.maxMembers} Nutzer enthalten, offene Einladungen zählen mit.`);
