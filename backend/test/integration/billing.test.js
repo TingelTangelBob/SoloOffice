@@ -250,6 +250,44 @@ test('Tarifwechsel: hoch sofort anteilig, runter ohne Erstattung und nur bei pas
   assert.equal(stripe.state.requests.filter(entry => entry.method === 'POST' && entry.path.startsWith('/v1/subscriptions/')).at(-1).params.proration_behavior, 'none');
 });
 
+test('Wechsel nach unten erst zum nächsten Zeitraum, bis dahin zurücknehmbar (AGB 4.4)', async () => {
+  const billing = service();
+  const { id, subscription } = await booked(billing, 'team');
+  const lastUpdate = () => stripe.state.requests.filter(entry => entry.method === 'POST' && entry.path.startsWith('/v1/subscriptions/')).at(-1).params;
+  const periodEnd = new Date(subscription.current_period_end * 1000);
+
+  const result = await billing.changePlan(id, 'solo');
+  assert.equal(result.effectiveAt.getTime(), periodEnd.getTime());
+  assert.deepEqual([lastUpdate().items[0].price, lastUpdate().proration_behavior], ['price_solo', 'none']);
+  let view = await billing.overview(id);
+  assert.deepEqual([view.subscription.planId, view.subscription.planName, view.limits.maxMembers], ['team', 'Team', 5], 'Team gilt bis zum Periodenende');
+  assert.deepEqual([view.subscription.scheduledPlanId, view.subscription.scheduledPlanAt.getTime()], ['solo', periodEnd.getTime()]);
+  assert.equal(view.planChange, true);
+  await rejects(billing.assertMemberSlot(pool, id), 'MEMBER_LIMIT_SCHEDULED');
+  await billing.syncWorkspace(id);
+  assert.equal((await row(id)).downgrade_from_plan_id, 'team', 'Abgleich behält den vorgemerkten Wechsel');
+
+  // Zurücknehmen: nichts nachberechnen, Team läuft weiter.
+  const invoices = Object.keys(stripe.state.invoices).length;
+  await billing.changePlan(id, 'team');
+  assert.deepEqual([lastUpdate().items[0].price, lastUpdate().proration_behavior], ['price_team', 'none']);
+  assert.equal(Object.keys(stripe.state.invoices).length, invoices);
+  view = await billing.overview(id);
+  assert.equal(view.subscription.scheduledPlanId, undefined);
+  await billing.assertMemberSlot(pool, id);
+
+  // Erneut vormerken, Zeitraum endet: ab jetzt Solo zum Solo-Preis mit Rabatt.
+  await billing.changePlan(id, 'solo');
+  later(31);
+  const invoice = stripe.renew(subscription);
+  await billing.syncWorkspace(id);
+  view = await billing.overview(id);
+  assert.deepEqual([view.subscription.planId, view.subscription.scheduledPlanId, view.limits.maxMembers], ['solo', undefined, 1]);
+  assert.equal(invoice.total, Math.round(420 * 1.19));
+  assert.equal((await row(id)).downgrade_from_plan_id, null);
+  await rejects(billing.assertMemberSlot(pool, id), 'MEMBER_LIMIT_REACHED');
+});
+
 test('Löschen erst nach Kündigung; Wechsel in den Livebetrieb beginnt ohne Testabo', async () => {
   const billing = service();
   const { id, subscription } = await booked(billing);

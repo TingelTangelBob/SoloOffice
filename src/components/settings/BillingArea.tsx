@@ -194,22 +194,41 @@ export function BillingArea() {
 
   const changePlan = async (plan: AccountPlan, upgrade: boolean) => {
     if (redirecting || changingPlan) return;
+    const until = overview?.subscription?.currentPeriodEnd ?? null;
+    const currentName = overview?.subscription?.planName ?? 'Ihr bisheriger Tarif';
     const accepted = await confirm({
       title: `Zu ${plan.name} wechseln`,
       message: upgrade
         ? `${plan.name} gilt sofort. Den Aufpreis für den laufenden Monat buchen wir jetzt anteilig ab.`
-        : `${plan.name} gilt sofort, der niedrigere Preis ab der nächsten Rechnung. Für den laufenden Monat gibt es keine Erstattung.`,
-      confirmText: 'Tarif wechseln',
+        : `${until ? `Sie nutzen ${currentName} noch bis ${day(until)}, dafür haben Sie schon bezahlt. Ab dann` : 'Ab dem nächsten Abrechnungszeitraum'} gilt ${plan.name} zum niedrigeren Preis. Bis dahin können Sie den Wechsel hier zurücknehmen.`,
+      confirmText: upgrade ? 'Tarif wechseln' : 'Wechsel vormerken',
     });
     if (!accepted) return;
     setActionError('');
     setChangingPlan(true);
     try {
-      await apiService.changeAccountPlan(plan.id);
-      notify({ variant: 'success', message: `Sie nutzen jetzt ${plan.name}.` });
+      const result = await apiService.changeAccountPlan(plan.id);
+      notify({ variant: 'success', message: result.effectiveAt ? `Wechsel zu ${plan.name} zum ${day(result.effectiveAt)} vorgemerkt.` : `Sie nutzen jetzt ${plan.name}.` });
       await loadAll();
     } catch (error) {
       setActionError(errorText(error, 'Der Tarif konnte nicht gewechselt werden.'));
+    } finally {
+      setChangingPlan(false);
+    }
+  };
+
+  /** Vorgemerkten Wechsel nach unten zurücknehmen: der bezahlte Tarif läuft einfach weiter. */
+  const undoScheduledChange = async () => {
+    const subscription = overview?.subscription;
+    if (redirecting || changingPlan || !subscription?.planId) return;
+    setActionError('');
+    setChangingPlan(true);
+    try {
+      await apiService.changeAccountPlan(subscription.planId);
+      notify({ variant: 'success', message: `Sie bleiben bei ${subscription.planName ?? 'Ihrem Tarif'}.` });
+      await loadAll();
+    } catch (error) {
+      setActionError(errorText(error, 'Der Wechsel konnte nicht zurückgenommen werden.'));
     } finally {
       setChangingPlan(false);
     }
@@ -308,7 +327,8 @@ export function BillingArea() {
   const showPortal = stripeReady && Boolean(subscription?.hasStripeCustomer);
   const bookablePlans = (plans ?? []).filter(plan => plan.checkoutAvailable);
   const currentPlan = (plans ?? []).find(plan => plan.id === subscription?.planId);
-  const otherPlans = overview.planChange && currentPlan ? bookablePlans.filter(plan => plan.id !== currentPlan.id) : [];
+  const scheduledPlanId = subscription?.scheduledPlanId ?? null;
+  const otherPlans = overview.planChange && currentPlan ? bookablePlans.filter(plan => plan.id !== currentPlan.id && plan.id !== scheduledPlanId) : [];
   const perInterval = (plan: AccountPlan) => `pro ${formatInterval(plan.interval)}${plan.netPrice ? ' zzgl. USt.' : ''}`;
   const planPrice = (plan: AccountPlan) => plan.priceCents !== null && (betaPercent > 0 ? (
     <p className="text-sm text-gray-800">
@@ -379,7 +399,22 @@ export function BillingArea() {
             Ihre Daten bleiben sichtbar und exportierbar. Wählen Sie unten einen Tarif, dann können Sie sofort weiterarbeiten.
           </Notice></div>
         )}
-        {kind === 'active' && subscription?.currentPeriodEnd && <p className="mt-2 text-sm text-gray-600">{activePeriodText(subscription, day(subscription.currentPeriodEnd))}</p>}
+        {kind === 'active' && subscription?.currentPeriodEnd && !scheduledPlanId && <p className="mt-2 text-sm text-gray-600">{activePeriodText(subscription, day(subscription.currentPeriodEnd))}</p>}
+        {kind === 'active' && scheduledPlanId && subscription?.scheduledPlanAt && (
+          <div className="mt-3 flex flex-col gap-3 rounded-lg border border-gray-200 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="min-w-0 text-sm text-gray-700">
+              Zum {day(subscription.scheduledPlanAt)} wechseln Sie zu {subscription.scheduledPlanName ?? 'einem kleineren Tarif'}. Bis dahin nutzen Sie {subscription.planName ?? 'Ihren Tarif'} wie bisher.
+            </p>
+            <button
+              type="button"
+              onClick={() => void undoScheduledChange()}
+              disabled={changingPlan || redirecting}
+              className="btn-secondary inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {changingPlan && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}Wechsel zurücknehmen
+            </button>
+          </div>
+        )}
         {kind === 'trial' && subscription?.currentPeriodEnd && <p className="mt-2 text-sm text-gray-600">Der Testzeitraum läuft bis {day(subscription.currentPeriodEnd)}.</p>}
         {kind === 'cancelling' && (
           <p className="mt-2 text-sm text-amber-800">

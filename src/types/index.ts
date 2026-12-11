@@ -1402,6 +1402,10 @@ export interface AccountSubscription {
   free?: boolean;
   freeUntil?: string | null;
   freeKind?: 'beta' | 'trial';
+  /** Vorgemerkter Wechsel in einen kleineren Tarif (AGB 4.4): gilt ab `scheduledPlanAt`, bis dahin `planId`. */
+  scheduledPlanId?: string | null;
+  scheduledPlanName?: string | null;
+  scheduledPlanAt?: string | null;
 }
 
 export interface AccountOverview {

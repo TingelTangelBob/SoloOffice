@@ -1,12 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accessFor, betaDiscountOpen, freeReminderStage, freeUntil, isBetaCoupon, pickSubscription, subscriptionState } from '../services/billingRules.js';
+import { accessFor, betaDiscountOpen, freeReminderStage, freeUntil, isBetaCoupon, pendingDowngrade, pickSubscription, subscriptionState } from '../services/billingRules.js';
 import { readEnv, setupStripe, writeEnv } from '../scripts/stripeSetup.js';
 import { encodeForm, verifyStripeSignature } from '../services/stripeClient.js';
 import { billingConfiguration } from '../utils/billingConfig.js';
 import { STRIPE_TEST_ENV, createStripeDouble } from './helpers/stripeDouble.js';
 
 const plans = billingConfiguration(STRIPE_TEST_ENV).plans;
+
+test('Vorgemerkter Wechsel nach unten gilt bis zum Ende des bezahlten Zeitraums (AGB 4.4)', () => {
+  const now = new Date('2027-03-01T12:00:00Z');
+  const base = { downgradeFromPlanId: 'team', downgradeEffectiveAt: '2027-03-10T23:48:00Z', planId: 'solo', status: 'active' };
+  assert.deepEqual(pendingDowngrade(base, plans, now), { fromPlanId: 'team', toPlanId: 'solo', effectiveAt: new Date('2027-03-10T23:48:00Z') });
+  assert.equal(pendingDowngrade(base, plans, new Date('2027-03-10T23:48:00Z')), null, 'ab dem Stichtag gilt Solo');
+  assert.equal(pendingDowngrade({ ...base, status: 'past_due' }, plans, now)?.fromPlanId, 'team', 'Frist ändert nichts am bezahlten Tarif');
+  assert.equal(pendingDowngrade({ ...base, status: 'canceled' }, plans, now), null);
+  assert.equal(pendingDowngrade({ ...base, planId: 'team' }, plans, now), null, 'zurückgenommen');
+  assert.equal(pendingDowngrade({ ...base, downgradeFromPlanId: 'solo', planId: 'team' }, plans, now), null, 'nur nach unten');
+  assert.equal(pendingDowngrade({ ...base, downgradeFromPlanId: null }, plans, now), null);
+});
 
 test('Konfiguration: aus ohne Angaben, im Self-Hosting, bei Lücken und mit Live-Schlüssel ohne Freigabe', () => {
   assert.equal(billingConfiguration({}).enabled, false);
