@@ -50,9 +50,17 @@ In der Sandbox gibt es Solo `price_1UbzcN2RrP3lMUBjr3cVz7Oe` und Team
 Erst nach ausdrücklicher Freigabe: Live-Schlüssel, Lauf des Skripts mit `--live`,
 `STRIPE_LIVE_ENABLED=true` und `HOSTED_START_AT`. Testabos gelten danach nicht mehr.
 
+Festgelegt von Steffen am 11.12.2026: Start am **1. Februar 2027**
+(`HOSTED_START_AT=2027-02-01`) mit offener Registrierung
+(`SIGNUP_REGISTRATION_MODE=open`). Beta-Teilnehmer arbeiten damit bis 30.04.2027
+kostenlos. Der stündliche Lauf verschickt die ersten Erinnerungen ab 11.01.2027, also muss
+dieser Stand samt `HOSTED_START_AT` bis dahin ausgerollt sein. Die Website-Startfassung
+liegt im landingpage-Repo auf dem Branch `start/so-92-testphase`.
+
 ## Offen
 
-- Die Website nennt für Team mehrere Mandanten. Ein Abo deckt heute einen Workspace ab.
+- Die Website nennt für Team mehrere Mandanten. Ein Abo deckt heute einen Workspace ab. In der
+  Startfassung der Website korrigiert.
 - AGB 4.4 sieht den Wechsel in einen niedrigeren Tarif zum nächsten Zeitraum vor. Heute gelten
   dessen Grenzen sofort, nur der Preis ändert sich erst mit der nächsten Rechnung.
 - Ohne Stripe Tax sind nur Rechnungsanschriften in Deutschland buchbar.
