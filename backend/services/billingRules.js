@@ -1,4 +1,5 @@
-import { BETA_BOOKING_MONTHS, BETA_DISCOUNT_PERCENT, TRIAL_DAYS } from '../utils/billingConfig.js';
+import { BETA_BOOKING_MONTHS, BETA_DISCOUNT_PERCENT, TRIAL_DAYS, billingMidnight } from '../utils/billingConfig.js';
+import { calendarToday, DEFAULT_TIME_ZONE } from '../shared/calendarToday.js';
 
 /** Regeln der Abrechnung (SO-92) ohne Datenbank und Netz. */
 
@@ -24,24 +25,27 @@ export function betaDiscountOpen({ joinedBeforeStart, forfeited, startsAt }, now
   return now < betaWindowEnd(startsAt);
 }
 
-/** Ende des Rabattfensters: drei Monate nach dem Start. */
+/** Exklusives Ende des Rabattfensters nach drei Berliner Kalendermonaten. */
 export function betaWindowEnd(startsAt) {
-  const end = new Date(startsAt);
-  end.setUTCMonth(end.getUTCMonth() + BETA_BOOKING_MONTHS);
-  return end;
+  const end = new Date(calendarToday(DEFAULT_TIME_ZONE, new Date(startsAt)));
+  const day = end.getUTCDate();
+  // Fehlt der Tag im Zielmonat, den letzten Tag dieses Monats verwenden.
+  end.setUTCMonth(end.getUTCMonth() + BETA_BOOKING_MONTHS + 1, 0);
+  end.setUTCDate(Math.min(day, end.getUTCDate()));
+  return billingMidnight(end.toISOString().slice(0, 10));
 }
 
 /**
  * Ende der kostenlosen Nutzung ohne Abo; `null` heißt unbegrenzt (die Beta läuft noch).
- * Beta-Teilnehmer arbeiten bis zum Ende des Rabattfensters kostenlos, neue
- * Workspaces TRIAL_DAYS Tage ab Anlage, frühestens ab dem Start.
+ * Eine frühe Anmeldung auf der Warteliste darf bei späterer Kontoanlage
+ * die reguläre Testphase nicht verkürzen. Das Rabattfenster bleibt davon unabhängig.
  */
 export function freeUntil({ joinedBeforeStart, createdAt, startsAt }) {
   if (!startsAt) return null;
-  if (joinedBeforeStart) return betaWindowEnd(startsAt);
   const start = new Date(startsAt);
   const from = createdAt && new Date(createdAt) > start ? new Date(createdAt) : start;
-  return new Date(from.getTime() + TRIAL_DAYS * 86_400_000);
+  const until = new Date(from.getTime() + TRIAL_DAYS * 86_400_000);
+  return joinedBeforeStart ? new Date(Math.max(until, betaWindowEnd(startsAt))) : until;
 }
 
 /** Erinnerungen vor dem Ende der kostenlosen Zeit, in Tagen davor. */

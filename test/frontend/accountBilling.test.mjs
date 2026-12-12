@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  betaDisplayDate,
   hasRunningSubscription,
   isSubscriptionConfirmed,
   paymentStatusLabel,
@@ -33,6 +34,18 @@ test('Checkout ist nur ohne laufendes Abo sinnvoll, Bestätigung nur bei bezahlt
   assert.equal(isSubscriptionConfirmed(sub({ status: 'past_due' })), false);
   assert.equal(isSubscriptionConfirmed(null), false);
   assert.equal(isSubscriptionConfirmed(sub({ planId: null, planName: 'Beta-Zugang', hasStripeCustomer: false })), false, 'kostenloser Beta-Zugang ist keine bestätigte Buchung');
+  assert.equal(isSubscriptionConfirmed(sub({ free: true, hasStripeCustomer: true })), false, 'Stripe-Kunde ohne bestätigtes Abo ist weiterhin kostenlos');
+});
+
+test('Beta zeigt den letzten freien Tag und den ersten gesperrten Tag nach Berliner Zeit', () => {
+  for (const [end, last, first] of [
+    ['2027-04-30T22:00:00Z', '2027-04-30', '2027-05-01'],
+    ['2027-01-31T23:00:00Z', '2027-01-31', '2027-02-01'],
+  ]) {
+    assert.equal(betaDisplayDate(end, true).slice(0, 10), last);
+    assert.equal(betaDisplayDate(end, false).slice(0, 10), first);
+  }
+  assert.equal(betaDisplayDate('ungültig', true), '');
 });
 
 test('Rückkehr aus dem Checkout wird aus dem Hash gelesen und entfernt', () => {

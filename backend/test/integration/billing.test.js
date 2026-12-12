@@ -48,6 +48,8 @@ async function booked(billing, planId = 'solo', options) {
 before(() => pool.query("INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'x')", [userId, `billing-${userId}@example.invalid`]));
 beforeEach(() => { clock = new Date(); mails = []; stripe = createStripeDouble({ now: () => Math.floor(clock.getTime() / 1000) }); });
 after(async () => {
+  await pool.query('DELETE FROM beta_requests WHERE email IN (SELECT email FROM signup_registrations WHERE workspace_id = ANY($1::uuid[]))', [created]);
+  await pool.query('DELETE FROM signup_registrations WHERE workspace_id = ANY($1::uuid[])', [created]);
   await pool.query('DELETE FROM control_plane_audit_events WHERE workspace_id = ANY($1::uuid[])', [created]);
   await pool.query('DELETE FROM workspaces WHERE id = ANY($1::uuid[])', [created]);
   await pool.query('DELETE FROM users WHERE id = $1', [userId]);
@@ -78,6 +80,34 @@ test('Ohne Buchung bleibt der Beta-Zugang kostenlos und unbegrenzt', async () =>
   assert.equal(stripe.state.requests.length, 0);
 });
 
+test('Start in Berlin: angenommene Anfragen und Warteliste zählen, eine Ablehnung allein nicht', async () => {
+  const billing = service({ HOSTED_START_AT: '2027-02-01' });
+  clock = new Date('2027-02-01T00:15:00Z');
+  const id = await workspace({ createdAt: '2027-01-31T23:00:00Z' });
+  const email = `test-${id}@example.invalid`;
+  await pool.query("INSERT INTO signup_registrations (workspace_id, email, name) VALUES ($1, $2, 'Probe')", [id, email]);
+  const request = (kind, status) => pool.query("INSERT INTO beta_requests (email, kind, status, created_at) VALUES ($1, $2, $3, '2027-01-29')", [email, kind, status]);
+  await request('einladung', 'abgelehnt');
+  await request('einladung', 'offen');
+  await request('warteliste', 'abgelehnt');
+  const regular = await billing.overview(id);
+  assert.equal(regular.beta.eligible, false);
+  assert.equal(regular.subscription.freeKind, 'trial');
+  await request('einladung', 'angenommen');
+  assert.equal((await billing.overview(id)).beta.eligible, true);
+  await pool.query("DELETE FROM beta_requests WHERE email = $1 AND status = 'angenommen'", [email]);
+  await request('warteliste', 'offen');
+  assert.equal((await billing.overview(id)).beta.eligible, true);
+  const laterSignup = await workspace({ createdAt: '2027-05-10T12:15:00Z' });
+  await pool.query('UPDATE signup_registrations SET workspace_id = $1 WHERE email = $2', [laterSignup, email]);
+  clock = new Date('2027-05-11');
+  const trial = await billing.overview(laterSignup);
+  assert.equal(trial.beta.eligible, false);
+  assert.equal(trial.subscription.freeKind, 'trial');
+  assert.equal(trial.subscription.freeUntil.toISOString(), '2027-06-09T12:15:00.000Z');
+  assert.equal((await suspension(laterSignup)).suspended_at, null);
+});
+
 test('Buchen wird verhindert: ohne Anschrift, Ausland, falscher Preis, falscher Gutschein, zweites Abo', async () => {
   const billing = service();
   const id = await workspace();
@@ -99,6 +129,50 @@ test('Buchen wird verhindert: ohne Anschrift, Ausland, falscher Preis, falscher 
   stripe.pay((await row(id)).checkout_session_id);
   await rejects(billing.checkout(id, 'solo'), 'SUBSCRIPTION_EXISTS');
   assert.equal((await row(id)).plan_id, 'team', 'Abgleich bleibt trotz Ablehnung erhalten');
+});
+
+test('Auch ohne Webhook und Rückkehr holt der stündliche Lauf die erste Buchung nach und entsperrt', async () => {
+  const billing = service({ HOSTED_START_AT: '2027-02-01' });
+  clock = new Date('2027-05-02');
+  const id = await workspace();
+  const only = { workspaceIds: [id] };
+  await billing.maintain(only);
+  assert.equal((await suspension(id)).suspended_reason, BILLING_LOCK_REASON);
+  await billing.saveProfile(id, PROFILE);
+  await billing.checkout(id, 'solo');
+  const sessionId = (await row(id)).checkout_session_id;
+  await billing.maintain(only);
+  assert.equal((await row(id)).checkout_session_id, sessionId);
+  const subscription = stripe.pay(sessionId);
+  await rejects(billing.assertDeletable(pool, id), 'CHECKOUT_PENDING');
+  stripe.state.offline = true;
+  assert.equal((await billing.maintain(only)).failed, 1);
+  assert.equal((await row(id)).checkout_session_id, sessionId);
+  stripe.state.offline = false;
+  assert.deepEqual(await billing.maintain(only), { checked: 1, failed: 0 });
+  const paid = await row(id);
+  assert.deepEqual([paid.stripe_subscription_id, paid.status, paid.checkout_session_id], [subscription.id, 'active', null]);
+  assert.equal((await suspension(id)).suspended_at, null);
+  await rejects(billing.assertDeletable(pool, id), 'SUBSCRIPTION_RUNNING');
+});
+
+test('Unbestätigte Zahlungen sperren den zweiten Checkout, abgelaufene Vorgänge erlauben eine Neubuchung', async () => {
+  const billing = service();
+  const id = await workspace();
+  await billing.saveProfile(id, PROFILE);
+  await billing.checkout(id, 'solo');
+  const subscription = stripe.pay((await row(id)).checkout_session_id);
+  subscription.status = 'incomplete';
+  await rejects(billing.checkout(id, 'team'), 'CHECKOUT_PENDING');
+  assert.equal(Object.keys(stripe.state.sessions).length, 1);
+  subscription.status = 'incomplete_expired';
+  await billing.checkout(id, 'team');
+  const next = stripe.state.sessions[(await row(id)).checkout_session_id];
+  assert.equal(next.status, 'open');
+  await billing.assertDeletable(pool, id);
+  assert.equal(next.status, 'expired', 'der alte Link darf nach dem Löschen kein Abo mehr auslösen');
+  await billing.maintain({ workspaceIds: [id] });
+  assert.equal((await row(id)).checkout_session_id, null);
 });
 
 test('Zahlungsausfall: Mail, 14 Tage Frist, Lesemodus, nach Zahlung wieder frei', async () => {
@@ -222,11 +296,11 @@ test('Beta-Konto: kostenlos bis drei Monate nach dem Start, Erinnerung nennt den
   clock = new Date('2027-04-12T00:00:00Z');
   const overview = await billing.overview(id);
   assert.deepEqual([overview.subscription.planName, overview.beta.eligible], ['Beta-Zugang', true]);
-  assert.equal(new Date(overview.subscription.freeUntil).toISOString(), '2027-05-01T00:00:00.000Z');
+  assert.equal(new Date(overview.subscription.freeUntil).toISOString(), '2027-04-30T22:00:00.000Z');
   assert.equal(mails.length, 1);
-  assert.match(mails[0].subject, /Beta-Zeit bis 01\.05\.2027/);
+  assert.match(mails[0].subject, /Beta-Zeit bis 30\.04\.2027/);
   assert.match(mails[0].text, /dauerhaft 30 % Rabatt/);
-  clock = new Date('2027-05-01T00:00:01Z');
+  clock = new Date('2027-04-30T22:00:00Z');
   await billing.maintain({ workspaceIds: [id] });
   assert.equal((await suspension(id)).suspended_reason, BILLING_LOCK_REASON);
   assert.match(mails.at(-1).text, /Beta-Zeit bei SoloOffice ist abgelaufen/);
@@ -257,10 +331,17 @@ test('Löschen erst nach Kündigung; Wechsel in den Livebetrieb beginnt ohne Tes
   subscription.cancel_at_period_end = true;
   await billing.syncWorkspace(id);
   await billing.assertDeletable(pool, id);
+  subscription.cancel_at_period_end = false;
+  await rejects(billing.assertDeletable(pool, id), 'SUBSCRIPTION_RUNNING');
   const live = service({ STRIPE_SECRET_KEY: 'sk_live_doppel', STRIPE_LIVE_ENABLED: 'true' });
   assert.deepEqual((await live.history(id)).payments, []);
   assert.equal((await live.overview(id)).subscription.planName, 'Beta-Zugang');
   assert.equal((await row(id)).stripe_customer_id, null);
+  const paid = await booked(live);
+  await rejects(billing.overview(paid.id), 'BILLING_MODE_MISMATCH');
+  await rejects(billing.assertDeletable(pool, paid.id), 'BILLING_MODE_MISMATCH');
+  await rejects(service({ STRIPE_SECRET_KEY: '' }).assertDeletable(pool, paid.id), 'BILLING_MODE_MISMATCH');
+  assert.equal((await row(paid.id)).stripe_subscription_id, paid.subscription.id);
 });
 
 test('Webhook: Signatur nötig, fremde Kunden egal, Ausfall von Stripe führt zur Wiederholung', async () => {

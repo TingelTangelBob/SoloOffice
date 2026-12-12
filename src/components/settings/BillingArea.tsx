@@ -13,6 +13,7 @@ import { useAccountBillingStatus } from '../../hooks/useAccountBilling';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import {
   activePeriodText,
+  betaDisplayDate,
   CHECKOUT_POLL_INTERVAL_MS,
   CHECKOUT_POLL_MAX_MS,
   formatInterval,
@@ -74,6 +75,7 @@ export function BillingArea() {
   const [checkoutReturn, setCheckoutReturn] = useState<CheckoutReturn | null>(null);
   const [polling, setPolling] = useState(false);
   const [pollTimedOut, setPollTimedOut] = useState(false);
+  const [pollAttempt, setPollAttempt] = useState(0);
 
   const [redirecting, setRedirecting] = useState(false);
   const [changingPlan, setChangingPlan] = useState(false);
@@ -134,7 +136,10 @@ export function BillingArea() {
     setPolling(true);
     const startedAt = Date.now();
     let stopped = false;
+    let checking = false;
     const timer = window.setInterval(() => {
+      if (checking) return;
+      checking = true;
       void (async () => {
         try {
           const data = await loadOverview();
@@ -145,7 +150,7 @@ export function BillingArea() {
             void apiService.getAccountBillingHistory().then(list => { if (!stopped) setPayments(list); }).catch(() => undefined);
             return;
           }
-        } catch { /* nächste Runde */ }
+        } catch { /* nächste Runde */ } finally { checking = false; }
         if (!stopped && Date.now() - startedAt >= CHECKOUT_POLL_MAX_MS) {
           window.clearInterval(timer);
           setPolling(false);
@@ -154,7 +159,7 @@ export function BillingArea() {
       })();
     }, CHECKOUT_POLL_INTERVAL_MS);
     return () => { stopped = true; window.clearInterval(timer); };
-  }, [checkoutReturn, overviewReady, loadOverview]);
+  }, [checkoutReturn, overviewReady, loadOverview, pollAttempt]);
 
   /** Prüft die Rechnungsanschrift, markiert Fehler und springt zum ersten betroffenen Feld. */
   const validateProfile = (): boolean => {
@@ -298,6 +303,7 @@ export function BillingArea() {
   const free = Boolean(subscription?.free);
   const freeBeta = subscription?.freeKind === 'beta';
   const freeUntil = subscription?.freeUntil ?? null;
+  const freeDay = freeBeta && freeUntil ? betaDisplayDate(freeUntil, kind === 'active') : freeUntil;
   const badge = free
     ? (kind === 'active' ? { label: freeBeta ? 'Kostenlos' : 'Testphase', className: KIND_BADGE.trial.className } : { ...KIND_BADGE.ended, label: 'Abgelaufen' })
     : KIND_BADGE[kind];
@@ -335,7 +341,7 @@ export function BillingArea() {
         <Notice variant="info" icon={AlertTriangle} onDismiss={() => setCheckoutReturn(null)}>Der Bezahlvorgang wurde abgebrochen. Es wurde nichts berechnet.</Notice>
       )}
       {checkoutReturn === 'success' && polling && (
-        <Notice variant="info" icon={Loader2} title="Vielen Dank für Ihre Zahlung">Wir bestätigen die Zahlung gerade und aktivieren Ihr Abo. Das dauert meist nur wenige Sekunden.</Notice>
+        <Notice variant="info" icon={Loader2} title="Zahlung wird geprüft">Wir warten auf die Bestätigung von Stripe. Das dauert meist nur wenige Sekunden.</Notice>
       )}
       {checkoutReturn === 'success' && !polling && !pollTimedOut && isSubscriptionConfirmed(subscription) && (
         <Notice variant="success" icon={CheckCircle2} title="Ihr Abo ist aktiv" onDismiss={() => setCheckoutReturn(null)}>Vielen Dank. Die Zahlung ist eingegangen und Ihr Tarif ist freigeschaltet.</Notice>
@@ -344,7 +350,7 @@ export function BillingArea() {
         <Notice
           variant="warning"
           title="Die Bestätigung dauert länger als üblich"
-          action={<button type="button" onClick={() => { setPollTimedOut(false); void loadAll(); }} className="btn-secondary inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium"><RefreshCw className="h-4 w-4" aria-hidden="true" />Aktualisieren</button>}
+          action={<button type="button" onClick={() => { setPollTimedOut(false); setPollAttempt(attempt => attempt + 1); }} className="btn-secondary inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium"><RefreshCw className="h-4 w-4" aria-hidden="true" />Aktualisieren</button>}
         >
           Ihr Abo erscheint hier, sobald die Zahlung bei uns eingegangen ist. Sie müssen nichts erneut bezahlen.
         </Notice>
@@ -369,13 +375,13 @@ export function BillingArea() {
         {free && kind === 'active' && (
           <p className="mt-2 text-sm text-gray-600">
             {freeBeta
-              ? `Sie nutzen SoloOffice kostenlos in der Beta${freeUntil ? `, noch bis ${day(freeUntil)}. Danach arbeiten Sie mit einem Tarif weiter` : ''}.`
+              ? `Sie nutzen SoloOffice kostenlos in der Beta${freeDay ? `, noch bis einschließlich ${day(freeDay)}. Danach arbeiten Sie mit einem Tarif weiter` : ''}.`
               : `Ihre kostenlose Testphase läuft bis ${day(freeUntil)}. Danach bleiben Ihre Daten sichtbar und exportierbar, zum Weiterarbeiten buchen Sie einen Tarif.`}
           </p>
         )}
         {free && kind === 'ended' && (
           <div className="mt-3"><Notice variant="warning" icon={AlertTriangle} title={freeBeta ? 'Die kostenlose Beta-Zeit ist abgelaufen' : 'Die Testphase ist abgelaufen'}>
-            {freeUntil ? `Seit ${day(freeUntil)} ist Ihr Arbeitsbereich im Lesemodus. ` : 'Ihr Arbeitsbereich ist im Lesemodus. '}
+            {freeDay ? `Seit ${day(freeDay)} ist Ihr Arbeitsbereich im Lesemodus. ` : 'Ihr Arbeitsbereich ist im Lesemodus. '}
             Ihre Daten bleiben sichtbar und exportierbar. Wählen Sie unten einen Tarif, dann können Sie sofort weiterarbeiten.
           </Notice></div>
         )}
@@ -446,7 +452,7 @@ export function BillingArea() {
                     <button
                       type="button"
                       onClick={() => void goToStripe(() => apiService.startAccountCheckout(plan.id))}
-                      disabled={redirecting}
+                      disabled={redirecting || polling || pollTimedOut}
                       aria-label={`${plan.name} buchen`}
                       className="btn-primary mt-auto inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
                     >

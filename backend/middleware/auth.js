@@ -1,5 +1,6 @@
 import { query } from '../database.js';
 import { runWithRequestContext } from '../utils/requestContext.js';
+import { BILLING_LOCK_REASON } from '../utils/billingConfig.js';
 import {
   AUTH_ROLES,
   CSRF_COOKIE,
@@ -38,6 +39,7 @@ export async function loadSession(token) {
       w.slug AS workspace_slug,
       w.created_at AS workspace_created_at,
       w.suspended_at AS workspace_suspended_at,
+      w.suspended_reason AS workspace_suspended_reason,
       wm.role,
       wm.permissions
     FROM sessions s
@@ -57,6 +59,7 @@ export async function loadSession(token) {
     sessionId: row.session_id,
     userId: row.user_id,
     workspaceId: row.workspace_id,
+    billingSuspended: Boolean(row.workspace_suspended_at) && row.workspace_suspended_reason === BILLING_LOCK_REASON,
     role: row.role,
     permissions: row.permissions || {},
     user: {

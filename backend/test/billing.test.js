@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { accessFor, betaDiscountOpen, freeReminderStage, freeUntil, isBetaCoupon, pickSubscription, subscriptionState } from '../services/billingRules.js';
 import { readEnv, setupStripe, writeEnv } from '../scripts/stripeSetup.js';
 import { encodeForm, verifyStripeSignature } from '../services/stripeClient.js';
-import { billingConfiguration } from '../utils/billingConfig.js';
+import { billingConfiguration, hostedStart } from '../utils/billingConfig.js';
 import { STRIPE_TEST_ENV, createStripeDouble } from './helpers/stripeDouble.js';
 
 const plans = billingConfiguration(STRIPE_TEST_ENV).plans;
@@ -20,11 +20,23 @@ test('Konfiguration: aus ohne Angaben, im Self-Hosting, bei Lücken und mit Live
   assert.deepEqual(plans.map(plan => [plan.id, plan.priceCents, plan.maxMembers]), [['solo', 600, 1], ['team', 1200, 5]]);
 });
 
+test('Start und Rabattende richten sich unabhängig von der Serverzeitzone nach dem Berliner Kalender', () => {
+  const start = day => hostedStart({ HOSTED_START_AT: day });
+  const end = day => freeUntil({ joinedBeforeStart: true, startsAt: start(day) });
+  assert.equal(start('2027-02-01').toISOString(), '2027-01-31T23:00:00.000Z');
+  assert.equal(end('2027-02-01').toISOString(), '2027-04-30T22:00:00.000Z');
+  assert.equal(start('2027-08-31').toISOString(), '2027-08-30T22:00:00.000Z');
+  assert.equal(end('2027-08-31').toISOString(), '2027-11-29T23:00:00.000Z');
+  for (const invalid of ['', '2027-02-29', '2027-02-31', '2027-13-01', '2027-01-01x']) assert.equal(start(invalid), null);
+});
+
 test('Beta-Rabatt: vor dem Start dabei, Buchung bis drei Monate danach, verfallen nach Vertragsende', () => {
-  const startsAt = new Date('2027-02-01');
+  const startsAt = hostedStart({ HOSTED_START_AT: '2027-02-01' });
   const open = (changes, now) => betaDiscountOpen({ joinedBeforeStart: true, forfeited: false, startsAt, ...changes }, new Date(now));
   assert.equal(open({}, '2027-01-01'), true);
   assert.equal(open({}, '2027-04-30'), true);
+  assert.equal(open({}, '2027-04-30T21:59:59.999Z'), true);
+  assert.equal(open({}, '2027-04-30T22:00:00Z'), false);
   assert.equal(open({}, '2027-05-01'), false);
   assert.equal(open({ joinedBeforeStart: false }, '2027-02-02'), false);
   assert.equal(open({ forfeited: true }, '2027-02-02'), false);
@@ -60,7 +72,8 @@ test('Zugang: Frist, Lesemodus, Vertragsende und kostenlose Zeit', () => {
 test('Kostenlose Zeit: Beta bis drei Monate nach dem Start, sonst 30 Tage ab Anlage', () => {
   const startsAt = new Date('2027-02-01T00:00:00Z');
   assert.equal(freeUntil({ joinedBeforeStart: true, createdAt: '2026-11-01', startsAt: null }), null);
-  assert.equal(freeUntil({ joinedBeforeStart: true, createdAt: '2026-11-01', startsAt }).toISOString(), '2027-05-01T00:00:00.000Z');
+  assert.equal(freeUntil({ joinedBeforeStart: true, createdAt: '2026-11-01', startsAt }).toISOString(), '2027-04-30T22:00:00.000Z');
+  assert.equal(freeUntil({ joinedBeforeStart: true, createdAt: '2027-04-12T10:00:00Z', startsAt }).toISOString(), '2027-05-12T10:00:00.000Z');
   assert.equal(freeUntil({ joinedBeforeStart: false, createdAt: '2027-02-10T00:00:00Z', startsAt }).toISOString(), '2027-03-12T00:00:00.000Z');
   assert.equal(freeUntil({ joinedBeforeStart: false, createdAt: '2027-01-20T00:00:00Z', startsAt }).toISOString(), '2027-03-03T00:00:00.000Z', 'frühestens ab dem Start');
 });

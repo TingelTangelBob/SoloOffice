@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { pool } from '../database.js';
-import { BETA_DISCOUNT_PERCENT, GRACE_DAYS, billingConfiguration } from '../utils/billingConfig.js';
+import { BETA_DISCOUNT_PERCENT, BILLING_LOCK_REASON, GRACE_DAYS, billingConfiguration } from '../utils/billingConfig.js';
 import logger from '../utils/logger.js';
 import { publicAppBaseUrl } from '../utils/publicAppUrl.js';
 import { RUNNING, UNPAID, accessFor, betaDiscountOpen, freeReminderStage, freeUntil, fromUnix, idOf, isBetaCoupon, pickSubscription, subscriptionState } from './billingRules.js';
@@ -24,7 +24,7 @@ import { StripeError, createStripeClient } from './stripeClient.js';
  * Betreiber von Hand entsperrt, sperrt sie denselben Ausfall nicht erneut.
  */
 
-export const BILLING_LOCK_REASON = 'Abrechnung: kein bezahltes Abo';
+export { BILLING_LOCK_REASON };
 const DAY_MS = 86_400_000;
 
 export class BillingError extends Error {
@@ -68,15 +68,17 @@ export function createBillingService({ env = process.env, db = pool, send = send
   const config = billingConfiguration(env);
   const stripe = injected || (config.enabled ? createStripeClient(config) : null);
   const planById = id => config.plans.find(plan => plan.id === id) || null;
+  const betaUntil = freeUntil({ joinedBeforeStart: true, startsAt: config.startsAt });
 
-  /** Zeile mit Sperre holen. Stammt sie aus dem anderen Modus (Test/Live), beginnt sie neu. */
+  /** Beim Wechsel in den Livebetrieb neu beginnen. Testbetrieb darf niemals echte Abos überschreiben. */
   async function lockRow(client, workspaceId) {
     await client.query('INSERT INTO workspace_billing (workspace_id, livemode) VALUES ($1, $2) ON CONFLICT (workspace_id) DO NOTHING', [workspaceId, config.livemode]);
     const row = (await client.query('SELECT * FROM workspace_billing WHERE workspace_id = $1 FOR UPDATE', [workspaceId])).rows[0];
     if (row.livemode === config.livemode) return row;
+    if (row.livemode) throw new BillingError(503, 'BILLING_MODE_MISMATCH', 'Die Live-Abrechnung ist derzeit nicht verfügbar. Bitte wenden Sie sich an den Support.');
     await releaseLock(client, workspaceId, 'Wechsel zwischen Test- und Livebetrieb');
     return (await client.query(`
-      UPDATE workspace_billing SET livemode = $2, stripe_customer_id = NULL, stripe_subscription_id = NULL, checkout_session_id = NULL, plan_id = NULL,
+      UPDATE workspace_billing SET livemode = $2, free_reminder_stage = 0, stripe_customer_id = NULL, stripe_subscription_id = NULL, checkout_session_id = NULL, plan_id = NULL,
         status = NULL, ended_unpaid = FALSE, ended_at = NULL, current_period_end = NULL, cancel_at_period_end = FALSE, discount_percent = 0, discount_forfeited_at = NULL,
         grace_until = NULL, locked_at = NULL, synced_at = NULL, updated_at = NOW()
       WHERE workspace_id = $1 RETURNING *`, [workspaceId, config.livemode])).rows[0];
@@ -87,7 +89,8 @@ export function createBillingService({ env = process.env, db = pool, send = send
       SELECT 1 FROM workspaces w
       WHERE w.id = $1 AND ($2::timestamptz IS NULL OR w.created_at < $2 OR EXISTS (
         SELECT 1 FROM beta_requests b JOIN signup_registrations s ON LOWER(s.email) = LOWER(b.email)
-        WHERE s.workspace_id = w.id AND b.created_at < $2))`, [workspaceId, config.startsAt]);
+        WHERE s.workspace_id = w.id AND b.created_at < $2
+          AND (b.status = 'angenommen' OR (b.kind = 'warteliste' AND b.status = 'offen'))))`, [workspaceId, config.startsAt]);
     return rows.length > 0;
   }
 
@@ -100,7 +103,9 @@ export function createBillingService({ env = process.env, db = pool, send = send
     const beta = await joinedBeforeStart(client, workspaceId);
     if (!config.startsAt) return { until: null, beta };
     const createdAt = (await client.query('SELECT created_at FROM workspaces WHERE id = $1', [workspaceId])).rows[0]?.created_at || null;
-    return { until: freeUntil({ joinedBeforeStart: beta, createdAt, startsAt: config.startsAt }), beta };
+    const until = freeUntil({ joinedBeforeStart: beta, createdAt, startsAt: config.startsAt });
+    // Bei später Kontoanlage gelten die Erinnerungen der regulären Testphase.
+    return { until, beta: beta && until <= betaUntil };
   }
 
   const viewOf = row => ({ status: row.status, endedUnpaid: row.ended_unpaid, endedAt: row.ended_at, graceUntil: row.grace_until });
@@ -117,11 +122,36 @@ export function createBillingService({ env = process.env, db = pool, send = send
     return (await client.query("SELECT u.email FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 AND m.role = 'owner' ORDER BY m.created_at LIMIT 1", [row.workspace_id])).rows[0]?.email || null;
   }
 
+  /** Eine abgeschlossene Checkout-Sitzung kann noch auf die erste Zahlung warten. */
+  async function checkoutSettled(row, subscriptions) {
+    const session = await stripe.get(`/checkout/sessions/${row.checkout_session_id}`);
+    if (session.status === 'expired') return true;
+    if (session.status !== 'complete') return false;
+    const subscription = subscriptions.find(item => item.id === idOf(session.subscription));
+    return subscription?.status === 'canceled' || subscription?.status === 'incomplete_expired';
+  }
+
+  /** Offene Links vor einem neuen Checkout oder der Löschung ungültig machen. */
+  async function closeCheckout(row) {
+    if (!row.checkout_session_id) return;
+    const path = `/checkout/sessions/${row.checkout_session_id}`;
+    const session = await stripe.get(path);
+    if (session.status === 'expired') return;
+    if (session.status === 'open') {
+      await stripe.post(`${path}/expire`);
+      return;
+    }
+    throw new BillingError(409, 'CHECKOUT_PENDING', 'Die Buchung wird noch geprüft. Bitte öffnen Sie „Tarif & Abrechnung“ und warten Sie die Bestätigung ab.');
+  }
+
   /** Stand bei Stripe abholen und Zugang angleichen. Läuft in der Transaktion des Aufrufers. */
   async function syncLocked(client, row, mails) {
     if (!row.stripe_customer_id) return applyAccess(client, row, mails);
     const list = await stripe.get('/subscriptions', { customer: row.stripe_customer_id, status: 'all', limit: 100, expand: ['data.latest_invoice'] });
     const subscription = pickSubscription(list.data || [], config.plans);
+    if (row.checkout_session_id && (RUNNING.has(subscription?.status) || await checkoutSettled(row, list.data || []))) {
+      await client.query('UPDATE workspace_billing SET checkout_session_id = NULL WHERE workspace_id = $1', [row.workspace_id]);
+    }
     if (!subscription) {
       const touched = (await client.query('UPDATE workspace_billing SET synced_at = NOW() WHERE workspace_id = $1 RETURNING *', [row.workspace_id])).rows[0];
       return applyAccess(client, touched, mails);
@@ -172,7 +202,9 @@ export function createBillingService({ env = process.env, db = pool, send = send
       const stage = freeReminderStage(free, now());
       if (stage > next.free_reminder_stage) {
         next = (await client.query('UPDATE workspace_billing SET free_reminder_stage = $2, updated_at = NOW() WHERE workspace_id = $1 RETURNING *', [next.workspace_id, stage])).rows[0];
-        mails.push({ kind: 'freePeriodEnding', to: await recipient(client, next), until: free.until, beta: free.beta, discountPercent: (await discountOpen(client, next)) ? BETA_DISCOUNT_PERCENT : 0 });
+        // Die Mail nennt den letzten kostenlosen Tag. Die Beta endet exakt um Mitternacht.
+        const until = free.beta ? new Date(free.until.getTime() - 1) : free.until;
+        mails.push({ kind: 'freePeriodEnding', to: await recipient(client, next), until, beta: free.beta, discountPercent: (await discountOpen(client, next)) ? BETA_DISCOUNT_PERCENT : 0 });
       }
     }
     return next;
@@ -316,17 +348,15 @@ export function createBillingService({ env = process.env, db = pool, send = send
       return withRow(workspaceId, async (client, current, mails) => {
         const row = await syncLocked(client, current, mails);
         if (RUNNING.has(row.status)) return { running: true };
+        // Seit der Anlage des Stripe-Kunden können Einladungen hinzugekommen sein.
+        await assertPlanFits(client, workspaceId, plan);
         const discount = await discountOpen(client, row);
         if (discount && !isBetaCoupon(await stripe.get(`/coupons/${encodeURIComponent(config.betaCoupon)}`), config.betaCoupon)) {
           logger.error('Stripe-Gutschein für Beta-Teilnehmer ist nicht dauerhaft 30 %');
           throw new BillingError(503, 'BETA_DISCOUNT_UNAVAILABLE', 'Ihr Beta-Rabatt ist gerade nicht verfügbar. Bitte versuchen Sie es später erneut, damit Sie nicht zum vollen Preis buchen.');
         }
         // Nur ein offener Bezahlvorgang je Workspace, sonst wären zwei Abos möglich.
-        if (row.checkout_session_id) {
-          const previous = await stripe.get(`/checkout/sessions/${row.checkout_session_id}`);
-          if (previous.status === 'complete' && !previous.subscription) return { running: true };
-          if (previous.status === 'open') await stripe.post(`/checkout/sessions/${previous.id}/expire`);
-        }
+        await closeCheckout(row);
         const base = `${publicAppBaseUrl(env)}/#settings/billing`;
         const session = await stripe.post('/checkout/sessions', {
           mode: 'subscription',
@@ -413,17 +443,18 @@ export function createBillingService({ env = process.env, db = pool, send = send
     },
 
     /**
-     * Stündlich: abgelaufene Fristen und Abos, deren letzter Abgleich über einen Tag her ist,
-     * dazu die kostenlose Zeit aller Workspaces ohne Abo. `workspaceIds` beschränkt diesen
-     * zweiten Teil auf bestimmte Workspaces (Tests in einer geteilten Datenbank).
+     * Stündlich offene Buchungen auch ohne Webhook und Rückkehr vom Checkout prüfen,
+     * dazu abgelaufene Fristen, ältere Abos und die kostenlose Zeit ohne Abo.
+     * `workspaceIds` beschränkt den Lauf auf bestimmte Workspaces in Tests.
      */
     async maintain({ workspaceIds = null } = {}) {
       if (!config.enabled) return { checked: 0, failed: 0 };
       const { rows } = await db.query(`
         SELECT workspace_id FROM workspace_billing
-        WHERE livemode = $1 AND stripe_subscription_id IS NOT NULL
-          AND ((grace_until <= $2 AND locked_at IS NULL) OR synced_at IS NULL OR synced_at < $2::timestamptz - INTERVAL '1 day')
-        ORDER BY synced_at NULLS FIRST LIMIT 200`, [config.livemode, now()]);
+        WHERE livemode = $1 AND ($3::uuid[] IS NULL OR workspace_id = ANY($3::uuid[]))
+          AND (checkout_session_id IS NOT NULL OR (stripe_subscription_id IS NOT NULL
+            AND ((grace_until <= $2 AND locked_at IS NULL) OR synced_at IS NULL OR synced_at < $2::timestamptz - INTERVAL '1 day')))
+        ORDER BY synced_at NULLS FIRST LIMIT 200`, [config.livemode, now(), workspaceIds]);
       let failed = 0;
       for (const { workspace_id: workspaceId } of rows) {
         try { await syncWorkspace(workspaceId); } catch (error) {
@@ -440,7 +471,8 @@ export function createBillingService({ env = process.env, db = pool, send = send
           LEFT JOIN workspace_billing b ON b.workspace_id = w.id
           WHERE ($3::uuid[] IS NULL OR w.id = ANY($3::uuid[]))
             AND (b.workspace_id IS NULL
-              OR (b.livemode = $1 AND b.locked_at IS NULL AND (b.status IS NULL OR NOT (b.status = ANY($2::text[])))))
+              OR ($1 AND NOT b.livemode)
+              OR (b.livemode = $1 AND b.checkout_session_id IS NULL AND b.locked_at IS NULL AND (b.status IS NULL OR NOT (b.status = ANY($2::text[])))))
           ORDER BY w.created_at LIMIT 1000`, [config.livemode, [...RUNNING], workspaceIds]));
         for (const { workspace_id: workspaceId } of free) {
           try { await withRow(workspaceId, (client, row, mails) => applyAccess(client, row, mails)); } catch (error) {
@@ -465,11 +497,24 @@ export function createBillingService({ env = process.env, db = pool, send = send
 
     /** Ein laufendes Abo würde nach dem Löschen weiter abgebucht. */
     async assertDeletable(client, workspaceId) {
-      if (!config.enabled) return;
-      const row = (await client.query('SELECT status, cancel_at_period_end, livemode FROM workspace_billing WHERE workspace_id = $1 FOR UPDATE', [workspaceId])).rows[0];
-      if (row && row.livemode === config.livemode && RUNNING.has(row.status) && !row.cancel_at_period_end) {
-        throw new BillingError(409, 'SUBSCRIPTION_RUNNING', 'Für diesen Workspace läuft noch ein Abo. Bitte kündigen Sie es zuerst unter Tarif & Abrechnung.');
+      const row = (await client.query('SELECT status, cancel_at_period_end, livemode, stripe_subscription_id, checkout_session_id FROM workspace_billing WHERE workspace_id = $1 FOR UPDATE', [workspaceId])).rows[0];
+      if (!row || (!RUNNING.has(row.status) && !row.checkout_session_id)) return;
+      if (row.livemode !== config.livemode) {
+        if (!row.livemode) return;
+        throw new BillingError(503, 'BILLING_MODE_MISMATCH', 'Das Live-Abo kann gerade nicht geprüft werden. Bitte wenden Sie sich an den Support.');
       }
+      try {
+        if (!RUNNING.has(row.status)) return await closeCheckout(row);
+        // Eine im Kundenportal zurückgenommene Kündigung kann lokal noch als aktiv vorgemerkt sein.
+        if (row.cancel_at_period_end) {
+          const current = await stripe.get(`/subscriptions/${row.stripe_subscription_id}`);
+          if (current.status === 'canceled' || current.cancel_at_period_end === true) return;
+        }
+      } catch (error) {
+        if (!(error instanceof StripeError)) throw error;
+        throw new BillingError(503, 'STRIPE_UNAVAILABLE', 'Die Buchung konnte nicht geprüft werden. Bitte versuchen Sie das Löschen später erneut.');
+      }
+      throw new BillingError(409, 'SUBSCRIPTION_RUNNING', 'Für diesen Workspace läuft noch ein Abo. Bitte kündigen Sie es zuerst unter Tarif & Abrechnung.');
     },
   };
 }
