@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import logger from '../utils/logger.js';
 import { resolveStoredContentType } from '../utils/fileTypes.js';
 import { findAllJobs, findJobById } from '../queries/jobQueries.js';
-import { lockDocumentNumber } from '../utils/documentNumberLock.js';
+import { nextDocumentNumber } from '../utils/documentNumberLock.js';
 import { expandRecurrence, normalizeRecurrence, sameRecurrenceRule } from '../utils/jobRecurrenceRule.js';
 import { statesOf } from '../shared/stateMachines.js';
 import { jobBulkDeleteProblem, jobDeleteProblem, jobEditProblem } from '../shared/jobChangeRules.js';
@@ -101,23 +101,7 @@ const formatJobData = (row, customerName = null) => ({
   updatedAt: row.updated_at
 });
 
-export const generateJobNumber = async (client) => {
-  const currentYear = new Date().getFullYear();
-  const yearPattern = `AB-${currentYear}-%`;
-  await lockDocumentNumber(client, 'job', currentYear);
-  const lastJobResult = await client.query(
-    'SELECT job_number FROM job_entries WHERE job_number LIKE $1 ORDER BY created_at DESC, job_number DESC LIMIT 1',
-    [yearPattern]
-  );
-
-  if (lastJobResult.rows.length === 0) return `AB-${currentYear}-001`;
-  const lastJobNumber = lastJobResult.rows[0].job_number || '';
-  const numberPart = lastJobNumber.startsWith(`AB-${currentYear}-`)
-    ? lastJobNumber.substring(`AB-${currentYear}-`.length)
-    : '';
-  const lastNumber = parseInt(numberPart, 10);
-  return `AB-${currentYear}-${String(Number.isNaN(lastNumber) ? 1 : lastNumber + 1).padStart(3, '0')}`;
-};
+export const generateJobNumber = client => nextDocumentNumber(client, 'job', new Date().getFullYear());
 
 export const insertJobInstance = async (client, data) => {
   const jobNumber = await generateJobNumber(client);

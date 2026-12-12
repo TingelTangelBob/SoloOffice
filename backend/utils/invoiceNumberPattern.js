@@ -1,3 +1,5 @@
+import { assertDateOnly } from '../shared/recurrence.js';
+
 const NUMBER_TOKEN_PATTERN = /\{N{1,8}\}/g;
 const ALLOWED_NUMBER_TOKEN_PATTERN = /\{(?:YYYY|YY|MM|N{1,8})\}/g;
 
@@ -9,13 +11,17 @@ export function numberPatternError(pattern) {
   return null;
 }
 
+export function invoiceDateKey(value) {
+  try {
+    return assertDateOnly(value instanceof Date ? value : String(value || '').slice(0, 10));
+  } catch {
+    return null;
+  }
+}
+
 export function invoiceDateParts(value) {
-  const iso = value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10);
-  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return null;
-  const parsed = new Date(`${iso}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== iso) return null;
-  return { year: Number(match[1]), month: match[2] };
+  const iso = invoiceDateKey(value);
+  return iso ? { year: Number(iso.slice(0, 4)), month: iso.slice(5, 7) } : null;
 }
 
 export function formatNumberPattern(pattern, date, counter) {

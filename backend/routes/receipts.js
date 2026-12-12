@@ -372,19 +372,8 @@ router.post('/:id/create-invoice', async (req, res, next) => {
     if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) return res.status(400).json({ error: 'Der MwSt.-Satz muss zwischen 0 und 100 liegen.' });
     if (notes.length > 2000) return res.status(400).json({ error: 'Die Notiz darf höchstens 2.000 Zeichen enthalten.' });
 
-    const companyResult = await query('SELECT default_payment_days FROM company ORDER BY id LIMIT 1');
-    const configuredPaymentDays = Number(companyResult.rows[0]?.default_payment_days ?? 30);
-    const paymentDays = Number.isInteger(configuredPaymentDays) && configuredPaymentDays >= 0 && configuredPaymentDays <= 3650
-      ? configuredPaymentDays
-      : 30;
-    const issueDate = new Date().toISOString().slice(0, 10);
-    const dueDate = new Date(`${issueDate}T00:00:00Z`);
-    dueDate.setUTCDate(dueDate.getUTCDate() + paymentDays);
-
     const invoice = await createInvoice({
       customerId,
-      issueDate,
-      dueDate: dueDate.toISOString().slice(0, 10),
       status: 'draft',
       notes,
       items: [{ description, quantity, unitPrice, taxRate, order: 1 }],

@@ -17,7 +17,9 @@ import { isRecurringExpenseDue, nextScheduleDate, occurrenceOnOrAfter } from '..
 import { checkManualTransition } from '../../backend/shared/stateMachines.js';
 import { jobBulkDeleteProblem, jobDeleteProblem, jobEditProblem } from '../../backend/shared/jobChangeRules.js';
 import { quoteStatusAfterJobConversion, quoteToJobData, quoteToJobProblem } from '../../backend/shared/quoteToJob.js';
-import { formatDateInputValue, toJobDayValue } from '../utils/invoicePeriod';
+import { toJobDayValue } from '../utils/invoicePeriod';
+import { calendarToday } from '../../backend/shared/calendarToday.js';
+import { invoiceDueDate, quoteValidUntil } from '../../backend/shared/documentDates.js';
 import type { ForecastResult, LevyPayment, RecurringExpense, RecurringExpenseRun, TaxProfile, WorkspaceExtension } from '../types/finance';
 import { buildForecast } from '../../backend/shared/forecast/index.js';
 import { euerAttributionYear, paymentDueDate, vatPeriodKeyFor } from '../../backend/shared/vat/periods.js';
@@ -1004,6 +1006,27 @@ function assertDemoPurchaseEntry(state: DemoState, assets: DemoRecord[], entryId
 
 function dateOnly(value: unknown): string {
   return new Date(String(value)).toISOString().split('T')[0];
+}
+
+function demoDocumentDay(state: DemoState) {
+  return calendarToday(typeof state.company.timeZone === 'string' ? state.company.timeZone : undefined);
+}
+
+function demoInvoiceDates(state: DemoState, data: Record<string, unknown> = {}) {
+  const issueDate = data.issueDate ? dateOnly(data.issueDate) : demoDocumentDay(state);
+  const dueDate = data.dueDate ? dateOnly(data.dueDate) : invoiceDueDate(issueDate, Number(state.company.defaultPaymentDays ?? 30));
+  return { issueDate, dueDate };
+}
+
+function directInvoiceQuote(state: DemoState, id: unknown) {
+  const quote = state.quotes.find(item => item.id === id);
+  if (!quote) throw new Error('Angebot nicht gefunden.');
+  if (quote.convertedToInvoiceId) throw new Error('Das Angebot wurde bereits in eine Rechnung umgewandelt.');
+  if (quote.status !== 'accepted') throw new Error('Nur angenommene Angebote können in Rechnungen umgewandelt werden.');
+  if (state.jobs.some(job => job.sourceQuoteId === id)) {
+    throw new DemoApiError('Zu diesem Angebot gibt es bereits einen Auftrag. Bitte rechnen Sie den Auftrag ab.', 409, 'QUOTE_HAS_JOB');
+  }
+  return quote;
 }
 
 function addScheduleInterval(value: string, frequency: string, intervalValue = 1, intervalUnit = 'month', startDate?: string): string {
@@ -3061,13 +3084,13 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     }
     const items = [{ id: generateUUID(), description, quantity, unitPrice, taxRate, total: quantity * unitPrice, order: 1 }];
     const totals = calculateItems(items);
+    const dates = demoInvoiceDates(state);
     const invoice: DemoRecord = {
       id: generateUUID(),
-      invoiceNumber: nextDemoInvoiceNumber(state, isoDate()),
+      invoiceNumber: nextDemoInvoiceNumber(state, dates.issueDate),
       customerId: customer.id,
       customerName: customer.name,
-      issueDate: dateOnly(isoDate()),
-      dueDate: dateOnly(isoDate(Number(state.company.defaultPaymentDays || 30))),
+      ...dates,
       attachments: receipt.content ? [{ id: generateUUID(), name: receipt.name, content: receipt.content, contentType: receipt.contentType, size: receipt.size, uploadedAt: isoDate() }] : [],
       ...totals,
       status: 'draft',
@@ -3382,7 +3405,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       existingJob ? String(existingJob.id) : null,
     );
     if (problem) throw new DemoApiError(problem.error, problem.status, problem.code);
-    const today = formatDateInputValue(new Date());
+    const today = demoDocumentDay(state);
     const jobData = quoteToJobData({
       id: String(quote.id), quoteNumber: String(quote.quoteNumber), customerId: String(quote.customerId),
       customerName: String(state.customers.find(customer => customer.id === quote.customerId)?.name || quote.customerName || ''),
@@ -3408,10 +3431,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
   }
 
   if (resource === 'quotes' && parts[2] === 'convert-to-invoice' && id && method === 'POST') {
-    const quote = state.quotes.find(item => item.id === id);
-    if (!quote) throw new Error('Angebot nicht gefunden');
-    if (quote.convertedToInvoiceId) throw new Error('Das Angebot wurde bereits in eine Rechnung umgewandelt.');
-    if (quote.status !== 'accepted') throw new Error('Nur angenommene Angebote können in Rechnungen umgewandelt werden.');
+    const quote = directInvoiceQuote(state, id);
 
     const items = (Array.isArray(quote.items) ? quote.items : []).map(item => ({
       ...item,
@@ -3419,14 +3439,13 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       order: Number(item.order || 0),
     }));
     const totals = calculateItems(items, 'invoice', quote);
-    const issueDate = dateOnly(isoDate());
+    const dates = demoInvoiceDates(state);
     const invoice: DemoRecord = {
       id: generateUUID(),
-      invoiceNumber: nextDemoInvoiceNumber(state, issueDate),
+      invoiceNumber: nextDemoInvoiceNumber(state, dates.issueDate),
       customerId: quote.customerId,
       customerName: quote.customerName,
-      issueDate,
-      dueDate: dateOnly(new Date(new Date(`${issueDate}T00:00:00Z`).getTime() + 30 * 86400000)),
+      ...dates,
       ...totals,
       status: 'draft',
       attachments: Array.isArray(quote.attachments)
@@ -3460,6 +3479,10 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     if (state.invoices.some(invoice => Array.isArray(invoice.sourceJobIds) && sourceJobIds.some(jobId => (invoice.sourceJobIds as string[]).includes(jobId)))) {
       throw new Error('Mindestens eine Auftragseinheit wurde bereits abgerechnet.');
     }
+    const quoteIds = new Set(jobsForInvoice.map(job => job.sourceQuoteId).filter(Boolean));
+    if (state.quotes.some(quote => quoteIds.has(quote.id) && (quote.convertedToInvoiceId || quote.status === 'billed'))) {
+      throw new DemoApiError('Das Angebot zu einem ausgewählten Auftrag wurde bereits abgerechnet.', 409, 'QUOTE_BILLED');
+    }
 
     const customer = state.customers.find(item => item.id === String(jobsForInvoice[0].customerId));
     if (!customer) throw new Error('Kunde nicht gefunden');
@@ -3477,6 +3500,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         recurrenceIndex: recurrence?.occurrenceIndex,
       };
     });
+    const dates = demoInvoiceDates(state, data);
     const invoice: DemoRecord = {
       ...data,
       id: generateUUID(),
@@ -3484,9 +3508,8 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       sourceJobs: sourceJobSources,
       customerId: customer.id,
       customerName: customer.name,
-      invoiceNumber: resolveDemoInvoiceNumber(state, data.invoiceNumber, data.issueDate || isoDate()),
-      issueDate: dateOnly(data.issueDate || isoDate()),
-      dueDate: dateOnly(data.dueDate || isoDate(30)),
+      invoiceNumber: resolveDemoInvoiceNumber(state, data.invoiceNumber, dates.issueDate),
+      ...dates,
       ...totals,
       status: 'draft',
       documentType: 'invoice',
@@ -4222,12 +4245,26 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       if (key === 'invoices' && data.status === 'paid') throw new Error('Bitte die Rechnung zunächst anlegen und anschließend den Zahlungseingang erfassen.');
       Object.assign(record, calculateItems(data.items as DemoRecord[], key === 'quotes' ? 'quote' : 'invoice', data));
       record.status = data.status || 'draft';
-      if (key === 'invoices') captureDemoInvoice(state, record);
-      else record.quoteNumber = data.quoteNumber || `AN-${new Date().getFullYear()}-${String(items.length + 1).padStart(3, '0')}`;
+      if (key === 'quotes') {
+        const issueDate = data.issueDate ? dateOnly(data.issueDate) : demoDocumentDay(state);
+        record.issueDate = issueDate;
+        record.validUntil = data.validUntil ? dateOnly(data.validUntil) : quoteValidUntil(issueDate);
+        record.quoteNumber = data.quoteNumber || nextDemoDocumentNumber(items.map(quote => quote.quoteNumber), 'AN', issueDate);
+      }
     }
     if (key === 'invoices') {
-      record.invoiceNumber = resolveDemoInvoiceNumber(state, data.invoiceNumber, data.issueDate || isoDate());
+      const sourceQuote = data.sourceQuoteId ? directInvoiceQuote(state, data.sourceQuoteId) : null;
+      if (sourceQuote && sourceQuote.customerId !== data.customerId) throw new Error('Das Angebot gehört zu einem anderen Kunden.');
+      const dates = demoInvoiceDates(state, data);
+      Object.assign(record, dates);
+      record.invoiceNumber = resolveDemoInvoiceNumber(state, data.invoiceNumber, dates.issueDate);
       record.documentType = 'invoice';
+      captureDemoInvoice(state, record);
+      if (sourceQuote) {
+        sourceQuote.convertedToInvoiceId = record.id;
+        sourceQuote.status = 'billed';
+        sourceQuote.updatedAt = isoDate();
+      }
     }
     items.push(record);
     if (key === 'invoices') recordInvoiceHistory(state, record, 'created', null, record);

@@ -42,7 +42,8 @@ import { getTerminology } from '../utils/terminology';
 import { DialogShell } from './DialogShell';
 import { useFeedback } from '../context/FeedbackContext';
 import { useAuth } from '../context/AuthContext';
-import { toDateInputValue } from '../utils/invoicePeriod';
+import { calendarToday } from '../../backend/shared/calendarToday.js';
+import { invoiceDueDate } from '../../backend/shared/documentDates.js';
 import { useDirtyCloseGuard } from '../hooks/useDirtyCloseGuard';
 import { calculateDocumentMoney } from '../../backend/utils/documentMoney.js';
 
@@ -599,46 +600,20 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
   const [customerSearchTerm, setCustomerSearchTerm] = useState('');
   const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState(false);
   
-  // We'll define these helper functions after formData is available
-  
-  // Berechne das Standard-Fälligkeitsdatum basierend auf Rechnungsdatum und Unternehmenseinstellungen
-  const calculateDueDate = (issueDate: string) => {
-    // Überprüfung ob das Datum gültig ist
-    if (!issueDate || issueDate.length < 10) {
-      // Fallback zu heutigem Datum wenn ungültig
-      const fallbackDate = new Date();
-      const paymentDays = company.defaultPaymentDays !== undefined ? company.defaultPaymentDays : 30;
-      const dueDateObj = new Date(fallbackDate.getTime() + paymentDays * 24 * 60 * 60 * 1000);
-      return dueDateObj.toISOString().split('T')[0];
-    }
-    
-    const paymentDays = company.defaultPaymentDays !== undefined ? company.defaultPaymentDays : 30;
-    const issueDateObj = new Date(issueDate);
-    
-    // Überprüfung ob das Datum korrekt geparst wurde
-    if (isNaN(issueDateObj.getTime())) {
-      // Fallback zu heutigem Datum wenn ungültig
-      const fallbackDate = new Date();
-      const dueDateObj = new Date(fallbackDate.getTime() + paymentDays * 24 * 60 * 60 * 1000);
-      return dueDateObj.toISOString().split('T')[0];
-    }
-    
-    // Bei 0 Tagen ist das Fälligkeitsdatum das Rechnungsdatum selbst
-    const dueDateObj = new Date(issueDateObj.getTime() + paymentDays * 24 * 60 * 60 * 1000);
-    return dueDateObj.toISOString().split('T')[0];
-  };
-  
-  const [formData, setFormData] = useState<InvoiceDraftFormData>({
-    invoiceNumber: '',
-    customerId: initialCustomerId || '',
-    issueDate: toDateInputValue(new Date()),
-    dueDate: calculateDueDate(toDateInputValue(new Date())),
-    serviceDate: toDateInputValue(new Date()),
-    status: 'draft' as Invoice['status'],
-    notes: '',
-    globalDiscountType: undefined as 'percentage' | 'fixed' | undefined,
-    globalDiscountValue: undefined as number | undefined,
-    globalDiscountAmount: undefined as number | undefined,
+  const [formData, setFormData] = useState<InvoiceDraftFormData>(() => {
+    const today = calendarToday(company.timeZone);
+    return {
+      invoiceNumber: '',
+      customerId: initialCustomerId || '',
+      issueDate: today,
+      dueDate: invoiceDueDate(today, company.defaultPaymentDays),
+      serviceDate: today,
+      status: 'draft',
+      notes: '',
+      globalDiscountType: undefined,
+      globalDiscountValue: undefined,
+      globalDiscountAmount: undefined,
+    };
   });
   const [items, setItems] = useState<InvoiceItem[]>([]);
   const itemListRef = useRef<HTMLDivElement>(null);
@@ -1196,7 +1171,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
                         setFormData(prev => ({
                           ...prev,
                           issueDate: newIssueDate,
-                          dueDate: calculateDueDate(newIssueDate),
+                          dueDate: newIssueDate ? invoiceDueDate(newIssueDate, company.defaultPaymentDays) : '',
                           // Leistungsdatum mitziehen, wenn es noch dem alten Rechnungsdatum entsprach
                           serviceDate: (!prev.serviceDate || prev.serviceDate === prev.issueDate)
                             ? newIssueDate

@@ -34,6 +34,8 @@ import { compareTableValues, sortByTableState, type SortState } from '../utils/t
 import { TableSkeleton } from './TableSkeleton';
 import { statusBadgeClass, statusDotClass, statusLabel } from '../utils/statusDisplay';
 import { canTransition, manualTargetsForSelection } from '../../backend/shared/stateMachines.js';
+import { calendarToday } from '../../backend/shared/calendarToday.js';
+import { toDateInputValue } from '../utils/invoicePeriod';
 
 interface QuoteManagementProps {
   onNavigate?: (page: string, filter?: string, searchTerm?: string) => void;
@@ -60,11 +62,14 @@ const QUOTE_TABLE_LAYOUT = listTableLayout({
   statusDotWidth: 32,
 });
 
+const canInvoiceDirectly = (quote: Quote) =>
+  quote.status === 'accepted' && !quote.convertedToInvoiceId && !quote.convertedToJobId;
+
 /** Icon-Aktionen einer Zeile: Bearbeiten, Vorschau, Herunterladen, Löschen sowie Statusaktionen. */
 const countQuoteInlineActions = (quote: Quote, hasJobAction: boolean) => {
   const statusActions = quote.status === 'draft' || quote.status === 'sent'
     ? 2
-    : quote.status === 'accepted' && !quote.convertedToInvoiceId
+    : canInvoiceDirectly(quote)
       ? 1
       : 0;
   return 4 + statusActions + (hasJobAction ? 1 : 0);
@@ -153,29 +158,26 @@ export function QuoteManagement({ onNavigate }: QuoteManagementProps = {}) {
     const checkExpiredQuotes = async () => {
       if (quotes.length === 0 || !canWrite) return;
       
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      
+      const today = calendarToday(company.timeZone);
       const expiredUpdates = quotes
         .filter(quote => {
           if (quote.status !== 'sent') return false;
-          
-          const validUntil = new Date(quote.validUntil);
-          validUntil.setHours(0, 0, 0, 0);
-          
-          return validUntil < today;
+          const validUntil = toDateInputValue(quote.validUntil);
+          return validUntil && validUntil < today;
         })
         .map(quote => quote.id);
-      
+
+      let updated = false;
       for (const quoteId of expiredUpdates) {
         try {
           await apiService.updateQuote(quoteId, { status: 'expired' });
+          updated = true;
         } catch (error) {
           logger.error('Error updating quote to expired:', error);
         }
       }
       
-      if (expiredUpdates.length > 0) {
+      if (updated) {
         await loadQuotes();
       }
     };
@@ -183,7 +185,7 @@ export function QuoteManagement({ onNavigate }: QuoteManagementProps = {}) {
     if (quotes.length > 0) {
       checkExpiredQuotes();
     }
-  }, [quotes, canWrite]);
+  }, [quotes, canWrite, company.timeZone]);
 
   const handleSort = (key: string) => {
     setSortState(previous => previous.key === key
@@ -368,7 +370,8 @@ export function QuoteManagement({ onNavigate }: QuoteManagementProps = {}) {
           }
         } catch (error) {
           logger.error('Error converting quote to invoice:', error);
-          notify({ variant: 'error', message: 'Fehler beim Umwandeln des Angebots.' });
+          await loadQuotes();
+          notify({ variant: 'error', message: actionErrorMessage('Das Angebot konnte nicht in eine Rechnung umgewandelt werden.', error) });
         }
       },
     });
@@ -1093,7 +1096,7 @@ export function QuoteManagement({ onNavigate }: QuoteManagementProps = {}) {
                           <Briefcase className="h-4 w-4" />
                         </button>
                       )}
-                      {quote.status === 'accepted' && !quote.convertedToInvoiceId && (
+                      {canInvoiceDirectly(quote) && (
                         <button
                           type="button"
                           className="action-icon-button action-icon-blue"
@@ -1153,7 +1156,7 @@ export function QuoteManagement({ onNavigate }: QuoteManagementProps = {}) {
                         </>}
                         {canConvertToJob(quote) && <ActionMenuItem icon={<Briefcase className="h-4 w-4" />} tone="green" onClick={() => handleConvertToJob(quote)}>In {terminology.work.singular} umwandeln</ActionMenuItem>}
                         {canOpenJob(quote) && <ActionMenuItem icon={<Briefcase className="h-4 w-4" />} tone="green" onClick={() => openJobOfQuote(quote)}>{terminology.work.singular} öffnen</ActionMenuItem>}
-                        {quote.status === 'accepted' && !quote.convertedToInvoiceId && <ActionMenuItem icon={<FileCheck className="h-4 w-4" />} tone="blue" onClick={() => handleConvertToInvoice(quote)}>In Rechnung umwandeln</ActionMenuItem>}
+                        {canInvoiceDirectly(quote) && <ActionMenuItem icon={<FileCheck className="h-4 w-4" />} tone="blue" onClick={() => handleConvertToInvoice(quote)}>In Rechnung umwandeln</ActionMenuItem>}
                         <ActionMenuItem icon={<Edit className="h-4 w-4" />} tone="indigo" onClick={() => handleOpenEditor(quote)}>Bearbeiten</ActionMenuItem>
                         <ActionMenuItem icon={<Eye className="h-4 w-4" />} tone="green" onClick={() => handlePreview(quote)}>Vorschau anzeigen</ActionMenuItem>
                         <ActionMenuItem icon={<Download className="h-4 w-4" />} tone="blue" onClick={() => handleDownloadPDF(quote)} disabled={isExporting === quote.id}>Herunterladen</ActionMenuItem>
@@ -1216,7 +1219,7 @@ export function QuoteManagement({ onNavigate }: QuoteManagementProps = {}) {
                     )}
                     {canConvertToJob(quote) && <ActionMenuItem icon={<Briefcase className="h-4 w-4" />} tone="green" onClick={() => handleConvertToJob(quote)}>In {terminology.work.singular} umwandeln</ActionMenuItem>}
                     {canOpenJob(quote) && <ActionMenuItem icon={<Briefcase className="h-4 w-4" />} tone="green" onClick={() => openJobOfQuote(quote)}>{terminology.work.singular} öffnen</ActionMenuItem>}
-                    {quote.status === 'accepted' && !quote.convertedToInvoiceId && (
+                    {canInvoiceDirectly(quote) && (
                       <ActionMenuItem icon={<FileCheck className="h-4 w-4" />} tone="blue" onClick={() => handleConvertToInvoice(quote)}>In Rechnung umwandeln</ActionMenuItem>
                     )}
 

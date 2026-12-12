@@ -4,7 +4,9 @@ import { calculateDocumentMoney } from '../utils/documentMoney.js';
 import { captureInvoiceSnapshot } from './invoiceSnapshot.js';
 import { resolveStoredContentType } from '../utils/fileTypes.js';
 import { invoiceError, normalizeInvoiceNumber, validateInvoiceHeader, validateInvoiceUpdate, validateCreditNoteStatus, INVOICE_CONTENT_FIELDS } from '../utils/invoicePolicy.js';
-import { counterMatcher, formatNumberPattern, invoiceDateParts, legacyCounter, numberPatternError } from '../utils/invoiceNumberPattern.js';
+import { counterMatcher, formatNumberPattern, invoiceDateKey, invoiceDateParts, legacyCounter, numberPatternError } from '../utils/invoiceNumberPattern.js';
+import { calendarToday } from '../shared/calendarToday.js';
+import { invoiceDueDate } from '../shared/documentDates.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -19,7 +21,8 @@ const REQUIRED_COMPANY_FIELDS = [
 
 export async function validateCompanyForInvoice(client) {
   const result = await client.query(`
-    SELECT name, address, postal_code, city, email, tax_id, COALESCE(NULLIF(bank_account, ''), payment_bank_account) AS bank_account
+    SELECT name, address, postal_code, city, email, tax_id, time_zone, default_payment_days,
+           COALESCE(NULLIF(bank_account, ''), payment_bank_account) AS bank_account
     FROM company
     WHERE workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid
     LIMIT 1
@@ -35,6 +38,7 @@ export async function validateCompanyForInvoice(client) {
     error.code = 'COMPANY_DATA_INCOMPLETE';
     throw error;
   }
+  return company;
 }
 
 export async function generateInvoiceNumber(issueDate, documentType = 'invoice', clientOverride = null) {
@@ -117,6 +121,15 @@ export async function generateInvoiceNumber(issueDate, documentType = 'invoice',
   }
 }
 
+// Erst nach der Angebotssperre prüfen. Eine gleichzeitige Auftragsumwandlung
+// kann den Auftrag erst während der Wartezeit auf diese Sperre angelegt haben.
+export async function assertQuoteHasNoJob(client, quoteId) {
+  const result = await client.query('SELECT 1 FROM job_entries WHERE source_quote_id = $1 LIMIT 1', [quoteId]);
+  if (result.rows.length) {
+    throw invoiceError('Zu diesem Angebot gibt es bereits einen Auftrag. Bitte rechnen Sie den Auftrag ab.', 409);
+  }
+}
+
 export async function createInvoice(data, transactionHook) {
   const {
     customerId,
@@ -124,8 +137,6 @@ export async function createInvoice(data, transactionHook) {
     items = [],
     notes = '',
     attachments = [],
-    issueDate = new Date().toISOString().split('T')[0],
-    dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     serviceDate = null,
     status = 'draft',
     documentType = 'invoice',
@@ -143,7 +154,6 @@ export async function createInvoice(data, transactionHook) {
   }
 
   const money = calculateDocumentMoney({ ...data, items }, { documentType });
-  validateInvoiceHeader({ status, issueDate, dueDate, serviceDate, customerId, items: money.items });
   if (status === 'paid' && documentType === 'invoice') {
     throw invoiceError('Bitte die Rechnung zunächst anlegen und anschließend den Zahlungseingang erfassen.', 409);
   }
@@ -173,7 +183,11 @@ export async function createInvoice(data, transactionHook) {
 
     const manualInvoiceNumber = normalizeInvoiceNumber(requestedInvoiceNumber);
 
-    await validateCompanyForInvoice(client);
+    const company = await validateCompanyForInvoice(client);
+    const { issueDate = calendarToday(company.time_zone) } = data;
+    const day = invoiceDateKey(issueDate);
+    const { dueDate = day && invoiceDueDate(day, company.default_payment_days) } = data;
+    validateInvoiceHeader({ status, issueDate, dueDate, serviceDate, customerId, items: money.items });
 
     if (recurringInvoiceId) {
       const recurringResult = await client.query(`
@@ -237,9 +251,11 @@ export async function createInvoice(data, transactionHook) {
         error.statusCode = 400;
         throw error;
       }
+      await assertQuoteHasNoJob(client, sourceQuoteId);
     }
 
     let sourceJobs = [];
+    let sourceQuoteIds = [];
     if (sourceJobIds.length > 0) {
       const sourceJobResult = await client.query(`
         SELECT id, customer_id, status, job_number, external_job_number, title, date, recurrence_index, source_quote_id
@@ -276,6 +292,18 @@ export async function createInvoice(data, transactionHook) {
         throw err;
       }
       sourceJobs = sourceJobResult.rows;
+      sourceQuoteIds = sourceJobs.map(job => job.source_quote_id).filter(Boolean);
+      if (sourceQuoteIds.length) {
+        // Auch Altbestände schützen, in denen schon eine direkte Rechnung
+        // neben einem noch offenen Auftrag zum selben Angebot existiert.
+        const linkedQuotes = await client.query(`
+          SELECT status, converted_to_invoice_id FROM quotes
+          WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
+        `, [sourceQuoteIds]);
+        if (linkedQuotes.rows.some(quote => quote.converted_to_invoice_id || quote.status === 'billed')) {
+          throw invoiceError('Das Angebot zu einem ausgewählten Auftrag wurde bereits abgerechnet.', 409);
+        }
+      }
     }
 
     // Quellbelege werden vor dem Nummernkreis gesperrt (gleiche Reihenfolge wie Angebotsumwandlung).
@@ -353,7 +381,6 @@ export async function createInvoice(data, transactionHook) {
       );
       // Stammt ein Auftrag aus einem Angebot, gilt das Angebot damit als abgerechnet
       // (gleiche Verknüpfung wie bei der direkten Umwandlung in eine Rechnung).
-      const sourceQuoteIds = sourceJobs.map(job => job.source_quote_id).filter(Boolean);
       if (sourceQuoteIds.length > 0) {
         await client.query(`
           UPDATE quotes

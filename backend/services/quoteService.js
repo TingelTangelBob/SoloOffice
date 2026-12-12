@@ -1,13 +1,15 @@
 import { pool } from '../database.js';
 import { findQuoteById } from '../queries/quoteQueries.js';
 import { findInvoiceById } from '../queries/invoiceQueries.js';
-import { generateInvoiceNumber, validateCompanyForInvoice } from './invoiceService.js';
+import { assertQuoteHasNoJob, generateInvoiceNumber, validateCompanyForInvoice } from './invoiceService.js';
 import { captureInvoiceSnapshot } from './invoiceSnapshot.js';
 import { resolveStoredContentType } from '../utils/fileTypes.js';
 import { calculateDocumentMoney } from '../utils/documentMoney.js';
 import { invoiceError } from '../utils/invoicePolicy.js';
-import { invoiceDateParts } from '../utils/invoiceNumberPattern.js';
-import { lockDocumentNumber } from '../utils/documentNumberLock.js';
+import { invoiceDateKey, invoiceDateParts } from '../utils/invoiceNumberPattern.js';
+import { calendarToday } from '../shared/calendarToday.js';
+import { invoiceDueDate, quoteValidUntil } from '../shared/documentDates.js';
+import { nextDocumentNumber } from '../utils/documentNumberLock.js';
 import { checkManualTransition, isKnownState } from '../shared/stateMachines.js';
 import { quoteStatusAfterJobConversion, quoteToJobData, quoteToJobProblem } from '../shared/quoteToJob.js';
 import { insertJobInstance } from '../routes/jobs.js';
@@ -20,13 +22,10 @@ export async function createQuote(data) {
     items = [],
     notes = '',
     attachments = [],
-    issueDate = new Date().toISOString().split('T')[0],
-    validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     status = 'draft',
   } = data;
 
   const money = calculateDocumentMoney({ ...data, items }, { documentType: 'quote' });
-  if (!invoiceDateParts(issueDate) || !invoiceDateParts(validUntil)) throw invoiceError('Ungültiges Angebotsdatum.');
   if (!Array.isArray(attachments)) throw invoiceError('Anhänge müssen als Liste übergeben werden.');
   if (!isKnownState('quote', status)) throw invoiceError('Ungültiger Angebotsstatus.');
 
@@ -36,35 +35,20 @@ export async function createQuote(data) {
     await client.query('BEGIN');
 
     // Get customer name
-    const customerResult = await client.query('SELECT name FROM customers WHERE id = $1', [customerId]);
+    const customerResult = await client.query('SELECT name, (SELECT time_zone FROM company LIMIT 1) AS time_zone FROM customers WHERE id = $1', [customerId]);
     if (customerResult.rows.length === 0) {
       throw new Error('Customer not found');
     }
     const customerName = customerResult.rows[0].name;
+    const { issueDate = calendarToday(customerResult.rows[0].time_zone) } = data;
+    const day = invoiceDateKey(issueDate);
+    if (!day) throw invoiceError('Ungültiges Angebotsdatum.');
+    const { validUntil = quoteValidUntil(day) } = data;
+    if (!invoiceDateParts(validUntil)) throw invoiceError('Ungültiges Angebotsdatum.');
 
     // Generate quote number - format: AN-YYYY-XXX
-    const quoteYear = new Date(issueDate).getFullYear();
-    const yearPattern = `AN-${quoteYear}-%`;
-    await lockDocumentNumber(client, 'quote', quoteYear);
-    const lastQuoteResult = await client.query('SELECT quote_number FROM quotes WHERE quote_number LIKE $1 ORDER BY created_at DESC LIMIT 1', [yearPattern]);
-
-    let quoteNumber;
-    if (lastQuoteResult.rows.length === 0) {
-      quoteNumber = `AN-${quoteYear}-001`;
-    } else {
-      const lastQuoteNumber = lastQuoteResult.rows[0].quote_number;
-      if (lastQuoteNumber && lastQuoteNumber.startsWith(`AN-${quoteYear}-`)) {
-        const numberPart = lastQuoteNumber.substring(`AN-${quoteYear}-`.length);
-        const lastNumber = parseInt(numberPart);
-        if (!isNaN(lastNumber)) {
-          quoteNumber = `AN-${quoteYear}-${String(lastNumber + 1).padStart(3, '0')}`;
-        } else {
-          quoteNumber = `AN-${quoteYear}-001`;
-        }
-      } else {
-        quoteNumber = `AN-${quoteYear}-001`;
-      }
-    }
+    const quoteYear = Number(day.slice(0, 4));
+    const quoteNumber = await nextDocumentNumber(client, 'quote', quoteYear);
 
     const { items: processedItems, subtotal, taxAmount, total, globalDiscountType, globalDiscountValue, globalDiscountAmount: finalGlobalDiscountAmount } = money;
 
@@ -328,7 +312,7 @@ export async function convertQuoteToInvoice(id) {
 
     if (quoteResult.rows.length === 0) {
       await client.query('ROLLBACK');
-      return { error: 'Quote not found', status: 404 };
+      return { error: 'Angebot nicht gefunden.', status: 404 };
     }
 
     const quote = quoteResult.rows[0];
@@ -336,15 +320,16 @@ export async function convertQuoteToInvoice(id) {
     // Check if quote is already converted
     if (quote.converted_to_invoice_id) {
       await client.query('ROLLBACK');
-      return { error: 'Quote has already been converted to an invoice', status: 400 };
+      return { error: 'Das Angebot wurde bereits in eine Rechnung umgewandelt.', status: 400 };
     }
 
     // Check if quote is accepted
     if (quote.status !== 'accepted') {
       await client.query('ROLLBACK');
-      return { error: 'Only accepted quotes can be converted to invoices', status: 400 };
+      return { error: 'Nur akzeptierte Angebote können in Rechnungen umgewandelt werden.', status: 400 };
     }
 
+    await assertQuoteHasNoJob(client, id);
     await validateCompanyForInvoice(client);
     const documentSnapshot = await captureInvoiceSnapshot(client, quote.customer_id);
     const money = calculateDocumentMoney({
@@ -353,11 +338,11 @@ export async function convertQuoteToInvoice(id) {
     });
 
     // Generate invoice number after all validation has passed
-    const issueDate = new Date().toISOString().split('T')[0];
+    const issueDate = calendarToday(documentSnapshot.company.timeZone);
     const invoiceNumber = await generateInvoiceNumber(issueDate, 'invoice', client);
 
     // Create invoice
-    const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const dueDate = invoiceDueDate(issueDate, documentSnapshot.company.defaultPaymentDays);
 
     const invoiceResult = await client.query(`
       INSERT INTO invoices (invoice_number, source_quote_id, customer_id, customer_name, issue_date, due_date, subtotal, tax_amount, total, status, notes, global_discount_type, global_discount_value, global_discount_amount, document_snapshot)
@@ -430,11 +415,6 @@ export async function convertQuoteToInvoice(id) {
   }
 }
 
-function localDateString(date = new Date()) {
-  const pad = value => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 /** Wandelt ein versendetes oder angenommenes Angebot in einen Auftrag um (eine Transaktion). */
 export async function convertQuoteToJob(id) {
   const client = await pool.connect();
@@ -456,7 +436,7 @@ export async function convertQuoteToJob(id) {
       return { error: problem.error, code: problem.code, status: problem.status };
     }
     const itemResult = await client.query('SELECT * FROM quote_items WHERE quote_id = $1 ORDER BY item_order', [id]);
-    const customer = await client.query('SELECT name FROM customers WHERE id = $1', [row.customer_id]);
+    const customer = await client.query('SELECT name, (SELECT time_zone FROM company LIMIT 1) AS time_zone FROM customers WHERE id = $1', [row.customer_id]);
     const jobData = quoteToJobData({
       id: row.id,
       quoteNumber: row.quote_number,
@@ -468,7 +448,7 @@ export async function convertQuoteToJob(id) {
         total: item.total, order: item.item_order, discountType: item.discount_type,
         discountValue: item.discount_value, discountAmount: item.discount_amount,
       })),
-    }, { today: localDateString(), newId: randomUUID });
+    }, { today: calendarToday(customer.rows[0]?.time_zone), newId: randomUUID });
     const jobId = await insertJobInstance(client, jobData);
     const newStatus = quoteStatusAfterJobConversion(row.status);
     if (newStatus !== row.status) await client.query('UPDATE quotes SET status = $1 WHERE id = $2', [newStatus, id]);
