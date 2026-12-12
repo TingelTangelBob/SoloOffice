@@ -1,4 +1,5 @@
 import type { InputHTMLAttributes, ReactNode } from 'react';
+import { unitPaddingClass } from '../utils/unitPaddingClass';
 
 interface UnitInputProps extends InputHTMLAttributes<HTMLInputElement> {
   /** Einheit im Feld, rechts: „€“, „%“, „Tage“ … */
@@ -11,7 +12,7 @@ interface UnitInputProps extends InputHTMLAttributes<HTMLInputElement> {
  * Rechtsbündig, weil Zahlen so untereinander lesbar bleiben.
  */
 export function UnitInput({ unit, className = '', ...props }: UnitInputProps) {
-  const padding = unit.length >= 4 ? 'pr-14' : unit.length === 3 ? 'pr-11' : unit.length === 2 ? 'pr-9' : 'pr-8';
+  const padding = unitPaddingClass(unit);
   return (
     <span className="relative block">
       <input {...props} className={`form-input form-input-compact w-full text-right tabular-nums ${padding} ${className}`} />
@@ -19,9 +20,6 @@ export function UnitInput({ unit, className = '', ...props }: UnitInputProps) {
     </span>
   );
 }
-
-/** Padding, das ein Eingabefeld braucht, damit die Zahl nicht unter die Einheit läuft. */
-export const unitPaddingClass = (unit: string) => (unit.length >= 4 ? 'pr-14' : unit.length === 3 ? 'pr-11' : unit.length === 2 ? 'pr-9' : 'pr-8');
 
 /**
  * Setzt die Einheit rechts in ein beliebiges Eingabefeld (z. B. LocalizedNumberInput).

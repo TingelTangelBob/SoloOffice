@@ -8,20 +8,29 @@ weiter „Abrechnung folgt“. Ein Abo gehört zu genau einem Workspace.
 | Thema | Verhalten |
 | --- | --- |
 | Tarife | Solo 6 € (1 Nutzer), Team 12 € (bis 5 Nutzer), je Monat netto |
-| Beta-Rabatt | dauerhaft 30 %, wenn Workspace oder Beta-Anfrage vor `HOSTED_START_AT` entstanden ist und bis drei Monate danach gebucht wird. Verfällt mit dem Ende des Vertrags |
+| Beta-Rabatt | 30 % bis zum Vertragsende bei Buchungsbeginn im Rabattfenster. Berechtigt sind vor Start angelegte Workspaces sowie angenommene Anfragen und offene Wartelisteneinträge von vor dem Start mit derselben Registrierungsadresse |
 | Höherer Tarif | sofort, anteilige Abbuchung. Schlägt sie fehl, bleibt der alte Tarif |
 | Niedrigerer Tarif | sofort, kleinerer Preis ab der nächsten Rechnung, nur bei passender Nutzerzahl |
 | Ohne Abo | Vor `HOSTED_START_AT` unbegrenzt kostenlos. Danach: Beta-Teilnehmer bis drei Monate nach dem Start (Ende des Rabattfensters), neue Workspaces 30 Tage ab Anlage. Erinnerung 21 und 7 Tage (Beta) bzw. 7 und 1 Tag (Testphase) vorher, danach Lesemodus mit Mail. Eine Buchung gibt sofort frei |
 | Zahlungsausfall | Mail an den Kunden, 14 Tage nach Fälligkeit Lesemodus, nach Zahlung automatisch frei |
 | Kündigung | im Kundenportal zum Monatsende. Danach gilt die kostenlose Zeit wie ohne Abo, ist sie vorbei, der Lesemodus |
-| Löschen | erst nach der Kündigung, sonst würde weiter abgebucht |
+| Löschen | erst nach bestätigter Kündigung. Die App schließt offene Checkout-Links und blockiert die Löschung bei noch ungeklärter Zahlung |
 
+Der Starttermin ist ein Kalendertag in Berlin. Das Ende der Beta ist exklusiv
+am 1. Mai 2027 um 00:00 Uhr. Als letzten kostenlosen Tag zeigt die App den
+30. April an. Bei einer späten Kontoanlage gilt mindestens die reguläre Testphase
+von 30 Tagen ab Anlage. Das verlängert das Rabattfenster nicht.
+
+Blockieren zu viele Mitglieder oder offene Einladungen die Buchung, kann der
+Eigentümer im Abrechnungs-Lesemodus Plätze im eigenen Workspace freigeben.
 Sperren des Betreibers hebt die Abrechnung nie auf. Entsperrt der Betreiber von Hand,
 sperrt sie denselben Ausfall nicht erneut.
 
 Stripe ist die Quelle der Wahrheit. Jede Meldung an `/api/stripe/webhook` löst nur einen
-frischen Abgleich aus; zusätzlich gleicht ein stündlicher Lauf fällige Fristen und alle
-Abos ab, deren Stand älter als ein Tag ist. Ab drei Wochen vor `HOSTED_START_AT` prüft er
+frischen Abgleich aus. Der stündliche Lauf prüft auch offene Checkout-Vorgänge
+ohne bekannte Abo-ID. So kann er eine erste Zahlung nachholen, wenn sowohl die
+Meldung als auch die Rückkehr zur App fehlen. Er prüft außerdem fällige Fristen
+und Abos, deren Stand älter als ein Tag ist. Ab drei Wochen vor `HOSTED_START_AT` prüft er
 außerdem die kostenlose Zeit aller Workspaces ohne laufendes Abo.
 
 ## Testmodus einrichten
@@ -60,8 +69,10 @@ liegt im landingpage-Repo auf dem Branch `start/so-92-testphase`.
 
 ## Offen
 
-- Die Website nennt für Team mehrere Mandanten. Ein Abo deckt heute einen Workspace ab. In der
-  Startfassung der Website korrigiert.
+- Ein Abo deckt genau einen Workspace ab. Beim Zusammenführen der Website zum Start
+  die Angaben für Team, die Rabattbedingungen und die Freischaltung abgleichen.
+- Der Starttermin steuert die Fristen. Bei vollständiger Live-Konfiguration sind
+  echte Buchungen sofort möglich. Erst zur freigegebenen Öffnung aktivieren.
 - AGB 4.4 sieht den Wechsel in einen niedrigeren Tarif zum nächsten Zeitraum vor. Heute gelten
   dessen Grenzen sofort, nur der Preis ändert sich erst mit der nächsten Rechnung.
 - Ohne Stripe Tax sind nur Rechnungsanschriften in Deutschland buchbar.

@@ -3,8 +3,9 @@ import { AlertTriangle, ExternalLink, RotateCcw, X } from 'lucide-react';
 import { isDemoDataStale, isDemoMode, resetDemoData } from '../services/demoApi';
 
 const REPO_URL = 'https://github.com/TingelTangelBob/SoloOffice';
-const SELF_HOSTING_URL = 'https://solooffice.de/selbst-hosten';
-const HOSTED_URL = 'https://solooffice.de/preise#warteliste';
+const SELF_HOSTING_URL = 'https://solooffice.de/selbst-hosten/';
+// Dieselbe Adresse führt nach der geschlossenen Beta zur offenen Registrierung.
+const HOSTED_URL = 'https://solooffice.de/einladung/';
 
 const commitSha = import.meta.env.VITE_COMMIT_SHA || '';
 const appVersion = import.meta.env.VITE_APP_VERSION || '';
@@ -125,16 +126,17 @@ export function DemoNotice() {
       )}
 
       <div
-        className="demo-bar fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t px-3 py-1 text-xs sm:px-4"
+        className="demo-bar fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-1 border-t px-2 py-1 text-xs sm:gap-3 sm:px-4"
         data-testid="demo-bar"
       >
         <p className="min-w-0 truncate">
           <span className="demo-bar-strong font-semibold">Demo</span>
           <span className="demo-bar-muted mx-1.5">·</span>
-          <span className="hidden sm:inline">
+          <span className="hidden xl:inline">
             Daten bleiben nur in diesem Browser und werden nicht übertragen
           </span>
-          <span className="sm:hidden">nur in diesem Browser</span>
+          <span className="hidden min-[360px]:inline xl:hidden">nur im Browser</span>
+          <span className="min-[360px]:hidden">lokal</span>
         </p>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -145,19 +147,19 @@ export function DemoNotice() {
               setConfirmReset(true);
             }}
             disabled={resetting}
-            className="inline-flex min-h-0 items-center gap-1.5 rounded px-2 py-0.5 demo-bar-action disabled:opacity-60 relative after:absolute after:-inset-x-2 after:-top-5 after:-bottom-1 after:content-['']"
+            className="inline-flex min-h-0 min-w-10 items-center justify-center gap-1.5 rounded px-2 py-0.5 demo-bar-action disabled:opacity-60 relative after:absolute after:inset-x-0 after:-top-5 after:-bottom-1 after:content-['']"
             title="Testdaten auf den Ausgangszustand zurücksetzen"
             aria-label="Testdaten zurücksetzen"
           >
             <RotateCcw className="h-3 w-3" />
-            <span className="hidden sm:inline">Zurücksetzen</span>
+            <span className="hidden md:inline">Zurücksetzen</span>
           </button>
 
           <a
             href={SELF_HOSTING_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden min-h-0 items-center gap-1.5 rounded px-2 py-0.5 demo-bar-action sm:inline-flex"
+            className="hidden min-h-0 items-center gap-1.5 rounded px-2 py-0.5 demo-bar-action sm:inline-flex relative after:absolute after:inset-x-0 after:-top-4 after:-bottom-1 after:content-['']"
             aria-label="SoloOffice selbst hosten"
             title="SoloOffice selbst hosten"
           >
@@ -169,11 +171,11 @@ export function DemoNotice() {
             href={HOSTED_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden min-h-0 items-center gap-1.5 rounded px-2 py-0.5 demo-bar-action sm:inline-flex"
-            aria-label="Gehostetes SoloOffice vormerken"
-            title="Gehostetes SoloOffice vormerken"
+            className="inline-flex min-h-0 items-center gap-1.5 rounded px-2 py-0.5 font-semibold demo-bar-action demo-bar-strong relative after:absolute after:inset-x-0 after:-top-4 after:-bottom-1 after:content-['']"
+            aria-label="Eigener Zugang zu SoloOffice"
+            title="Eigener Zugang zu SoloOffice"
           >
-            <span className="hidden sm:inline">Gehostet</span>
+            <span><span className="hidden sm:inline">Eigener </span>Zugang</span>
             <ExternalLink className="h-3 w-3" />
           </a>
 
@@ -186,7 +188,7 @@ export function DemoNotice() {
           >
             <span>Quelltext</span>
             {versionLabel && (
-              <span className="demo-bar-muted hidden font-mono text-[11px] sm:inline">{versionLabel}</span>
+              <span className="demo-bar-muted hidden font-mono text-[11px] lg:inline">{versionLabel}</span>
             )}
             <ExternalLink className="h-3 w-3" />
           </a>

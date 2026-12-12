@@ -6,6 +6,13 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
+
+- Aus einem Angebot, das bereits zu einem Auftrag wurde, lässt sich keine zweite Rechnung direkt erstellen. Zahlungsziele und die nächsten Angebots- und Auftragsnummern werden auch bei importierten Daten berücksichtigt.
+- Die gehostete Beta bleibt ohne Buchung bis einschließlich 30. April 2027 kostenlos. Wer schon jetzt in der App einen kostenpflichtigen Tarif bucht, zahlt ab der Buchung. Die Registrierung bleibt vorerst auf Einladung beschränkt.
+- Die Abrechnung erkennt ausstehende Zahlungen und prüft offene Buchungen auch dann erneut, wenn die Rückkehr aus dem Bezahlvorgang ausbleibt. Während eine Zahlung geklärt wird, verhindert die App eine erneute Buchung und die Löschung des Arbeitsbereichs.
+- Auf dem Smartphone ist der Weg von der Demo zur Einladung leichter zu finden. Bei der Registrierung kann die Bestätigungsmail erneut angefordert werden.
+
 ## v1.0.0-beta.1.14 – Tarife in der App und kostenlose Testphase (11. Dezember 2026)
 
 - Tarif & Abrechnung: Nach dem Start des gehosteten Angebots gilt ohne Abo eine kostenlose Zeit: für Beta-Teilnehmer bis drei Monate nach dem Start, für neue Workspaces 30 Tage. Vor dem Ende kommen zwei Erinnerungen per Mail, danach wechselt der Arbeitsbereich in den Lesemodus, bis ein Tarif gebucht ist. Die App zeigt, wie lange die kostenlose Zeit noch läuft.

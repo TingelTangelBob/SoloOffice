@@ -188,7 +188,7 @@ export const kundenAngeboteArticles: HelpArticle[] = [
     keywords: ['angebot in rechnung', 'rechnung aus angebot', 'angebot abrechnen', 'angebot umwandeln', 'in rechnung umwandeln', 'festpreis', 'abgerechnet', 'direkt abrechnen'],
     requires: 'quotes',
     blocks: [
-      { type: 'paragraph', text: 'Haben Sie einen Festpreis vereinbart und gibt es keine weitere Erfassung von Zeiten, stellen Sie die Rechnung am besten direkt aus dem Angebot. Das geht nur bei Angeboten mit dem Status „Akzeptiert“.' },
+      { type: 'paragraph', text: 'Haben Sie einen Festpreis vereinbart und gibt es keine weitere Erfassung von Zeiten, stellen Sie die Rechnung am besten direkt aus dem Angebot. Das geht bei akzeptierten Angeboten ohne Auftrag. Haben Sie bereits einen Auftrag angelegt, wählen Sie **Auftrag öffnen** und rechnen den Auftrag ab.' },
       {
         type: 'steps',
         items: [

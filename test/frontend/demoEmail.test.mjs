@@ -86,6 +86,7 @@ test('Demo-Angebots- und Rechnungsabläufe bleiben lokal und durchgängig', asyn
 
   await t.test('Manuell als versendet markiertes Angebot kann genau einmal zur Rechnung werden', async () => {
     const state = readState();
+    state.company.defaultPaymentDays = 0;
     state.quotes.push({
       id: 'quote-2', customerId: 'customer-1', customerName: 'Demokunde',
       quoteNumber: 'AN-2026-002', status: 'draft', notes: '',
@@ -99,6 +100,7 @@ test('Demo-Angebots- und Rechnungsabläufe bleiben lokal und durchgängig', asyn
     await api.demoRequest('/quotes/quote-2', { method: 'PUT', body: JSON.stringify({ status: 'accepted' }) });
     const invoice = await api.demoRequest('/quotes/quote-2/convert-to-invoice', { method: 'POST' });
     assert.equal(invoice.sourceQuoteId, 'quote-2');
+    assert.equal(invoice.dueDate, invoice.issueDate);
     assert.equal(invoice.total, 119);
     assert.equal(invoice.attachments.length, 1);
     assert.equal(invoice.attachments[0].name, 'Anlage.pdf');
@@ -111,6 +113,42 @@ test('Demo-Angebots- und Rechnungsabläufe bleiben lokal und durchgängig', asyn
     assert.deepEqual(readState(), stateBeforeDelete, 'Die verknüpfte Rechnung und das Angebot bleiben erhalten');
     await assert.rejects(api.demoRequest('/quotes/quote-2/convert-to-invoice', { method: 'POST' }));
     assert.equal(readState().invoices.length, invoiceCount, 'ein zweiter Aufruf erzeugt keine zusätzliche Rechnung');
+  });
+
+  await t.test('ein verknüpfter Auftrag schützt beide Rechnungswege vor Doppelabrechnung', async () => {
+    const before = readState();
+    const items = [{ description: 'Beratung', quantity: 1, unitPrice: 75, taxRate: 19 }];
+    const customerId = 'customer-1';
+    const quote = await api.demoRequest('/quotes', post({ customerId, items, issueDate: '2027-03-01', status: 'accepted' }));
+    assert.equal(quote.validUntil, '2027-03-31');
+    assert.equal(quote.quoteNumber, 'AN-2027-001');
+    const { job } = await api.demoRequest(`/quotes/${quote.id}/convert-to-job`, post({}));
+    const linked = readState();
+    await assert.rejects(api.demoRequest(`/quotes/${quote.id}/convert-to-invoice`, post({})), { status: 409 });
+    await assert.rejects(api.demoRequest('/invoices', post({ customerId, sourceQuoteId: quote.id, items })), { status: 409 });
+    assert.deepEqual(readState(), linked);
+    await api.demoRequest(`/jobs/${job.id}`, { method: 'PUT', body: JSON.stringify({ status: 'completed' }) });
+    const completed = readState();
+    const legacy = readState();
+    Object.assign(legacy.quotes.find(record => record.id === quote.id), { status: 'billed', convertedToInvoiceId: 'invoice-1' });
+    writeState(legacy);
+    const createInvoice = () => api.demoRequest('/invoices/from-jobs', post({ sourceJobIds: [job.id], items }));
+    await assert.rejects(createInvoice(), { status: 409 });
+    assert.deepEqual(readState(), legacy);
+    writeState(completed);
+    const invoice = await createInvoice();
+    assert.equal(readState().quotes.find(record => record.id === quote.id).convertedToInvoiceId, invoice.id);
+    writeState(before);
+  });
+
+  await t.test('auch beim Weiterberechnen eines Belegs bleibt Sofortzahlung erhalten', async () => {
+    const before = readState();
+    writeState({ ...before, receipts: [{ id: 'receipt-1', name: 'Beleg.pdf' }] });
+    const { invoice } = await api.demoRequest('/receipts/receipt-1/create-invoice', post({
+      customerId: 'customer-1', description: 'Versand', unitPrice: 15,
+    }));
+    assert.equal(invoice.dueDate, invoice.issueDate);
+    writeState(before);
   });
 
   await t.test('Fehlerhafte Angebote verändern weder Status noch Datenbestand', async () => {

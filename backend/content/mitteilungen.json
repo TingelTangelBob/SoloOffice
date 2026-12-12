@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0-beta.1.15",
+      "version": "1.0.0-beta.1.15",
+      "title": "Neu in Version 1.0.0-beta.1.15",
+      "body": "- Aus einem Angebot, das bereits zu einem Auftrag wurde, lässt sich keine zweite Rechnung direkt erstellen. Zahlungsziele und die nächsten Angebots- und Auftragsnummern werden auch bei importierten Daten berücksichtigt.\n- Die gehostete Beta bleibt ohne Buchung bis einschließlich 30. April 2027 kostenlos. Wer schon jetzt in der App einen kostenpflichtigen Tarif bucht, zahlt ab der Buchung. Die Registrierung bleibt vorerst auf Einladung beschränkt.\n- Die Abrechnung erkennt ausstehende Zahlungen und prüft offene Buchungen auch dann erneut, wenn die Rückkehr aus dem Bezahlvorgang ausbleibt. Während eine Zahlung geklärt wird, verhindert die App eine erneute Buchung und die Löschung des Arbeitsbereichs.\n- Auf dem Smartphone ist der Weg von der Demo zur Einladung leichter zu finden. Bei der Registrierung kann die Bestätigungsmail erneut angefordert werden.",
+      "released_at": "2026-12-12T19:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.14",
       "version": "1.0.0-beta.1.14",
       "title": "Neu in Version 1.0.0-beta.1.14",

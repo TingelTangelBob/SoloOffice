@@ -109,3 +109,21 @@ test('parallele Auftragserstellung vergibt unterschiedliche Auftragsnummern', as
     [`AB-${currentYear}-001`, `AB-${currentYear}-002`],
   );
 });
+
+test('nach unsortierter Übernahme zählt bei Angeboten und Aufträgen der höchste numerische Zähler', () => inWorkspace(async () => {
+  const year = new Date().getFullYear();
+  for (const [index, suffix] of ['1000', '999', 'ALT'].entries()) {
+    const created = new Date(Date.UTC(2101, 0, index + 1));
+    await query(`INSERT INTO quotes (quote_number, customer_id, customer_name, issue_date, valid_until, subtotal, tax_amount, total, status, created_at)
+      VALUES ($1, $2, 'Testkunde', '2101-01-15', '2101-02-14', 0, 0, 0, 'draft', $3)`,
+    [`AN-2101-${suffix}`, customerId, created]);
+    await query(`INSERT INTO job_entries (job_number, customer_id, title, description, date, status, created_at)
+      VALUES ($1, $2, 'Test', 'Übernahme', '2101-01-15', 'draft', $3)`,
+    [`AB-${year}-${suffix}`, customerId, created]);
+  }
+  const quote = await createQuote({ customerId, issueDate: '2101-01-15', items: [] });
+  assert.equal(quote.quoteNumber, 'AN-2101-1001');
+  const job = await invokeCreateJob({ customerId, title: 'Test', description: 'Nach Übernahme', date: '2101-01-15' });
+  assert.equal(job.statusCode, 201);
+  assert.equal(job.payload.jobNumber, `AB-${year}-1001`);
+}));

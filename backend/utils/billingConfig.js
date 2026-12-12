@@ -1,4 +1,5 @@
 import { hostedInstance } from './signupConfig.js';
+import { DEFAULT_TIME_ZONE } from '../shared/calendarToday.js';
 
 /**
  * Konfiguration der Stripe-Abrechnung in der Fachapp (SO-92). Ohne
@@ -22,6 +23,7 @@ import { hostedInstance } from './signupConfig.js';
 
 export const BETA_DISCOUNT_PERCENT = 30;
 export const BETA_BOOKING_MONTHS = 3;
+export const BILLING_LOCK_REASON = 'Abrechnung: kein bezahltes Abo';
 /** Kostenlose Testphase neuer Workspaces nach dem Start. */
 export const TRIAL_DAYS = 30;
 /** AGB 4.5: Lesemodus frühestens 14 Tage nach Fälligkeit. */
@@ -38,12 +40,20 @@ export function stripeKeyMode(key) {
   return /^(?:sk|rk)_(test|live)_[A-Za-z0-9_]+$/.exec(key)?.[1] || null;
 }
 
+const berlinHour = new Intl.DateTimeFormat('en-GB', { timeZone: DEFAULT_TIME_ZONE, hour: '2-digit', hourCycle: 'h23' });
+
+/** Deutsche Kalendertage beginnen je nach Sommerzeit um 22 oder 23 Uhr UTC am Vortag. */
+export function billingMidnight(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const utc = new Date(day);
+  // Date würde z. B. den 31. Februar still in den März verschieben.
+  if (Number.isNaN(utc.getTime()) || utc.toISOString().slice(0, 10) !== day) return null;
+  // Die Zeitumstellung in Berlin erfolgt erst nach 00:00 UTC.
+  return new Date(utc.getTime() - Number(berlinHour.format(utc)) * 3_600_000);
+}
+
 export function hostedStart(env = process.env) {
-  const raw = value(env, 'HOSTED_START_AT');
-  if (!raw) return null;
-  const date = new Date(raw);
-  // Ein Tippfehler darf weder die Beta beenden noch Rabatte streichen.
-  return /^\d{4}-\d{2}-\d{2}/.test(raw) && !Number.isNaN(date.getTime()) ? date : null;
+  return billingMidnight(value(env, 'HOSTED_START_AT'));
 }
 
 export function billingConfiguration(env = process.env) {

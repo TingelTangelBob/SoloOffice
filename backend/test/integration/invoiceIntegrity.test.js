@@ -7,7 +7,8 @@ import { findInvoiceById } from '../../queries/invoiceQueries.js';
 import { runWithRequestContext } from '../../utils/requestContext.js';
 import { readBackupSnapshot } from '../../services/backupExport.js';
 import { hasValidBackupManifest } from '../../utils/backupIntegrity.js';
-import { createQuote, updateQuote, convertQuoteToInvoice } from '../../services/quoteService.js';
+import { createQuote, updateQuote, convertQuoteToInvoice, convertQuoteToJob } from '../../services/quoteService.js';
+import { assertDateOnly } from '../../shared/recurrence.js';
 import { clearWorkspaceData } from '../../routes/backup.js';
 import { deleteWorkspaceData } from '../../services/workspaceDeletion.js';
 import invoicesRouter from '../../routes/invoices.js';
@@ -66,6 +67,7 @@ after(async () => {
         await client.query('DELETE FROM euer_entries');
         await client.query('DELETE FROM smtp_settings');
         await client.query('DELETE FROM invoices');
+        await client.query('DELETE FROM job_entries');
         await client.query('DELETE FROM quotes');
         await client.query('DELETE FROM invoice_history');
         await client.query('DELETE FROM company');
@@ -246,6 +248,48 @@ test('Angebot und Umwandlung verwenden berechnete Beträge und gespeicherte Doku
   assert.equal(result.invoice.documentSnapshot.company.name, 'Originalfirma');
   assert.equal(result.invoice.sourceQuoteId, quote.id);
   assert.equal((await convertQuoteToInvoice(quote.id)).status, 400);
+}));
+
+test('ein Angebot mit Auftrag wird ausschließlich über den Auftrag abgerechnet', () => inWorkspace(async () => {
+  const quote = await createQuote(draft({ status: 'accepted' }));
+  const { job } = await convertQuoteToJob(quote.id);
+  const alreadyLinked = error => error.statusCode === 409 && /Auftrag/.test(error.message);
+  await assert.rejects(convertQuoteToInvoice(quote.id), alreadyLinked);
+  await assert.rejects(createInvoice(draft({ sourceQuoteId: quote.id })), alreadyLinked);
+  assert.equal((await query('SELECT 1 FROM invoices WHERE source_quote_id = $1', [quote.id])).rowCount, 0);
+
+  await query("UPDATE job_entries SET status = 'completed' WHERE id = $1", [job.id]);
+  const invoice = await createInvoice(draft({ sourceJobIds: [job.id] }));
+  const result = await query('SELECT converted_to_invoice_id, status FROM quotes WHERE id = $1', [quote.id]);
+  assert.deepEqual(result.rows[0], { converted_to_invoice_id: invoice.id, status: 'billed' });
+  assert.equal((await convertQuoteToInvoice(quote.id)).status, 400);
+}));
+
+test('ein bereits direkt abgerechnetes Angebot verhindert eine zweite Rechnung über einen alten Auftrag', () => inWorkspace(async () => {
+  const quote = await createQuote(draft({ status: 'accepted' }));
+  const { job } = await convertQuoteToJob(quote.id);
+  const invoice = await createInvoice(draft());
+  await query("UPDATE job_entries SET status = 'completed' WHERE id = $1", [job.id]);
+  await query("UPDATE quotes SET converted_to_invoice_id = $1, status = 'billed' WHERE id = $2", [invoice.id, quote.id]);
+  await assert.rejects(createInvoice(draft({ sourceJobIds: [job.id] })), error => error.statusCode === 409 && /bereits abgerechnet/.test(error.message));
+  assert.equal((await query('SELECT status FROM job_entries WHERE id = $1', [job.id])).rows[0].status, 'completed');
+}));
+
+test('Fälligkeit folgt dem Zahlungsziel ab Rechnungsdatum, das Angebot gilt ab Angebotsdatum', () => inWorkspace(async () => {
+  try {
+    await query('UPDATE company SET default_payment_days=0');
+    const quote = await createQuote(draft({ issueDate: '2027-03-01', status: 'accepted' }));
+    assert.equal(assertDateOnly(quote.validUntil), '2027-03-31');
+    const { invoice } = await convertQuoteToInvoice(quote.id);
+    assert.equal(assertDateOnly(invoice.dueDate), assertDateOnly(invoice.issueDate));
+    await query('UPDATE company SET default_payment_days=14');
+    const other = await createInvoice(draft({ issueDate: '2027-12-23', dueDate: undefined }));
+    assert.equal(assertDateOnly(other.dueDate), '2028-01-06');
+    const manual = await createInvoice(draft({ issueDate: '2027-12-23', dueDate: '2028-01-07' }));
+    assert.equal(assertDateOnly(manual.dueDate), '2028-01-07');
+  } finally {
+    await query('UPDATE company SET default_payment_days=30');
+  }
 }));
 
 test('Restore und bestätigte Workspace-Löschung berücksichtigen Dokumentzyklus, Zahlungen und SMTP-Konfiguration', () => inWorkspace(async () => {

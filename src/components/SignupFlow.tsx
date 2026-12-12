@@ -39,7 +39,7 @@ interface SignupFlowProps {
   onFormVisibilityChange: (visible: boolean) => void;
 }
 
-const inputClass = 'mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100';
+const inputClass = 'mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 max-md:!h-11 max-md:!max-h-11 [@media(pointer:coarse)]:!h-11 [@media(pointer:coarse)]:!max-h-11';
 const linkButtonClass = 'text-sm text-blue-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded';
 const primaryButtonClass = 'flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60';
 
@@ -70,6 +70,7 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
   const [step, setStep] = useState<Step>(initialStep);
   const [config, setConfig] = useState<SignupConfig | null>(null);
   const [configError, setConfigError] = useState('');
+  const [configAttempt, setConfigAttempt] = useState(0);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [inviteToken, setInviteToken] = useState(params.invite);
@@ -108,7 +109,7 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
       .then(result => { if (active) { setConfig(result); setPlanId(current => current || result.plans[0]?.id || ''); } })
       .catch(error => { if (active) setConfigError(messageOf(error, 'Die Registrierung ist gerade nicht verfügbar.')); });
     return () => { active = false; };
-  }, []);
+  }, [configAttempt]);
 
   // Nach einem Schrittwechsel liest die Sprachausgabe die neue Überschrift.
   useEffect(() => {
@@ -118,11 +119,11 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
 
   // Ein Serverfehler zum optionalen Code muss auch bei geschlossenem Bereich sichtbar sein.
   useEffect(() => {
-    if (focusInviteError.current && errors.inviteToken && showMore) {
+    if (focusInviteError.current && errors.inviteToken && (config?.inviteRequired || showMore)) {
       document.getElementById('signup-inviteToken')?.focus();
       focusInviteError.current = false;
     }
-  }, [errors, showMore]);
+  }, [config, errors, showMore]);
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -209,8 +210,9 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
 
   const submitStart = async (event: FormEvent) => {
     event.preventDefault();
+    if (!config || busy) return;
     setFormError('');
-    const inviteRequired = Boolean(config?.inviteRequired);
+    const inviteRequired = config.inviteRequired;
     const found = validateSignupForm({ name, email, inviteToken, inviteRequired, acceptTerms, acceptPrivacy });
     setErrors(found);
     const firstInvalid = (['name', 'email', 'inviteToken', 'acceptTerms', 'acceptPrivacy'] as const).find(key => found[key]);
@@ -289,7 +291,14 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
       <>
         <h2 ref={headingRef} tabIndex={-1} className="sr-only">Konto erstellen</h2>
         <p className="mb-4 text-sm text-gray-600">Wir schicken Ihnen einen Bestätigungslink. Ein Passwort legen Sie erst später fest, wenn Ihr Zugang eingerichtet ist.</p>
-        {configError && status(configError, 'error')}
+        {configError && (
+          <div className="mb-4">
+            {status(configError, 'error')}
+            <button type="button" className={linkButtonClass} onClick={() => { setConfigError(''); setConfigAttempt(attempt => attempt + 1); }}>
+              Erneut versuchen
+            </button>
+          </div>
+        )}
         {config?.betaSignupEnabled && (config.betaSignupAvailable ? <p className="mb-4 text-sm text-gray-600">Die Teilnahme an der Beta ist kostenlos. Es wird kein kostenpflichtiger Tarif automatisch gestartet.</p> : status('Die Beta-Registrierung ist gerade nicht verfügbar. Bitte wenden Sie sich an den Support.', 'error'))}
         <form onSubmit={submitStart} noValidate className="form-consistent-fields space-y-3" aria-busy={busy}>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -302,21 +311,30 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
               <label htmlFor="signup-email" className="block text-sm text-gray-700">E-Mail-Adresse</label>
               <span className="relative mt-1 block">
                 <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-                <input id="signup-email" name="email" type="email" required autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? 'signup-email-error' : undefined} className="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" />
+                <input id="signup-email" name="email" type="email" required autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? 'signup-email-error' : undefined} className={`${inputClass} !mt-0 pl-10`} />
               </span>
               <FieldError id="signup-email-error" message={errors.email} />
             </div>
           </div>
-          {config?.inviteRequired && <p className="text-sm text-gray-600">Der Beta-Zugang ist derzeit nur mit Einladungscode möglich. <a href="mailto:info@solooffice.de?subject=Anfrage%20zur%20SoloOffice-Beta" className="text-blue-700 hover:underline">Per E-Mail für die Beta-Warteliste anfragen</a></p>}
           {config && (
             <div>
-              <button type="button" aria-expanded={showMore} aria-controls="signup-more" onClick={() => setShowMore(open => !open)} className={linkButtonClass}>
-                {showMore ? 'Einladungscode ausblenden' : 'Ich habe einen Einladungscode'}
-              </button>
-              <div id="signup-more" hidden={!showMore} className="mt-2">
+              {!config.inviteRequired && (
+                <button type="button" aria-expanded={showMore} aria-controls="signup-more" onClick={() => setShowMore(open => !open)} className={linkButtonClass}>
+                  {showMore ? 'Einladungscode ausblenden' : 'Ich habe einen Einladungscode'}
+                </button>
+              )}
+              <div id="signup-more" hidden={!config.inviteRequired && !showMore} className="mt-2">
                 <label htmlFor="signup-inviteToken" className="block text-sm text-gray-700">Einladungscode{config.inviteRequired ? '' : ' (optional)'}</label>
                 <input id="signup-inviteToken" name="invite-code" required={config.inviteRequired} autoComplete="off" value={inviteToken} onChange={event => setInviteToken(event.target.value)} aria-invalid={Boolean(errors.inviteToken)} aria-describedby={errors.inviteToken ? 'signup-inviteToken-error' : undefined} className={inputClass} />
                 <FieldError id="signup-inviteToken-error" message={errors.inviteToken} />
+              </div>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
+                {config.inviteRequired && (
+                  <a href="https://solooffice.de/einladung/" target="_blank" rel="noreferrer" className={`inline-flex min-h-10 items-center ${linkButtonClass}`}>Beta-Einladung anfragen</a>
+                )}
+                <button type="button" disabled={busy} className={`min-h-10 ${linkButtonClass}`} onClick={() => { setErrors({}); setFormError(''); setStep('resend'); }}>
+                  Bestätigungsmail fehlt?
+                </button>
               </div>
             </div>
           )}
@@ -349,7 +367,7 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
             <FieldError id="signup-acceptPrivacy-error" message={errors.acceptPrivacy} />
           </div>
           {status(formError, 'error')}
-          <button type="submit" disabled={busy || (!config && !configError) || Boolean(config?.betaSignupEnabled && !config.betaSignupAvailable)} className={primaryButtonClass}>
+          <button type="submit" disabled={busy || !config || Boolean(config.betaSignupEnabled && !config.betaSignupAvailable)} className={primaryButtonClass}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             Konto erstellen
           </button>
@@ -375,6 +393,7 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
       <>
         {heading(step === 'resend' ? 'Neuen Bestätigungslink anfordern' : 'Bestätigung nicht möglich')}
         {step === 'verifyError' && <p role="alert" className="mb-4 text-sm text-gray-700">{verifyError}</p>}
+        {step === 'resend' && <p className="mb-4 text-sm text-gray-700">Verwenden Sie dieselbe E-Mail-Adresse wie bei der Registrierung. Sie brauchen dafür keinen neuen Einladungscode.</p>}
         {step === 'verifyError' ? <button type="button" onClick={() => setStep('resend')} className={primaryButtonClass}>Neuen Link anfordern</button> : (
           <form onSubmit={resend} noValidate className="space-y-4">
             <div>
@@ -386,7 +405,11 @@ export function SignupFlow({ params, legalLinks, onBackToLogin, onFormVisibility
             <button type="submit" disabled={busy || cooldown > 0} className={primaryButtonClass}>{busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}Link senden</button>
           </form>
         )}
-        {back()}
+        {step === 'resend' && !params.verify ? (
+          <button type="button" disabled={busy} className={`mt-4 w-full ${linkButtonClass}`} onClick={() => { setErrors({}); setFormError(''); setStep('form'); }}>
+            Zurück zur Registrierung
+          </button>
+        ) : back()}
       </>
     );
   } else if (step === 'verifying') {

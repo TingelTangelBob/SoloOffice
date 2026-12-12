@@ -32,6 +32,14 @@ export function workspaceSuspensionGuard(req, res, next) {
   if (isSupportPath(req.path)) return next();
   if (ACCOUNT_WRITE_PATHS.has(req.path)) return next();
 
+  // Offene Einladungen und Mitglieder belegen Tarifplätze. Ohne Freigabe
+  // dieser Plätze wäre nach der Testphase ggf. kein Tarif mehr buchbar.
+  // Die Routen prüfen zusätzlich den Workspace und schützen den Eigentümer.
+  if (req.method === 'DELETE' && req.auth.billingSuspended && req.auth.role === 'owner') {
+    const target = /^\/workspaces\/([^/]+)\/(?:members|invitations)\/[^/]+$/.exec(req.path);
+    if (target && target[1] === req.auth.workspaceId) return next();
+  }
+
   return res.status(403).json({
     error: 'Dieser Arbeitsbereich ist gesperrt. Daten lassen sich weiterhin ansehen und exportieren, Änderungen sind bis zur Freigabe nicht möglich.',
     code: 'WORKSPACE_SUSPENDED',

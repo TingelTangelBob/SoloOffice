@@ -1,4 +1,5 @@
 import type { AccountSubscription } from '../types';
+import { calendarToday, DEFAULT_TIME_ZONE } from '../../backend/shared/calendarToday.js';
 
 /** Darstellungszustand des Abos in „Tarif & Abrechnung“. */
 export type SubscriptionKind = 'none' | 'active' | 'trial' | 'cancelling' | 'overdue' | 'suspended' | 'ended';
@@ -38,9 +39,19 @@ export function activePeriodText(subscription: Pick<AccountSubscription, 'hasStr
 
 /** Abo ist bezahlt und nutzbar; Ziel der Nachfrage nach dem Checkout. Der kostenlose Beta-Zugang zählt nicht. */
 export function isSubscriptionConfirmed(subscription: AccountSubscription | null | undefined): boolean {
-  if (!subscription?.hasStripeCustomer) return false;
+  if (!subscription?.hasStripeCustomer || subscription.free) return false;
   const kind = subscriptionKind(subscription);
   return kind === 'active' || kind === 'trial' || kind === 'cancelling';
+}
+
+/** Die Beta endet um Mitternacht in Berlin. „Bis einschließlich“ und
+ * „Seit“ bezeichnen die beiden Kalendertage beiderseits dieser Grenze. */
+export function betaDisplayDate(end: string, active: boolean): string {
+  const timestamp = Date.parse(end);
+  if (!Number.isFinite(timestamp)) return '';
+  const date = calendarToday(DEFAULT_TIME_ZONE, new Date(timestamp - (active ? 1 : 0)));
+  // formatDate liest lokale Kalenderteile, auch für Nutzer im Ausland.
+  return `${date}T12:00:00`;
 }
 
 export type CheckoutReturn = 'success' | 'cancelled';
