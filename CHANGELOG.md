@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Unter „Belege → E-Rechnungen“ lassen sich ZUGFeRD- und Factur-X-PDFs einlesen. SoloOffice übernimmt die Daten aus der eingebetteten Rechnungs-XML und bewahrt das Original zum Herunterladen auf. Die Rechnungsnummer wird auch bei separaten CII-Dateien aus dem Rechnungskopf gelesen.
+
 ## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
 
 - Aus einem Angebot, das bereits zu einem Auftrag wurde, lässt sich keine zweite Rechnung direkt erstellen. Zahlungsziele und die nächsten Angebots- und Auftragsnummern werden auch bei importierten Daten berücksichtigt.

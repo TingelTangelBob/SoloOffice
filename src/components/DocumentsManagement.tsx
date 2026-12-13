@@ -107,7 +107,7 @@ export function DocumentsManagement({ initialTab, onNavigate }: DocumentsManagem
     if (problems.length) setError(problems.join(' '));
   }, []);
 
-  // Abgelegte Dateien: In „Alle Belege“ übernimmt die Liste alles. In „E-Rechnungen“ gehen XML-Dateien
+  // Abgelegte Dateien: In „Alle Belege“ übernimmt die Liste alles. In „E-Rechnungen“ gehen XML und PDF
   // an den Eingang, Belegdateien landen in „Alle Belege“.
   const handleDroppedFiles = async (files: File[]) => {
     setError('');
@@ -116,12 +116,14 @@ export function DocumentsManagement({ initialTab, onNavigate }: DocumentsManagem
       await receiptsManagementRef.current?.uploadFiles(files);
       return;
     }
-    const xml = files.filter(file => file.name.toLowerCase().endsWith('.xml'));
-    const documents = files.filter(file => !file.name.toLowerCase().endsWith('.xml'));
-    if (xml.length) await incomingEInvoicesRef.current?.uploadFiles(xml);
+    const isInvoice = (file: File) => /\.(xml|pdf)$/i.test(file.name);
+    const invoices = files.filter(isInvoice);
+    const documents = files.filter(file => !isInvoice(file));
+    if (invoices.length) await incomingEInvoicesRef.current?.uploadFiles(invoices);
     if (documents.length) {
       const result = await uploadReceiptFiles(documents);
-      selectTab('all');
+      if (!invoices.length) selectTab('all');
+      else setReceiptCount(current => current + result.created.length);
       if (result.created.length) setNotice(`${result.created.length === 1 ? 'Beleg' : `${result.created.length} ${receiptLabel}`} hochgeladen und lokal verarbeitet. Bitte die Vorschläge prüfen.`);
       if (result.errors.length) setError(result.errors.join(' '));
     }
@@ -162,9 +164,9 @@ export function DocumentsManagement({ initialTab, onNavigate }: DocumentsManagem
           </>
         )}
         {activeTab === 'incoming' && (
-          <button type="button" onClick={openIncomingUpload} className="btn-primary inline-flex min-h-11 min-w-11 sm:min-h-0 sm:h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-2 text-white transition-colors hover:brightness-90 xl:min-w-0 xl:px-4" aria-label="E-Rechnung als XML übernehmen" title="E-Rechnung als XML übernehmen">
+          <button type="button" onClick={openIncomingUpload} className="btn-primary inline-flex min-h-11 min-w-11 sm:min-h-0 sm:h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-2 text-white transition-colors hover:brightness-90 xl:min-w-0 xl:px-4" aria-label="E-Rechnung übernehmen" title="E-Rechnung übernehmen">
             <Upload className="h-4 w-4" />
-            <span className="hidden xl:inline">XML übernehmen</span>
+            <span className="hidden xl:inline">E-Rechnung übernehmen</span>
           </button>
         )}
       </PageHeader>
@@ -185,7 +187,7 @@ export function DocumentsManagement({ initialTab, onNavigate }: DocumentsManagem
           <FileDropZone
             onFiles={files => void handleDroppedFiles(files)}
             title={activeTab === 'incoming' ? 'E-Rechnungen hier ablegen' : `${receiptLabel} hier ablegen`}
-            hint={activeTab === 'incoming' ? 'XRechnung oder CII als XML; Belegdateien landen unter „Alle“' : 'PDF, JPG, PNG, WEBP oder E-Rechnung als XML'}
+            hint={activeTab === 'incoming' ? 'XML oder ZUGFeRD-PDF bis 10 MB · Bilder landen unter „Alle“' : 'PDF, JPG, PNG, WEBP oder XML · ZUGFeRD-PDFs unter „E-Rechnungen“'}
             className="min-h-[18rem] space-y-4"
           >
             {(error || notice) && (
@@ -208,7 +210,7 @@ export function DocumentsManagement({ initialTab, onNavigate }: DocumentsManagem
                 onCountChange={setReceiptCount}
               />
             )}
-            {activeTab === 'incoming' && <IncomingEInvoicesManagement ref={incomingEInvoicesRef} searchQuery={searchQuery} embedded focusInvoiceId={focusInvoiceId} />}
+            {activeTab === 'incoming' && <IncomingEInvoicesManagement ref={incomingEInvoicesRef} searchQuery={searchQuery} embedded onInvoicesChange={setIncomingInvoices} focusInvoiceId={focusInvoiceId} />}
             <ImportWizard
               resource="euerEntries"
               title="Ausgaben"

@@ -52,7 +52,7 @@ export const FILE_POLICIES = Object.freeze({
     onUnknown: 'reject',
   }),
   eInvoice: Object.freeze({
-    allowed: new Set([XML]),
+    allowed: new Set([XML, PDF]),
     onUnknown: 'reject',
   }),
 });

@@ -89,7 +89,7 @@ Bestehende Instanzen verwaltest du so:
 ### E-Rechnungen und Belege
 
 - **Ausgang:** XRechnung 3.0 als XML und ZUGFeRD 2.1 (Profil EN 16931) als PDF mit eingebettetem `factur-x.xml`, inklusive Kleinunternehmerregelung nach § 19 UStG, Reverse-Charge und Leitweg-ID
-- **Eingang:** XRechnung- und CII-Dateien einlesen, auf zentrale Pflichtfelder prüfen, mit SHA-256-Prüfsumme archivieren und Kunden zuordnen
+- **Eingang:** XRechnung- und CII-Dateien sowie eingebettete XML aus ZUGFeRD- und Factur-X-PDFs einlesen, auf zentrale Pflichtfelder prüfen, mit SHA-256-Prüfsumme archivieren und Kunden zuordnen
 - **Belege:** lokale Texterkennung für PDF, JPG, PNG und WEBP. Erkannte Werte sind Vorschläge, die du vor der Übernahme prüfst.
 
 Einzelheiten zur Prüfung stehen in [E-Rechnungsvalidierung](docs/e-rechnung-validation.md).
@@ -175,7 +175,7 @@ Noch offen oder bewusst nicht enthalten:
 
 - [ ] Prüfung des ZUGFeRD-PDFs mit dem FeRD-/Factur-X-Validator (die XRechnung besteht den KoSIT-Validator bereits)
 - [ ] PDF/A-3 vollständig (Farbprofil und eingebettete Schriften im ZUGFeRD-PDF)
-- [ ] Eingehende ZUGFeRD-Rechnungen aus dem PDF auslesen
+- [x] Eingehende ZUGFeRD-Rechnungen aus dem PDF auslesen
 - [ ] Manuelle Fachabnahme aller Rechnungs- und Zahlungsabläufe
 - [ ] Regulärer Start des gehosteten Angebots (bis dahin geschlossene Beta)
 - [ ] DATEV-Export
