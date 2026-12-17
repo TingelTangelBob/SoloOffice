@@ -102,8 +102,15 @@ function childAllowance(profile, params, baseIncome, assessment) {
   return { deduction: 0, benefit: 0, used: false };
 }
 
-/** Erstellt eine unverbindliche jährliche Steuerprognose aus Profil und Sozialprognose. */
-export function calculateTaxes(profitAnnual, profile = {}, social = {}, params) {
+/**
+ * Erstellt eine unverbindliche jährliche Steuerprognose aus Profil und Sozialprognose.
+ *
+ * `partnership` ({ tradeProfit, share }) gilt für Gesellschafter einer Personengesellschaft:
+ * `profitAnnual` ist dann der eigene Gewinnanteil, die Gewerbesteuer entsteht einmal auf
+ * den Gewinn der Gesellschaft (`tradeProfit`, Freibetrag § 11 Abs. 1 Satz 3 Nr. 1 GewStG),
+ * und Messbetrag sowie Gewerbesteuer werden für § 35 Abs. 2 EStG nach `share` aufgeteilt.
+ */
+export function calculateTaxes(profitAnnual, profile = {}, social = {}, params, partnership = null) {
   const warnings = [];
   if (!params?.incomeTax || !params?.solidarity || !params?.tradeTax) {
     return {
@@ -144,9 +151,16 @@ export function calculateTaxes(profitAnnual, profile = {}, social = {}, params) 
   const effectiveMultiplier = belowMinimum ? minimumMultiplier : profile.tradeMultiplier;
   const shareDenominator = Math.max(0, incomeBeforeDeductions);
   const commercialShare = commercial && shareDenominator > 0 ? Math.min(1, Math.max(0, profit) / shareDenominator) : 0;
-  const trade = commercial
-    ? tradeTax(profit, effectiveMultiplier, taxBeforeCredit, commercialShare, params)
-    : { tradeTax: 0, tradeAssessment: 0, tradeCredit: 0 };
+  const partnerShare = partnership && Number.isFinite(partnership.share) ? Math.min(1, Math.max(0, partnership.share)) : null;
+  let trade = { tradeTax: 0, tradeAssessment: 0, tradeCredit: 0 };
+  if (commercial && partnerShare !== null) {
+    const company = tradeTax(partnership.tradeProfit, effectiveMultiplier, 0, 0, params);
+    const tradeCredit = roundMoney(Math.min(company.tradeTax * partnerShare,
+      company.tradeAssessment * partnerShare * params.tradeTax.creditMultiplier, taxBeforeCredit * commercialShare));
+    trade = { ...company, tradeCredit: Math.max(0, tradeCredit) };
+  } else if (commercial) {
+    trade = tradeTax(profit, effectiveMultiplier, taxBeforeCredit, commercialShare, params);
+  }
   const incomeTaxAfterCredit = Math.max(0, taxBeforeCredit - trade.tradeCredit);
 
   const solidarityAmount = solidarity(incomeTaxAfterCredit, assessment, params);

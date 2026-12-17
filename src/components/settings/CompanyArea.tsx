@@ -5,6 +5,8 @@ import { updateFavicon } from '../../utils/faviconUtils';
 import { SettingsCard, SettingsField, SettingsToggleRow } from './SettingsUi';
 import type { CompanySettingsAreaProps } from './settingsAreaProps';
 import { validateCompanyFormats, validateCompanyRequiredFields } from '../../../backend/shared/companyValidation.js';
+import { isPartnershipLegalForm } from '../../../backend/shared/partnership.js';
+import { PartnersEditor } from './PartnersEditor';
 
 function readImage(event: ChangeEvent<HTMLInputElement>, onLoad: (dataUrl: string) => void) {
   const file = event.target.files?.[0];
@@ -93,7 +95,7 @@ export function CompanyArea({ formData, setFormData, terminology }: CompanySetti
         sectionId="steuerangaben"
         icon={Receipt}
         title="Steuerliche Angaben"
-        info="Betriebsart und Rechtsform werden in Prüfhinweisen und Exporten verwendet. Sie blenden keine Kernmenüpunkte aus."
+        info="Betriebsart und Rechtsform werden in Prüfhinweisen und Exporten verwendet. Sie blenden keine Kernmenüpunkte aus. Bei GbR und Personengesellschaft steuern die Gesellschafteranteile die Steuerschätzung."
       >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <SettingsField id="company-tax-id" label="USt-IdNr." error={formatErrors.taxId}>
@@ -127,6 +129,7 @@ export function CompanyArea({ formData, setFormData, terminology }: CompanySetti
             </select>
           </SettingsField>
         </div>
+        {isPartnershipLegalForm(formData.legalForm) && <PartnersEditor partners={formData.partners ?? []} onChange={partners => set('partners', partners)} />}
         <div className="mt-4">
           <SettingsToggleRow
             label="Kleinunternehmerregelung (§ 19 UStG)"

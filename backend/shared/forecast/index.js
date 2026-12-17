@@ -6,6 +6,7 @@ import { addDays, assertDateOnly } from '../recurrence.js';
 import { dueDates, expensePrice } from './schedule.js';
 import { depreciationTotalForYear } from '../depreciation.js';
 import { assetPurchaseExclusion } from '../assetPurchaseMatch.js';
+import { isPartnershipLegalForm, normalizePartners, partnershipFilingDeadline, partnershipProblems, splitByShares } from '../partnership.js';
 
 const round = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 const amount = value => Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -297,6 +298,15 @@ const BUSINESS_TYPE_LABELS = { freelance: 'Freiberuflich', commercial: 'Gewerbli
 const BUSINESS_KIND_LABELS = { teacher: 'Lehrtätigkeit', freelance: 'Freiberuflich', artist: 'Künstlerisch', commercial: 'Gewerblich', craft_a: 'Handwerk (Anlage A)', craft_b: 'Handwerk (Anlage B)' };
 const KIND_TO_BUSINESS_TYPE = { teacher: 'freelance', freelance: 'freelance', artist: 'freelance', commercial: 'commercial', craft_a: 'commercial', craft_b: 'commercial' };
 
+/** Gewinnverteilung einer GbR oder Personengesellschaft; null bei anderen Rechtsformen. */
+function partnershipContext(profile) {
+  if (!isPartnershipLegalForm(profile.legalForm)) return null;
+  const partners = normalizePartners(profile.partners);
+  const problems = partnershipProblems(partners);
+  const self = partners.find(item => item.isSelf);
+  return { partners, problems, valid: problems.length === 0, ownShare: problems.length === 0 ? self.sharePercent / 100 : null };
+}
+
 function findProfileMissing(profile, legalForm, complete) {
   if (['gmbh', 'ug', 'ag', 'eg'].includes(String(legalForm || '').toLowerCase())) {
     return { complete: false, fields: [...complete, 'Kapitalgesellschaft: Einkommensteuer nicht geschätzt'] };
@@ -353,7 +363,13 @@ export function buildForecast({ year, profile = {}, entries = [], expenses = [],
   const depreciationYtd = round(depreciationAnnual * monthsElapsed / 12);
   const profitYtd = round(actual.revenue - actual.expenses - depreciationYtd);
   const profitAnnual = round(revenueAnnual - expensesAnnual - depreciationAnnual);
-  const social = forecastSocial(profitAnnual, effectiveProfile, params);
+  const partnership = partnershipContext(profile);
+  // Bei einer Personengesellschaft tragen die Gesellschafter Einkommensteuer und
+  // Sozialbeiträge auf ihren Gewinnanteil; die Gewerbesteuer schuldet die Gesellschaft.
+  const ownProfitOf = total => partnership?.valid ? round(total * partnership.ownShare) : total;
+  const partnershipTrade = total => partnership?.valid ? { tradeProfit: total, share: partnership.ownShare } : null;
+  const ownProfitAnnual = ownProfitOf(profitAnnual);
+  const social = forecastSocial(ownProfitAnnual, effectiveProfile, params);
   const legalForm = String(profile.legalForm || '').toLowerCase();
   const isCapitalCompany = ['gmbh', 'ug', 'ag', 'eg'].includes(legalForm);
   const businessType = String(profile.businessType || '').toLowerCase();
@@ -370,9 +386,19 @@ export function buildForecast({ year, profile = {}, entries = [], expenses = [],
     : isCapitalCompany
     ? { taxableIncome: 0, incomeTaxBeforeCredit: 0, incomeTax: 0, solidarity: 0, churchTax: 0, tradeTax: 0, tradeAssessment: 0, tradeCredit: 0, total: 0, marginalRate: 0,
       warnings: ['Für diese Kapitalgesellschaft wird keine Einkommensteuer geschätzt.'] }
-    : calculateTaxes(profitAnnual, effectiveProfile, social, params);
+    : calculateTaxes(ownProfitAnnual, effectiveProfile, social, params, partnershipTrade(profitAnnual));
   const chamber = chamberContribution(profitAnnual, effectiveProfile, params);
   warnings.push(...social.warnings, ...taxes.warnings, ...chamber.warnings);
+  if (partnership?.valid) {
+    const percent = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(partnership.ownShare * 100);
+    warnings.push(`Personengesellschaft: Einkommensteuer, Solidaritätszuschlag, Kirchensteuer und Sozialbeiträge sind nur für Ihren Gewinnanteil von ${percent} % geschätzt. Die persönlichen Abgaben der Mitgesellschafter sind nicht enthalten.`);
+    if (taxes.tradeTax > 0) warnings.push('Die Gewerbesteuer schuldet die Gesellschaft; sie ist hier vollständig enthalten. Die Anrechnung nach § 35 EStG ist nur für Ihren Anteil am Messbetrag berücksichtigt.');
+    if (KIND_TO_BUSINESS_TYPE[profile.businessKind] === 'freelance') {
+      warnings.push('Freiberufliche GbR: Schon geringe gewerbliche Umsätze können die ganze Gesellschaft gewerbesteuerpflichtig machen (§ 15 Abs. 3 Nr. 1 EStG). Gewerbliche Nebentätigkeiten bitte steuerlich prüfen lassen.');
+    }
+  } else if (partnership) {
+    warnings.push('Personengesellschaft ohne vollständige Gewinnverteilung: Steuern und Sozialbeiträge sind so geschätzt, als stünde Ihnen der ganze Gewinn zu. Bitte die Gesellschafter in den Firmendaten ergänzen.');
+  }
   if (['teacher', 'craft', 'single_client'].includes(profile.pensionStatus) && ['standard', 'half', 'notice'].includes(profile.pensionMode)) {
     warnings.push('Der Rentenbeitrag wird nach dem gewählten Regel-, halben oder Bescheidwert angesetzt; eine gewinnabhängige Stufe wird daraus nicht abgeleitet.');
   }
@@ -463,11 +489,11 @@ export function buildForecast({ year, profile = {}, entries = [], expenses = [],
   if (reserveRatio > 1) warnings.push('Der prognostizierte Abgabenbedarf übersteigt die erwarteten Resteinnahmen; es besteht eine Finanzierungslücke.');
   const combinedMarginalRate = (() => {
     const delta = params.forecast.marginalStep;
-    const socialNext = forecastSocial(profitAnnual + delta, effectiveProfile, params);
-    const taxNext = isCapitalCompany ? taxes : calculateTaxes(profitAnnual + delta, effectiveProfile, socialNext, params);
+    const socialNext = forecastSocial(ownProfitOf(profitAnnual + delta), effectiveProfile, params);
+    const taxNext = isCapitalCompany ? taxes : calculateTaxes(ownProfitOf(profitAnnual + delta), effectiveProfile, socialNext, params, partnershipTrade(profitAnnual + delta));
     return round(Math.max(0, (socialNext.total + taxNext.total - social.total - taxes.total) / delta));
   })();
-  const thresholdData = calculateThresholds({ profit: profitAnnual, taxableIncome: taxes.taxableIncome, revenue: revenueAnnual, currentRevenue: actual.revenue,
+  const thresholdData = calculateThresholds({ profit: profitAnnual, personalProfit: ownProfitAnnual, taxableIncome: taxes.taxableIncome, revenue: revenueAnnual, currentRevenue: actual.revenue,
     previousRevenue: inferredPreviousRevenue, profile: { ...effectiveProfile, previousYearRevenue: inferredPreviousRevenue }, params });
   const monthIndexes = Array.from({ length: params.forecast.monthsPerYear }, (_, index) => index);
   const weights = monthIndexes.map(() => 1);
@@ -564,6 +590,7 @@ export function buildForecast({ year, profile = {}, entries = [], expenses = [],
     { label: 'Fixkosten', amount: fixedAnnual },
     ...(depreciationAnnual > 0 ? [{ label: 'Abschreibungen (AfA)', amount: depreciationAnnual }] : []),
     { label: 'Prognostizierter Gewinn', amount: profitAnnual },
+    ...(partnership?.valid ? [{ label: 'Davon Ihr Gewinnanteil', amount: ownProfitAnnual }] : []),
     { label: 'Sozialbeiträge', amount: social.total }, { label: 'Steuern', amount: taxes.total }, { label: 'Kammerbeitrag (Nutzereingabe)', amount: chamber.annual },
     { label: 'Umsatzsteuer', amount: vatAnnual }, { label: 'Bereits gezahlte Abgaben', amount: paidLevies },
   ];
@@ -576,6 +603,15 @@ export function buildForecast({ year, profile = {}, entries = [], expenses = [],
     previousYearRevenueKnown: inferredPreviousRevenue !== null, paidNonVatLevies: expectedLevies,
     paidAdvances, paidAdvanceMonths, dueExpenses, expenseNotices, combinedMarginalRate, vatReserveGrossEstimate: vatAnnual, vatRemainingReserve,
     vatBasis, vatIncompleteEntries, vatNextDue,
+    partnership: partnership ? {
+      complete: partnership.valid, problems: partnership.problems,
+      ownSharePercent: partnership.valid ? round(partnership.ownShare * 100) : null,
+      ownProfit: partnership.valid ? ownProfitAnnual : null,
+      tradeTax: taxes.tradeTax,
+      partners: splitByShares(profitAnnual, partnership.valid ? partnership.partners : [])
+        .map(item => ({ id: item.id, name: item.name, sharePercent: item.sharePercent, isSelf: item.isSelf, profit: item.amount })),
+      filingDeadline: partnershipFilingDeadline(year),
+    } : null,
     thresholds: thresholdData.thresholds, smallBusiness: thresholdData.smallBusiness, series, upcomingLevies,
     upcomingExpenses: schedule.planned, fixedCostsMonthly: round(fixedAnnual / params.forecast.monthsPerYear), fixedCostsAnnual: fixedAnnual, calculationSteps, monthly,
   };
