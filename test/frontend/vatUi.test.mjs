@@ -40,7 +40,7 @@ test('USt-Anzeigehelfer formatieren Kennzahlen, Status, Beträge, Zahlarten und 
   t.after(() => rm(temp, { recursive: true, force: true }));
   const rows = module.vatKennzahlRows({
     kz81: 0, kz86: 0, kz87: 0, kz35: 0, kz36: 0, kz48: 0, kz46: 0, kz47: 0, kz84: 0, kz85: 0,
-    kz66: 0, kz67: 0, kz39: 0, tax19: 0, tax7: 0, kz83: 0,
+    kz66: 0, kz67: 0, kz39: 0, tax19: 0, tax7: 0, kz83: 0, kz21: 0, kz41: 0, kz45: 0, kz60: 0,
   }, 2026);
   assert.deepEqual(rows.map(row => row.number), ['83']);
   assert.equal(module.vatPaymentStatusLabel('open'), 'Offen');

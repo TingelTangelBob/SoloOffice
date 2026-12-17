@@ -20,6 +20,7 @@ function mapInvoice(row) {
     issueDate: row.issue_date,
     dueDate: row.due_date,
     serviceDate: row.service_date || null,
+    vatTreatment: row.vat_treatment || null,
     items: row.items || [],
     attachments: row.attachments || [],
     sourceJobs: row.source_jobs || [],

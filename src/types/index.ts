@@ -3,6 +3,8 @@
 // ============================================================================
 
 export type UUID = string;
+export type { InvoiceVatTreatment } from '../../backend/shared/vat/treatment.js';
+import type { InvoiceVatTreatment } from '../../backend/shared/vat/treatment.js';
 export type ISODateString = string;
 export type TerminologyProfile = 'customers' | 'mandants' | 'patients' | 'students' | 'clients';
 export type TerminologyColorSource = 'appearance' | 'profile';
@@ -110,6 +112,8 @@ export interface Invoice extends Timestamps, GlobalDiscount {
   dueDate: Date;
   /** Leistungsdatum (§ 14 Abs. 4 Nr. 6 UStG); leer/null → entspricht Rechnungsdatum. */
   serviceDate?: Date | null;
+  /** Steuerliche Behandlung einer 0-%-Rechnung (SO-104); null = aus dem Kundenland vorgeschlagen. */
+  vatTreatment?: InvoiceVatTreatment | null;
   items: InvoiceItem[];
   subtotal: number;
   taxAmount: number;
@@ -209,6 +213,7 @@ export interface CreditNotePayload {
   issueDate: Date | string;
   dueDate?: Date | string;
   serviceDate?: Date | string | null;
+  vatTreatment?: InvoiceVatTreatment | null;
   items: InvoiceItemPayload[];
   notes?: string;
   status?: InvoiceStatus;
