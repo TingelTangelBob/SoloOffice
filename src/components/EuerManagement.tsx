@@ -451,6 +451,14 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     setDialogEntry(null);
     setError('');
   }, [initialAction]);
+  // Aus dem Kontoauszug-Assistenten: Import der Zahlungsdienstleister (Stripe) direkt öffnen, je Aufruf einmal.
+  const paymentImportHandled = useRef(false);
+  useEffect(() => {
+    if (initialAction !== 'payment-import') { paymentImportHandled.current = false; return; }
+    if (paymentImportHandled.current || !can('data.write')) return;
+    paymentImportHandled.current = true;
+    setIsPaymentImportOpen(true);
+  }, [can, initialAction]);
 
   const legacyPaidInvoices = invoiceOptions.filter(invoice => invoice.status === 'paid' && getRemainingAmount(invoice) > 0.005);
   const legacyPaidCreditNotes = creditNotes.filter(note => note.status === 'paid');

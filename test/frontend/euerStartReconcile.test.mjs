@@ -96,3 +96,14 @@ test('Raten eines Belegs: jede Zahlung bleibt nur mit ihrer eigenen aktiven Buch
   assert.deepEqual(Object.keys(result.decisions).sort(), ['a', 'c']);
   assert.deepEqual(result.reopened, ['b']);
 });
+
+test('Geldtransit bleibt erledigt, auch ohne Buchung (SO-105)', () => {
+  const transactions = [transaction('a', '2026-03-01', 119), transaction('b', '2026-03-02', -20)];
+  const current = state(transactions, { a: { kind: 'transit', provider: 'stripe' }, b: { kind: 'manual', ref: 'gelöscht' } });
+  const result = reconcileDecisions(current, { entries: [], receipts: [] });
+  assert.deepEqual(result.decisions, { a: { kind: 'transit', provider: 'stripe' } });
+  assert.deepEqual(result.reopened, ['b']);
+  const status = euerStartStatus(current, { entries: [], receipts: [] });
+  assert.equal(status.done, 1);
+  assert.deepEqual(status.openTransactions.map(item => item.id), ['b']);
+});
