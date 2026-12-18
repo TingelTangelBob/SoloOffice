@@ -82,3 +82,52 @@ export function normalizePaymentProviderRows(provider, rows) {
   }
   return { provider, rows: parsed, errors: [] };
 }
+
+/* ------------------------------------------------------------------ */
+/* Doppelzählung mit dem Kontoauszug                                   */
+/* ------------------------------------------------------------------ */
+
+const PROVIDER_NAMES = { stripe: 'Stripe' };
+const PROVIDER_WORDS = { stripe: /(?:^| )stripe(?: |$)/ };
+const DAY_MS = 86400000;
+
+const fold = text => String(text ?? '')
+  .toLocaleLowerCase('de-DE')
+  .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+  .replace(/[^a-z0-9]+/g, ' ')
+  .trim();
+const dayOf = isoDate => Math.floor(Date.parse(`${String(isoDate).slice(0, 10)}T00:00:00Z`) / DAY_MS);
+
+/**
+ * Aktive Einnahmen, die den Anbieter nennen, aber nicht aus seinem Import stammen. Typisch sind
+ * Auszahlungen aus dem Kontoauszug-Assistenten: Beschreibung = Gegenstelle, Notiz = „Kontoauszug: …“.
+ * Berücksichtigt wird nur der Zeitraum der importierten Zeilen ± `windowDays` Tage.
+ */
+export function findProviderPayoutIncomeEntries(provider, entries, dates, { windowDays = 14 } = {}) {
+  const pattern = PROVIDER_WORDS[provider];
+  const days = (dates || []).filter(Boolean).map(dayOf).filter(Number.isFinite);
+  if (!pattern || !days.length) return [];
+  const from = Math.min(...days) - windowDays;
+  const to = Math.max(...days) + windowDays;
+  return (entries || []).filter(entry => {
+    if (entry.entryType !== 'income' || (entry.status || 'active') !== 'active') return false;
+    if (String(entry.externalReference || '').startsWith('psp:v1:')) return false;
+    const day = dayOf(entry.entryDate);
+    if (!Number.isFinite(day) || day < from || day > to) return false;
+    return pattern.test(fold(`${entry.description || ''} ${entry.notes || ''}`));
+  });
+}
+
+const germanDate = isoDate => String(isoDate).slice(0, 10).split('-').reverse().join('.');
+const euro = amount => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(amount) || 0);
+
+/** Hinweise für die Vorschau; sie blockieren die Übernahme nicht. */
+export function paymentProviderImportWarnings(provider, entries, dates, options) {
+  const found = findProviderPayoutIncomeEntries(provider, entries, dates, options);
+  if (!found.length) return [];
+  const name = PROVIDER_NAMES[provider] || provider;
+  const examples = found.slice(0, 3).map(entry => `„${entry.description}“ am ${germanDate(entry.entryDate)} (${euro(entry.amount)})`).join(', ');
+  const more = found.length > 3 ? ` und ${found.length - 3} weitere` : '';
+  const count = found.length === 1 ? `Eine Einnahme nennt ${name}` : `${found.length} Einnahmen nennen ${name}`;
+  return [`${count}, ${found.length === 1 ? 'stammt' : 'stammen'} aber nicht aus dem ${name}-Import: ${examples}${more}. Das sind wahrscheinlich ${name}-Auszahlungen aus dem Kontoauszug. Mit diesem Import würden die Umsätze doppelt zählen. Bitte prüfen und diese Buchungen stornieren.`];
+}

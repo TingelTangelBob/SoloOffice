@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- EÜR starten: Stripe-Auszahlungen und -Abbuchungen im Kontoauszug werden als Geldtransit erkannt und mit einem Klick als erledigt markiert, ohne Buchung. Die Stripe-Umsätze kommen über den Stripe-Import und zählen so nur einmal. Der Stripe-Import warnt, wenn Stripe-Auszahlungen aus dem Kontoauszug schon als Einnahme gebucht sind (SO-105).
+
 ## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
 
 - Aus einem Angebot, das bereits zu einem Auftrag wurde, lässt sich keine zweite Rechnung direkt erstellen. Zahlungsziele und die nächsten Angebots- und Auftragsnummern werden auch bei importierten Daten berücksichtigt.

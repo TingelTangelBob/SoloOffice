@@ -19,7 +19,7 @@ import {
   summariseImport,
 } from '../utils/importPlanner.js';
 import { parseDate, text } from '../utils/importValues.js';
-import { detectPaymentProvider, normalizePaymentProviderRows } from '../utils/paymentProviderImport.js';
+import { detectPaymentProvider, normalizePaymentProviderRows, paymentProviderImportWarnings } from '../utils/paymentProviderImport.js';
 
 const router = express.Router();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1356,6 +1356,8 @@ router.post('/payment-providers', async (req, res) => {
       if (messages.length && status !== 'duplicate') status = 'error';
       return { rowNumber: row.rowNumber, externalId: row.externalId, date, amountCents: row.amountCents, feeCents: row.feeCents, status, messages };
     });
+    // Hinweis, kein Fehler: Stripe-Auszahlungen aus dem Kontoauszug, die schon als Einnahme gebucht sind, würden doppelt zählen.
+    const warnings = paymentProviderImportWarnings(provider, existing, planned.map(row => row.date));
     const summary = { total: planned.length, valid: planned.filter(r => r.status === 'valid').length, duplicate: planned.filter(r => r.status === 'duplicate').length, errors: planned.filter(r => r.status === 'error').length, amountCents: planned.filter(r => r.status === 'valid').reduce((n, r) => n + r.amountCents, 0), feeCents: planned.filter(r => r.status === 'valid').reduce((n, r) => n + r.feeCents, 0) };
     const previewDigest = createHash('sha256').update(JSON.stringify(stableValue({ provider, accountKey: accountKey.trim(), incomeTaxRate, feeTaxRate, rows, planned }))).digest('hex');
     let runId = null;
@@ -1372,7 +1374,7 @@ router.post('/payment-providers', async (req, res) => {
       runId = await saveRun(client, { resource: 'euerEntries', file: req.body.file, settings: { provider, accountKey: accountKey.trim() }, summary, report: planned, items: tracker.items, userId: req.auth?.userId });
       await client.query('COMMIT');
     }
-    return res.json({ dryRun, rows: planned, summary, previewDigest, runId });
+    return res.json({ dryRun, rows: planned, summary, warnings, previewDigest, runId });
   } catch (error) {
     if (!dryRun) await client.query('ROLLBACK').catch(() => undefined);
     if (error.code === '23505') return res.status(409).json({ error: 'Eine Zahlung wurde zwischenzeitlich erfasst. Bitte Vorschau erneut prüfen.', code: 'PAYMENT_PREVIEW_STALE' });

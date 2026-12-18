@@ -1,13 +1,16 @@
-import type { BankTransaction } from './bankStatement';
+import type { BankTransaction, PaymentProvider } from './bankStatement';
 
 /** Was mit einem Kontoumsatz geschehen ist. */
 export interface EuerStartDecision {
-  kind: 'invoice' | 'receipt' | 'manual' | 'ignored' | 'booked';
+  /** `transit`: Geldtransit eines Zahlungsdienstleisters (z. B. Stripe-Auszahlung), wird wie `ignored` nicht gebucht. */
+  kind: 'invoice' | 'receipt' | 'manual' | 'ignored' | 'booked' | 'transit';
   /** Rechnungs- oder Beleg-ID, falls verknüpft. */
   ref?: string;
   /** Bei Belegen: die EÜR-Buchung dieses Umsatzes (ein Beleg kann mehrere Teilzahlungen haben). */
   entryId?: string;
   label?: string;
+  /** Bei Geldtransit: der Zahlungsdienstleister. */
+  provider?: PaymentProvider;
 }
 
 export interface EuerStartState {
@@ -56,7 +59,10 @@ export function writeEuerStart(workspaceId: string | null | undefined, state: Eu
   return true;
 }
 
-/** Fortschritt in Prozent für Anzeigen: erledigte Umsätze des gewählten Jahres. */
+/** Entscheidungen ohne EÜR-Buchung dahinter: privat oder Geldtransit. */
+export const isUnbookedDecision = (decision: EuerStartDecision | undefined) => decision?.kind === 'ignored' || decision?.kind === 'transit';
+
+/** Fortschritt in Prozent für Anzeigen: erledigte Umsätze des gewählten Jahres (auch privat oder Geldtransit). */
 export function euerStartProgress(state: EuerStartState) {
   const inYear = state.transactions.filter(transaction => transaction.date.startsWith(String(state.year)));
   const done = inYear.filter(transaction => state.decisions[transaction.id]).length;
@@ -73,8 +79,8 @@ const toCents = (value: number) => Math.round(Math.abs(Number(value)) * 100);
 
 /**
  * Gleicht die gemerkten Zuordnungen mit dem tatsächlichen Stand ab. Wurde eine Buchung nach dem Zuordnen
- * gelöscht oder storniert, ist der Kontoumsatz wieder offen und der Beleg wieder frei. Nur „Nicht buchen (privat)“
- * bleibt, weil dahinter keine Buchung steht.
+ * gelöscht oder storniert, ist der Kontoumsatz wieder offen und der Beleg wieder frei. „Nicht buchen (privat)“ und
+ * Geldtransit bleiben, weil dahinter keine Buchung steht.
  */
 export function reconcileDecisions(state: EuerStartState, context: EuerStartReconcileContext) {
   const active = context.entries.filter(entry => (entry.status || 'active') === 'active');

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectPaymentProvider, normalizePaymentProviderRows } from '../utils/paymentProviderImport.js';
+import { detectPaymentProvider, findProviderPayoutIncomeEntries, normalizePaymentProviderRows, paymentProviderImportWarnings } from '../utils/paymentProviderImport.js';
 
 const payment = (changes = {}) => ({
   id: 'py_test123', 'Created date (UTC)': '2026-11-22 08:46:43', Amount: '7,00',
@@ -50,5 +50,48 @@ describe('payment provider row numbers', () => {
       payment({ id: 'py_d4', _rowNumber: 'x' }),
     ]).rows;
     assert.deepEqual(rows.map(row => row.rowNumber), [3, 5, 4, 5]);
+  });
+});
+
+describe('payment provider import: Stripe-Auszahlungen aus dem Kontoauszug (SO-105)', () => {
+  const income = (id, changes = {}) => ({
+    id, entryType: 'income', entryDate: '2026-11-20', amount: 119, status: 'active', externalReference: null,
+    description: 'Stripe Payments Europe Ltd', notes: 'Kontoauszug: Stripe Payments Europe Ltd – STRIPE PAYOUT po_1Abc', ...changes,
+  });
+  const dates = ['2026-11-01', '2026-11-22'];
+
+  it('findet Einnahmen mit Stripe-Bezug, die nicht aus dem Import stammen, im Zeitraum ± 14 Tage', () => {
+    const entries = [
+      income('bank'),
+      income('note-only', { description: 'Kontoumsatz', notes: 'Kontoauszug: Gutschrift – STRIPE po_1Xyz' }),
+      income('invoice-payment', { description: 'Zahlung Rechnung RE-1', notes: 'Kontoauszug: Stripe Technology Europe – Auszahlung' }),
+      income('edge-before', { entryDate: '2026-10-18' }),
+      income('edge-after', { entryDate: '2026-12-06' }),
+      income('too-early', { entryDate: '2026-10-17' }),
+      income('too-late', { entryDate: '2026-12-07' }),
+      income('imported', { description: 'Stripe-Zahlung', notes: 'Zahlungsdienstleister stripe', externalReference: 'psp:v1:stripe:py_1:income' }),
+      income('voided', { status: 'voided' }),
+      income('expense', { entryType: 'expense' }),
+      income('other-customer', { description: 'Stripes Werbeagentur', notes: 'Kontoauszug: Stripes Werbeagentur – RE-7' }),
+    ];
+    assert.deepEqual(findProviderPayoutIncomeEntries('stripe', entries, dates).map(entry => entry.id),
+      ['bank', 'note-only', 'invoice-payment', 'edge-before', 'edge-after']);
+  });
+
+  it('liefert ohne Datumsangaben oder unbekannten Anbieter keine Treffer', () => {
+    assert.deepEqual(findProviderPayoutIncomeEntries('stripe', [income('bank')], [null]), []);
+    assert.deepEqual(findProviderPayoutIncomeEntries('unknown', [income('bank')], dates), []);
+  });
+
+  it('formuliert einen Hinweis, der die Doppelzählung erklärt', () => {
+    assert.deepEqual(paymentProviderImportWarnings('stripe', [], dates), []);
+    const [single] = paymentProviderImportWarnings('stripe', [income('bank')], dates);
+    assert.match(single, /^Eine Einnahme nennt Stripe, stammt aber nicht aus dem Stripe-Import: „Stripe Payments Europe Ltd“ am 20\.11\.2026/);
+    assert.match(single, /doppelt/);
+    assert.match(single, /stornieren/);
+    const many = paymentProviderImportWarnings('stripe', ['a', 'b', 'c', 'd', 'e'].map(id => income(id)), dates);
+    assert.equal(many.length, 1);
+    assert.match(many[0], /^5 Einnahmen nennen Stripe, stammen aber/);
+    assert.match(many[0], /und 2 weitere/);
   });
 });
