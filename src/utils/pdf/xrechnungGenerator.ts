@@ -2,8 +2,8 @@
 
 import { Invoice } from '../../types';
 import { PDFOptions } from '../pdfGenerator';
-import { escapeXML, formatAmountForXML, countryCode, taxCategoryCode, taxExemptionReason } from './xmlUtils';
-import { calculateTaxBreakdown, hasOnlyZeroTaxRate } from './taxCalculations';
+import { escapeXML, formatAmountForXML, countryCode, taxCategoryCode, taxExemptionReason, invoiceTaxContext } from './xmlUtils';
+import { calculateTaxBreakdown } from './taxCalculations';
 import { getEffectivePaymentInformation } from '../paymentInformation';
 import { assertEInvoiceXML } from './eInvoiceValidation';
 import { resolveServiceDate } from '../serviceDate';
@@ -38,9 +38,16 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
     </cac:PayeeFinancialAccount>` : ''}
   </cac:PaymentMeans>`;
   const paymentTermsXml = paymentTerms ? `<cac:PaymentTerms><cbc:Note>${escapeXML(paymentTerms)}</cbc:Note></cac:PaymentTerms>` : '';
-  const reverseChargeNote = hasOnlyZeroTaxRate(invoice.items) && !isSmallBusiness
-    ? 'Gemäß § 13b UStG geht die Steuerschuld auf den Leistungsempfänger über'
-    : '';
+  const taxContext = invoiceTaxContext(invoice, options.customer, isSmallBusiness);
+  const treatment = taxContext.treatment;
+  const reverseChargeNote = taxContext.clause;
+  // BR-O-02: Bei „nicht steuerbar“ (O) keine USt-IdNr.; stattdessen die Steuernummer (BT-32), falls vorhanden.
+  const sellerTaxSchemes = [
+    taxContext.showSellerVatId && options.company.taxId ? `<cac:PartyTaxScheme><cbc:CompanyID>${escapeXML(options.company.taxId)}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : '',
+    !taxContext.showSellerVatId && options.company.taxIdentificationNumber ? `<cac:PartyTaxScheme><cbc:CompanyID>${escapeXML(options.company.taxIdentificationNumber)}</cbc:CompanyID><cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : '',
+  ].join('');
+  const buyerTaxScheme = taxContext.showBuyerVatId && options.customer.taxId
+    ? `<cac:PartyTaxScheme><cbc:CompanyID>${escapeXML(options.customer.taxId.replace(/[^A-Za-z0-9]/g, '').toUpperCase())}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : '';
   const noteContent = [
     invoice.referenceInvoiceNumber ? `Bezug zur Rechnung: ${invoice.referenceInvoiceNumber}` : '',
     invoice.creditNoteReason ? `Grund: ${invoice.creditNoteReason}` : '',
@@ -73,7 +80,7 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
       <cbc:PostalZone>${escapeXML(options.company.postalCode)}</cbc:PostalZone>
       <cac:Country><cbc:IdentificationCode>${countryCode(options.company.country)}</cbc:IdentificationCode></cac:Country>
     </cac:PostalAddress>
-    ${options.company.taxId ? `<cac:PartyTaxScheme><cbc:CompanyID>${escapeXML(options.company.taxId)}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : ''}
+    ${sellerTaxSchemes}
     <cac:PartyLegalEntity><cbc:RegistrationName>${escapeXML(options.company.name)}</cbc:RegistrationName></cac:PartyLegalEntity>
     <cac:Contact><cbc:Name>${escapeXML(options.company.name)}</cbc:Name><cbc:Telephone>${escapeXML(options.company.phone)}</cbc:Telephone><cbc:ElectronicMail>${escapeXML(options.company.email)}</cbc:ElectronicMail></cac:Contact>
   </cac:Party></cac:AccountingSupplierParty>
@@ -86,6 +93,7 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
       <cbc:PostalZone>${escapeXML(options.customer.postalCode)}</cbc:PostalZone>
       <cac:Country><cbc:IdentificationCode>${countryCode(options.customer.country)}</cbc:IdentificationCode></cac:Country>
     </cac:PostalAddress>
+    ${buyerTaxScheme}
     <cac:PartyLegalEntity><cbc:RegistrationName>${escapeXML(options.customer.name)}</cbc:RegistrationName></cac:PartyLegalEntity>
   </cac:Party></cac:AccountingCustomerParty>
   <cac:Delivery><cbc:ActualDeliveryDate>${dateValue(resolveServiceDate(invoice))}</cbc:ActualDeliveryDate></cac:Delivery>
@@ -94,9 +102,9 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
   <cac:TaxTotal>
     <cbc:TaxAmount currencyID="${currency}">${formatAmountForXML(invoice.taxAmount)}</cbc:TaxAmount>
     ${Object.entries(taxBreakdown).sort(([a], [b]) => Number(a) - Number(b)).map(([rate, breakdown]) => {
-      const category = taxCategoryCode(Number(rate), isSmallBusiness);
-      const exemption = taxExemptionReason(category);
-      return `<cac:TaxSubtotal><cbc:TaxableAmount currencyID="${currency}">${formatAmountForXML(breakdown.taxableAmount)}</cbc:TaxableAmount><cbc:TaxAmount currencyID="${currency}">${formatAmountForXML(breakdown.taxAmount)}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>${category}</cbc:ID><cbc:Percent>${formatAmountForXML(Number(rate))}</cbc:Percent>${exemption ? `<cbc:TaxExemptionReason>${escapeXML(exemption)}</cbc:TaxExemptionReason>` : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`;
+      const category = taxCategoryCode(Number(rate), isSmallBusiness, treatment);
+      const exemption = taxExemptionReason(category, treatment);
+      return `<cac:TaxSubtotal><cbc:TaxableAmount currencyID="${currency}">${formatAmountForXML(breakdown.taxableAmount)}</cbc:TaxableAmount><cbc:TaxAmount currencyID="${currency}">${formatAmountForXML(breakdown.taxAmount)}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>${category}</cbc:ID>${category === 'O' ? '' : `<cbc:Percent>${formatAmountForXML(Number(rate))}</cbc:Percent>`}${exemption ? `<cbc:TaxExemptionReason>${escapeXML(exemption)}</cbc:TaxExemptionReason>` : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`;
     }).join('')}
   </cac:TaxTotal>
   <cac:LegalMonetaryTotal>
@@ -107,9 +115,9 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
     <cbc:ChargeTotalAmount currencyID="${currency}">0.00</cbc:ChargeTotalAmount><cbc:PrepaidAmount currencyID="${currency}">0.00</cbc:PrepaidAmount><cbc:PayableAmount currencyID="${currency}">${formatAmountForXML(invoice.total)}</cbc:PayableAmount>
   </cac:LegalMonetaryTotal>
   ${invoice.items.map((item, index) => {
-    const category = taxCategoryCode(item.taxRate, isSmallBusiness);
-    const exemption = taxExemptionReason(category);
-    return `<cac:InvoiceLine><cbc:ID>${index + 1}</cbc:ID><cbc:InvoicedQuantity unitCode="C62">${formatAmountForXML(item.quantity)}</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="${currency}">${formatAmountForXML((item.quantity * item.unitPrice) - (item.discountAmount || 0))}</cbc:LineExtensionAmount><cac:Item><cbc:Description>${escapeXML(item.description)}</cbc:Description><cbc:Name>${escapeXML(item.description)}</cbc:Name><cac:SellersItemIdentification><cbc:ID>ITEM-${index + 1}</cbc:ID></cac:SellersItemIdentification><cac:ClassifiedTaxCategory><cbc:ID>${category}</cbc:ID><cbc:Percent>${formatAmountForXML(item.taxRate)}</cbc:Percent>${exemption ? `<cbc:TaxExemptionReason>${escapeXML(exemption)}</cbc:TaxExemptionReason>` : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="${currency}">${formatAmountForXML(item.unitPrice)}</cbc:PriceAmount><cbc:BaseQuantity unitCode="C62">1.00</cbc:BaseQuantity></cac:Price></cac:InvoiceLine>`;
+    const category = taxCategoryCode(item.taxRate, isSmallBusiness, treatment);
+    const exemption = taxExemptionReason(category, treatment);
+    return `<cac:InvoiceLine><cbc:ID>${index + 1}</cbc:ID><cbc:InvoicedQuantity unitCode="C62">${formatAmountForXML(item.quantity)}</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="${currency}">${formatAmountForXML((item.quantity * item.unitPrice) - (item.discountAmount || 0))}</cbc:LineExtensionAmount><cac:Item><cbc:Description>${escapeXML(item.description)}</cbc:Description><cbc:Name>${escapeXML(item.description)}</cbc:Name><cac:SellersItemIdentification><cbc:ID>ITEM-${index + 1}</cbc:ID></cac:SellersItemIdentification><cac:ClassifiedTaxCategory><cbc:ID>${category}</cbc:ID>${category === 'O' ? '' : `<cbc:Percent>${formatAmountForXML(item.taxRate)}</cbc:Percent>`}${exemption ? `<cbc:TaxExemptionReason>${escapeXML(exemption)}</cbc:TaxExemptionReason>` : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="${currency}">${formatAmountForXML(item.unitPrice)}</cbc:PriceAmount><cbc:BaseQuantity unitCode="C62">1.00</cbc:BaseQuantity></cac:Price></cac:InvoiceLine>`;
   }).join('')}
 </ubl:Invoice>`;
 

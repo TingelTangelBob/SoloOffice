@@ -3,7 +3,7 @@ import { statesOf } from '../shared/stateMachines.js';
 
 const statuses = new Set(statesOf('invoice'));
 export const INVOICE_CONTENT_FIELDS = [
-  'customerId', 'customerName', 'issueDate', 'dueDate', 'serviceDate', 'items', 'attachments', 'notes',
+  'customerId', 'customerName', 'issueDate', 'dueDate', 'serviceDate', 'vatTreatment', 'items', 'attachments', 'notes',
   'globalDiscountType', 'globalDiscountValue', 'globalDiscountAmount',
   'referenceInvoiceId', 'creditNoteReason', 'recurringInvoiceId',
   'subtotal', 'taxAmount', 'total', 'documentType', 'documentSnapshot', 'invoiceNumber',

@@ -1,5 +1,6 @@
 import { pool } from '../database.js';
 import { findInvoiceById } from '../queries/invoiceQueries.js';
+import { INVOICE_VAT_TREATMENTS } from '../shared/vat/treatment.js';
 import { calculateDocumentMoney } from '../utils/documentMoney.js';
 import { captureInvoiceSnapshot } from './invoiceSnapshot.js';
 import { resolveStoredContentType } from '../utils/fileTypes.js';
@@ -130,6 +131,17 @@ export async function assertQuoteHasNoJob(client, quoteId) {
   }
 }
 
+/**
+ * Steuerliche Behandlung ohne deutsche USt (SO-104). Gilt nur, wenn alle Positionen 0 % tragen;
+ * sonst wird sie verworfen, damit eine spätere Satzänderung keine falsche Kennzeichnung hinterlässt.
+ */
+function normalizeVatTreatment(value, items) {
+  if (value === undefined || value === null || value === '') return null;
+  if (!INVOICE_VAT_TREATMENTS.includes(value)) throw invoiceError('Unbekannte steuerliche Behandlung der Rechnung.');
+  const zeroOnly = Array.isArray(items) && items.length > 0 && items.every(item => Number(item.taxRate) === 0);
+  return zeroOnly ? value : null;
+}
+
 export async function createInvoice(data, transactionHook) {
   const {
     customerId,
@@ -145,6 +157,7 @@ export async function createInvoice(data, transactionHook) {
     recurringInvoiceId = null,
     sourceQuoteId = null,
     sourceJobIds = [],
+    vatTreatment: requestedVatTreatment = null,
   } = data;
 
   if (!['invoice', 'credit_note'].includes(documentType)) {
@@ -154,6 +167,7 @@ export async function createInvoice(data, transactionHook) {
   }
 
   const money = calculateDocumentMoney({ ...data, items }, { documentType });
+  const vatTreatment = normalizeVatTreatment(requestedVatTreatment, money.items);
   if (status === 'paid' && documentType === 'invoice') {
     throw invoiceError('Bitte die Rechnung zunächst anlegen und anschließend den Zahlungseingang erfassen.', 409);
   }
@@ -325,10 +339,10 @@ export async function createInvoice(data, transactionHook) {
 
     // Insert invoice
     const invoiceResult = await client.query(`
-      INSERT INTO invoices (invoice_number, document_type, reference_invoice_id, credit_note_reason, recurring_invoice_id, source_quote_id, customer_id, customer_name, issue_date, due_date, service_date, subtotal, tax_amount, total, status, notes, global_discount_type, global_discount_value, global_discount_amount, document_snapshot)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+      INSERT INTO invoices (invoice_number, document_type, reference_invoice_id, credit_note_reason, recurring_invoice_id, source_quote_id, customer_id, customer_name, issue_date, due_date, service_date, subtotal, tax_amount, total, status, notes, global_discount_type, global_discount_value, global_discount_amount, document_snapshot, vat_treatment)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
       RETURNING *
-    `, [invoiceNumber, documentType, referenceInvoiceId, creditNoteReason, recurringInvoiceId, sourceQuoteId, customerId, documentSnapshot.customer.name, issueDate, dueDate, serviceDate || null, subtotal, taxAmount, total, 'draft', notes, globalDiscountType, globalDiscountValue, globalDiscAmount, JSON.stringify(documentSnapshot)]);
+    `, [invoiceNumber, documentType, referenceInvoiceId, creditNoteReason, recurringInvoiceId, sourceQuoteId, customerId, documentSnapshot.customer.name, issueDate, dueDate, serviceDate || null, subtotal, taxAmount, total, 'draft', notes, globalDiscountType, globalDiscountValue, globalDiscAmount, JSON.stringify(documentSnapshot), vatTreatment]);
 
     const invoiceId = invoiceResult.rows[0].id;
 
@@ -458,6 +472,7 @@ export async function updateInvoice(id, data) {
       globalDiscountValue: money ? money.globalDiscountValue : current.global_discount_value,
       globalDiscountAmount: money ? money.globalDiscountAmount : current.global_discount_amount,
       documentSnapshot: current.document_snapshot,
+      vatTreatment: data.vatTreatment !== undefined ? data.vatTreatment : current.vat_treatment,
     };
     if (current.document_type === 'credit_note' && data.status !== undefined) {
       validateCreditNoteStatus(data.status, current.status);
@@ -466,6 +481,7 @@ export async function updateInvoice(id, data) {
       throw invoiceError('Die Herkunft einer Rechnung kann nach dem Anlegen nicht geändert werden.', 409);
     }
     validateInvoiceHeader({ ...merged, items: money?.items || storedItems });
+    merged.vatTreatment = normalizeVatTreatment(merged.vatTreatment, money?.items || storedItems);
     if (current.status === 'draft' && (contentChange || !current.document_snapshot)) {
       merged.documentSnapshot = await captureInvoiceSnapshot(client, merged.customerId);
       merged.customerName = merged.documentSnapshot.customer.name;
@@ -508,11 +524,11 @@ export async function updateInvoice(id, data) {
     await client.query(`UPDATE invoices SET customer_id=$1, customer_name=$2, issue_date=$3, due_date=$4,
       service_date=$5, subtotal=$6, tax_amount=$7, total=$8, status=$9, notes=$10, global_discount_type=$11,
       global_discount_value=$12, global_discount_amount=$13, reference_invoice_id=$14,
-      credit_note_reason=$15, document_snapshot=$16 WHERE id=$17`,
+      credit_note_reason=$15, document_snapshot=$16, vat_treatment=$18 WHERE id=$17`,
     [merged.customerId, merged.customerName, merged.issueDate, merged.dueDate, merged.serviceDate || null, merged.subtotal,
       merged.taxAmount, merged.total, merged.status, merged.notes, merged.globalDiscountType,
       merged.globalDiscountValue, merged.globalDiscountAmount, merged.referenceInvoiceId,
-      merged.creditNoteReason, merged.documentSnapshot ? JSON.stringify(merged.documentSnapshot) : null, id]);
+      merged.creditNoteReason, merged.documentSnapshot ? JSON.stringify(merged.documentSnapshot) : null, id, merged.vatTreatment]);
     await client.query('COMMIT');
     return await findInvoiceById(id);
   } catch (error) {

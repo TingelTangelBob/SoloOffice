@@ -6,6 +6,9 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Rechnungen ohne deutsche Umsatzsteuer erhalten eine steuerliche Behandlung: Reverse Charge im Inland, Dienstleistung oder Lieferung an EU-Unternehmen oder Leistung ins Drittland. Die Auswahl wird aus dem Kundenland vorgeschlagen und bestimmt den Pflichthinweis, die Steuerkategorie der E-Rechnung samt USt-IdNr. des Kunden und die Kennzahlen 21, 41, 45 und 60 der Voranmeldung.
+- Die Umsatzsteuer-Seite zeigt die Zusammenfassende Meldung je Quartal mit Abgabefrist und bietet eine CSV-Datei für den Import im BZSt-Portal an.
+
 ## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
 
 - Aus einem Angebot, das bereits zu einem Auftrag wurde, lässt sich keine zweite Rechnung direkt erstellen. Zahlungsziele und die nächsten Angebots- und Auftragsnummern werden auch bei importierten Daten berücksichtigt.
