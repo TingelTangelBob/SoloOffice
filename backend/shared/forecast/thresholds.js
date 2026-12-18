@@ -8,7 +8,7 @@ function band(id, label, from, to, resultTone, rate) {
 }
 
 /** Liefert nachvollziehbare Stufen für die wichtigsten Schwellen des Profils. */
-export function calculateThresholds({ profit = 0, taxableIncome = profit, revenue = 0, currentRevenue = revenue, previousRevenue = null, profile = {}, params } = {}) {
+export function calculateThresholds({ profit = 0, personalProfit = profit, taxableIncome = personalProfit, revenue = 0, currentRevenue = revenue, previousRevenue = null, profile = {}, params } = {}) {
   const resolved = params || resolveTaxParams(profile.year || new Date().getUTCFullYear()).params;
   const p = resolved;
   const splitScale = ['joint', 'together', 'splitting'].includes(profile.assessment) ? 2 : 1;
@@ -26,12 +26,12 @@ export function calculateThresholds({ profit = 0, taxableIncome = profit, revenu
     { id: 'kv', label: 'Beitragsbemessungsgrenze KV/PV', value: Math.max(0,
       isKskHealth
         ? Number(profile.kskIncomeAnnual) || 0
-        : profit + (Number(profile.otherContributoryIncomeAnnual) || 0)), bands: [
+        : personalProfit + (Number(profile.otherContributoryIncomeAnnual) || 0)), bands: [
       band('kv-minimum', 'Mindestbemessung', 0, healthMinimumMonthly * p.forecast.monthsPerYear, 'neutral'),
       band('kv-range', 'Beitragsbereich', healthMinimumMonthly * p.forecast.monthsPerYear, p.social.healthCapAnnual, 'warning'),
       band('kv-cap', 'Oberhalb der Beitragsbemessungsgrenze', p.social.healthCapAnnual, null, 'success'),
     ], message: profile.healthInsurance === 'pkv' || profile.healthInsurance === 'family' ? 'Für die gewählte Versicherung wird kein einkommensabhängiger KV-Beitrag abgeleitet; die GKV-Grenzen dienen nur zur Orientierung.' : 'Die tatsächliche Bemessung hängt auch von weiteren beitragspflichtigen Einnahmen ab.' },
-    { id: 'rv', label: 'Beitragsbemessungsgrenze RV', value: Math.max(0, profile.pensionStatus === 'ksk' ? Number(profile.kskIncomeAnnual) || 0 : profit), bands: [
+    { id: 'rv', label: 'Beitragsbemessungsgrenze RV', value: Math.max(0, profile.pensionStatus === 'ksk' ? Number(profile.kskIncomeAnnual) || 0 : personalProfit), bands: [
       band('rv-range', 'Beitragsbereich', 0, p.social.pensionCapAnnual, 'warning'),
       band('rv-cap', 'Oberhalb der Beitragsbemessungsgrenze', p.social.pensionCapAnnual, null, 'success'),
     ], message: 'Status und Beitragsmodus richten sich nach den Profilangaben.' },

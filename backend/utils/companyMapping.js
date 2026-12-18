@@ -1,3 +1,4 @@
+import { normalizePartners } from '../shared/partnership.js';
 function jsonArray(value) {
   if (Array.isArray(value)) return value;
   if (typeof value === 'string') {
@@ -24,6 +25,7 @@ export function mapCompanyRow(row) {
     taxIdentificationNumber: row.tax_identification_number,
     taxBusinessType: row.tax_business_type || undefined,
     legalForm: row.legal_form || undefined,
+    partners: normalizePartners(row.partners),
     logo: row.logo,
     icon: row.icon,
     terminologyProfile: row.terminology_profile || 'customers',

@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- GbR und andere Personengesellschaften: In den Firmendaten lassen sich Gesellschafter mit Gewinnanteil eintragen. Die Steuerschätzung rechnet die Gewerbesteuer einmal für die Gesellschaft (mit Freibetrag 24.500 €), Einkommensteuer und Sozialbeiträge nur auf den eigenen Anteil, zeigt die Gewinnverteilung und weist auf die Feststellungserklärung hin.
+
 ## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
 
 - Aus einem Angebot, das bereits zu einem Auftrag wurde, lässt sich keine zweite Rechnung direkt erstellen. Zahlungsziele und die nächsten Angebots- und Auftragsnummern werden auch bei importierten Daten berücksichtigt.
