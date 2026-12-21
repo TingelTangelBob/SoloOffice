@@ -52,7 +52,7 @@ function item(id: string, description: string, amount: number, taxRate: number, 
   return { id, description, quantity: 1, unitPrice: amount, taxRate, total: amount * (1 + taxRate / 100), order };
 }
 
-const scenarios: Array<{ filename: string; company: Company; customer: Customer; items: InvoiceItem[]; subtotal: number; taxAmount: number; total: number }> = [
+const scenarios: Array<{ filename: string; company: Company; customer: Customer; items: InvoiceItem[]; subtotal: number; taxAmount: number; total: number; discount?: Pick<Invoice, 'globalDiscountType' | 'globalDiscountValue' | 'globalDiscountAmount'>; document?: Partial<Invoice> }> = [
   {
     filename: 'regelbesteuerung-mehrere-steuersaetze.xml', company,
     customer: { ...customer, name: 'Kunde Regelbesteuerung' },
@@ -71,6 +71,25 @@ const scenarios: Array<{ filename: string; company: Company; customer: Customer;
     items: [item('sonderzeichen', 'Prüfung & Beratung <Paket> „A“', 100, 19, 1)],
     subtotal: 100, taxAmount: 19, total: 119,
   },
+  {
+    // 10 % Positionsrabatt auf 100 €, danach 10 % Gesamtrabatt auf 90 € + 50 €.
+    filename: 'positions-und-gesamtrabatt.xml', company,
+    customer: { ...customer, name: 'Kunde Rabatt' },
+    items: [
+      { ...item('rabatt', 'Beratung mit Rabatt (19 %)', 100, 19, 1), discountType: 'percentage', discountValue: 10, discountAmount: 10, total: 90 },
+      item('voll', 'Buch (7 %)', 50, 7, 2),
+    ],
+    discount: { globalDiscountType: 'percentage', globalDiscountValue: 10, globalDiscountAmount: 14 },
+    subtotal: 150, taxAmount: 18.54, total: 144.54,
+  },
+  {
+    // Gutschriften liegen in der App mit negativen Beträgen vor.
+    filename: 'gutschrift.xml', company,
+    customer: { ...customer, name: 'Kunde Gutschrift' },
+    items: [{ ...item('gutschrift', 'Rückerstattung Beratung (19 %)', -100, 19, 1), total: -100 }],
+    subtotal: -100, taxAmount: -19, total: -119,
+    document: { documentType: 'credit_note', referenceInvoiceNumber: 'RE-2026-0042', creditNoteReason: 'Leistung teilweise entfallen' },
+  },
 ];
 
 for (const [index, scenario] of scenarios.entries()) {
@@ -78,11 +97,11 @@ for (const [index, scenario] of scenarios.entries()) {
     id: `invoice-fixture-${index + 1}`, invoiceNumber: `TEST-2026-${String(index + 1).padStart(3, '0')}`,
     customerId: scenario.customer.id, customerName: scenario.customer.name,
     issueDate: new Date('2026-10-15T00:00:00Z'), dueDate: new Date('2026-10-29T00:00:00Z'),
-    items: scenario.items, subtotal: scenario.subtotal, taxAmount: scenario.taxAmount, total: scenario.total,
-    status: 'sent', documentType: 'invoice', createdAt: new Date('2026-10-15T00:00:00Z'),
+    items: scenario.items, subtotal: scenario.subtotal, taxAmount: scenario.taxAmount, total: scenario.total, ...scenario.discount,
+    status: 'sent', documentType: 'invoice', createdAt: new Date('2026-10-15T00:00:00Z'), ...scenario.document,
   };
   const xml = await generateXRechnungXML(invoice, { format: 'xrechnung', company: scenario.company, customer: scenario.customer });
   await writeFile(resolve(outputDirectory, scenario.filename), await xml.text(), 'utf8');
 }
 
-console.log(`3 XRechnungen erzeugt: ${outputDirectory}`);
+console.log(`${scenarios.length} XRechnungen erzeugt: ${outputDirectory}`);
