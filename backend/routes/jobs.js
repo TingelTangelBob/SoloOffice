@@ -7,6 +7,7 @@ import { findAllJobs, findJobById } from '../queries/jobQueries.js';
 import { nextDocumentNumber } from '../utils/documentNumberLock.js';
 import { expandRecurrence, normalizeRecurrence, sameRecurrenceRule } from '../utils/jobRecurrenceRule.js';
 import { statesOf } from '../shared/stateMachines.js';
+import { calendarToday } from '../shared/calendarToday.js';
 import { jobBulkDeleteProblem, jobDeleteProblem, jobEditProblem } from '../shared/jobChangeRules.js';
 
 const router = express.Router();
@@ -101,7 +102,7 @@ const formatJobData = (row, customerName = null) => ({
   updatedAt: row.updated_at
 });
 
-export const generateJobNumber = client => nextDocumentNumber(client, 'job', new Date().getFullYear());
+export const generateJobNumber = client => nextDocumentNumber(client, 'job', Number(calendarToday().slice(0, 4)));
 
 export const insertJobInstance = async (client, data) => {
   const jobNumber = await generateJobNumber(client);

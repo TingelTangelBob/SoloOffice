@@ -87,3 +87,29 @@ for (const [name, document] of Object.entries(cases)) {
     assert.deepEqual(formats[0].lines, formats[1].lines);
   });
 }
+
+test('Gutschrift: eigener Belegtyp, positive Beträge und Bezug zur Rechnung in beiden Formaten', async () => {
+  const data = { items: [{ id: '0', description: 'Rückerstattung', order: 0, quantity: 2, unitPrice: 50, taxRate: 19, discountType: 'fixed', discountValue: 10 }], globalDiscountType: 'fixed', globalDiscountValue: 9 };
+  const document = {
+    id: 'g', invoiceNumber: 'GS-1', customerId: 'c', customerName: 'Kunde GmbH', status: 'sent', documentType: 'credit_note', referenceInvoiceNumber: 'RE-1',
+    issueDate: new Date('2026-10-15T00:00:00Z'), dueDate: new Date('2026-10-29T00:00:00Z'), createdAt: new Date('2026-10-15T00:00:00Z'),
+    ...calculateDocumentMoney(data, { documentType: 'credit_note' }),
+  };
+  assert.equal(document.total, -96.39);
+  const ubl = await (await generateXRechnungXML(document, { format: 'xrechnung', ...options })).text();
+  const cii = generateZUGFeRDXML(document, { format: 'zugferd', ...options });
+  assert.match(ubl, /<ubl:CreditNote xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"/);
+  assert.match(ubl, /<cbc:CreditNoteTypeCode>381</);
+  assert.match(ubl, /<cac:InvoiceDocumentReference><cbc:ID>RE-1</);
+  assert.match(ubl, /<cac:CreditNoteLine>.*<cbc:CreditedQuantity unitCode="C62">2.00</s);
+  assert.doesNotMatch(ubl, /InvoiceLine|InvoicedQuantity|InvoiceTypeCode|<cbc:DueDate>/);
+  assert.match(cii, /<ram:TypeCode>381</);
+  assert.match(cii, /<ram:InvoiceReferencedDocument><ram:IssuerAssignedID>RE-1</);
+  for (const xml of [ubl, cii]) {
+    assert.doesNotMatch(xml, />-\d/);
+    // Kein Zahlungsaufruf auf das eigene Konto: Bei einer Gutschrift zahlt nicht der Kunde.
+    assert.doesNotMatch(xml, /DE02120300000000202051/);
+  }
+  assert.match(ubl, /<cbc:PayableAmount[^>]*>96.39</);
+  assert.match(cii, /<ram:DuePayableAmount>96.39</);
+});

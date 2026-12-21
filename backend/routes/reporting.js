@@ -2,6 +2,7 @@ import express from 'express';
 import { query } from '../database.js';
 import logger from '../utils/logger.js';
 import { stateLabel } from '../shared/stateMachines.js';
+import { calendarToday } from '../shared/calendarToday.js';
 import PDFDocument from 'pdfkit';
 
 const router = express.Router();
@@ -443,7 +444,8 @@ router.post('/invoice-journal/pdf', async (req, res) => {
 // Get reporting statistics
 router.get('/statistics', async (req, res) => {
   try {
-    const { year = new Date().getFullYear() } = req.query;
+    const year = Number(req.query.year ?? calendarToday().slice(0, 4));
+    if (!Number.isInteger(year) || year < 1900 || year > 2200) return res.status(400).json({ error: 'Bitte ein gültiges Jahr angeben.' });
 
     // Rechnungsvolumen nach Rechnungsdatum; Entwürfe wurden noch nicht fakturiert.
     const monthlyRevenueResult = await query(`
@@ -593,7 +595,7 @@ router.get('/statistics', async (req, res) => {
     const paymentIncomeForYear = [...paymentIncomeByMonth.values()].reduce((sum, amount) => sum + amount, 0);
 
     res.json({
-      year: parseInt(year),
+      year,
       monthlyRevenue: [...new Set([
         ...monthlyRevenueResult.rows.map(row => parseInt(row.month)),
         ...paymentIncomeByMonth.keys(),
