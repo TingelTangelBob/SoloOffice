@@ -148,7 +148,7 @@ function validateEntry(data, allowRecurringSource = false) {
   return null;
 }
 
-async function validateSource(data, currentId = null, executor = query) {
+export async function validateSource(data, currentId = null, executor = query) {
   const sourceType = String(data.sourceType || 'manual');
   const sourceId = data.sourceId ? String(data.sourceId) : '';
   const amount = Number(data.amount);
@@ -189,7 +189,8 @@ async function validateSource(data, currentId = null, executor = query) {
     `, [sourceId, currentId]);
     const alreadyAllocated = Number(paymentResult.rows[0]?.amount || 0);
     const remaining = Math.max(0, Number(invoice.total || 0) - alreadyAllocated);
-    if (amount > remaining + 0.01) return `Der Zahlungsbetrag überschreitet den offenen Rechnungsbetrag von ${remaining.toFixed(2)} €. `;
+    // In Cent vergleichen: Eine Toleranz ließe nach jeder Vollzahlung noch einen weiteren Cent zu.
+    if (Math.round(amount * 100) > Math.round(remaining * 100)) return `Der Zahlungsbetrag überschreitet den offenen Rechnungsbetrag von ${remaining.toFixed(2)} €. `;
     return null;
   }
 

@@ -7,6 +7,12 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 ## Unreleased
 
 - GbR und andere Personengesellschaften: In den Firmendaten lassen sich Gesellschafter mit Gewinnanteil eintragen. Die Steuerschätzung rechnet die Gewerbesteuer einmal für die Gesellschaft (mit Freibetrag 24.500 €), Einkommensteuer und Sozialbeiträge nur auf den eigenen Anteil, zeigt die Gewinnverteilung und weist auf die Feststellungserklärung hin.
+- E-Rechnung: Rechnungen mit Rabatt weisen Zwischensumme, Rabatt und Gesamtbetrag in XRechnung und ZUGFeRD widerspruchsfrei aus (EN 16931, BR-CO-10 und BR-CO-13).
+- E-Rechnung: Gutschriften gehen als eigene Belegart mit positiven Beträgen und Bezug zur ursprünglichen Rechnung raus.
+- Rechnungen: Scheitert nach dem Anlegen nur das Neuladen der Liste, meldet die App keinen Fehler mehr. Erneutes Speichern legt die Rechnung nicht doppelt an.
+- Zahlungen: Auf eine voll bezahlte Rechnung lässt sich kein weiterer Cent buchen.
+- Umsatzsteuer-Voranmeldung: Bei Ist-Versteuerung weist ein Hinweis auf versendete Gutschriften hin, die in der Berechnung noch nicht berücksichtigt sind.
+- Auswertungen mit ungültiger Jahresangabe melden einen Eingabefehler statt eines Serverfehlers. Auftragsnummern und wiederkehrende Ausgaben richten sich nach dem Datum in Deutschland.
 
 ## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
 

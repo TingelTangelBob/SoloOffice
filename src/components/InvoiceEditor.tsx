@@ -1009,8 +1009,9 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
         await updateInvoice(invoice.id, invoiceData);
       } else {
         await addInvoice(invoiceData);
-        // Refresh invoices in other components
-        await refreshInvoices();
+        // Die Rechnung ist angelegt. Scheitert nur das Nachladen, darf das nicht als Fehler gelten,
+        // sonst legt ein zweites Speichern sie doppelt an. Der Provider protokolliert den Fehler.
+        await refreshInvoices().catch(() => undefined);
       }
       initialDraftSnapshot.current = getInvoiceDraftSnapshot(formData, items, attachments);
       onClose();

@@ -53,3 +53,15 @@ test('nächste Fälligkeit nennt den offenen Saldo statt der vollen Zahllast', (
   assert.equal(result.nextDue.amount, 100);
   assert.equal(result.nextDue.dueDate, '2026-10-12');
 });
+
+test('Ist-Versteuerung weist auf versendete Gutschriften hin, die nicht in der Umsatzsteuer stehen', () => {
+  const creditNote = { id: 'gs-1', documentType: 'credit_note', status: 'sent', issueDate: '2026-05-10', taxAmount: -19, total: -119,
+    items: [{ description: 'Rückerstattung', quantity: 1, unitPrice: -100, taxRate: 19 }] };
+  const hinweis = (vatAccounting, invoice = creditNote) => computeVat({ year: 2026,
+    profile: { vatStatus: 'regular', vatAccounting, vatPeriod: 'quarterly' }, now: '2026-12-01', invoices: [invoice], entries: [] })
+    .warnings.filter(text => text.includes('Gutschrift') && text.includes('nicht in der Umsatzsteuer'));
+  assert.equal(hinweis('cash').length, 1);
+  assert.equal(hinweis('accrual').length, 0);
+  assert.equal(hinweis('cash', { ...creditNote, status: 'draft' }).length, 0);
+  assert.equal(hinweis('cash', { ...creditNote, issueDate: '2025-05-10' }).length, 0);
+});
