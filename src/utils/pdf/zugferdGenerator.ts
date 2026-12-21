@@ -5,7 +5,7 @@ import { Invoice } from '../../types';
 import { PDFOptions } from '../pdfGenerator';
 import logger from '../logger';
 import { escapeXML, formatAmountForXML, countryCode, taxCategoryCode, taxExemptionReason } from './xmlUtils';
-import { calculateTaxBreakdown, hasOnlyZeroTaxRate } from './taxCalculations';
+import { calculateEInvoiceAmounts, calculateTaxBreakdown, hasOnlyZeroTaxRate } from './taxCalculations';
 import { getEffectivePaymentInformation } from '../paymentInformation';
 import { assertEInvoiceXML } from './eInvoiceValidation';
 import { resolveServiceDate } from '../serviceDate';
@@ -38,9 +38,7 @@ export function generateZUGFeRDXML(invoice: Invoice, options: PDFOptions): strin
     reverseChargeNote,
   ].filter(Boolean).join('\n');
   const taxBreakdown = calculateTaxBreakdown(invoice.items, invoice);
-  const taxableAmount = invoice.subtotal
-    - (invoice.items?.reduce((sum, item) => sum + (item.discountAmount || 0), 0) || 0)
-    - (invoice.globalDiscountAmount || 0);
+  const amounts = calculateEInvoiceAmounts(invoice);
   const paymentMeans = bankAccount ? `
       <ram:SpecifiedTradeSettlementPaymentMeans>
         <ram:TypeCode>58</ram:TypeCode>
@@ -64,7 +62,8 @@ export function generateZUGFeRDXML(invoice: Invoice, options: PDFOptions): strin
     ${invoice.items.map((item, index) => {
       const category = taxCategoryCode(item.taxRate, isSmallBusiness);
       const exemption = taxExemptionReason(category);
-      return `<ram:IncludedSupplyChainTradeLineItem><ram:AssociatedDocumentLineDocument><ram:LineID>${index + 1}</ram:LineID></ram:AssociatedDocumentLineDocument><ram:SpecifiedTradeProduct><ram:SellerAssignedID>ITEM-${index + 1}</ram:SellerAssignedID><ram:Name>${escapeXML(item.description)}</ram:Name><ram:Description>${escapeXML(item.description)}</ram:Description></ram:SpecifiedTradeProduct><ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${formatAmountForXML(item.unitPrice)}</ram:ChargeAmount><ram:BasisQuantity unitCode="C62">1</ram:BasisQuantity></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement><ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="C62">${formatAmountForXML(item.quantity)}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery><ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>${category}</ram:CategoryCode><ram:RateApplicablePercent>${formatAmountForXML(item.taxRate)}</ram:RateApplicablePercent>${exemption ? `<ram:ExemptionReason>${escapeXML(exemption)}</ram:ExemptionReason>` : ''}</ram:ApplicableTradeTax><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>${formatAmountForXML((item.quantity * item.unitPrice) - (item.discountAmount || 0))}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>`;
+      const line = amounts.lines[index];
+      return `<ram:IncludedSupplyChainTradeLineItem><ram:AssociatedDocumentLineDocument><ram:LineID>${index + 1}</ram:LineID></ram:AssociatedDocumentLineDocument><ram:SpecifiedTradeProduct><ram:SellerAssignedID>ITEM-${index + 1}</ram:SellerAssignedID><ram:Name>${escapeXML(item.description)}</ram:Name><ram:Description>${escapeXML(item.description)}</ram:Description></ram:SpecifiedTradeProduct><ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${formatAmountForXML(item.unitPrice)}</ram:ChargeAmount><ram:BasisQuantity unitCode="C62">1</ram:BasisQuantity></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement><ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="C62">${formatAmountForXML(item.quantity)}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery><ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>${category}</ram:CategoryCode><ram:RateApplicablePercent>${formatAmountForXML(item.taxRate)}</ram:RateApplicablePercent>${exemption ? `<ram:ExemptionReason>${escapeXML(exemption)}</ram:ExemptionReason>` : ''}</ram:ApplicableTradeTax>${line.discount ? `<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>${formatAmountForXML(line.discount)}</ram:ActualAmount><ram:Reason>Rabatt</ram:Reason></ram:SpecifiedTradeAllowanceCharge>` : ''}<ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>${formatAmountForXML(line.net)}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>`;
     }).join('')}
     <ram:ApplicableHeaderTradeAgreement>
       <ram:BuyerReference>${escapeXML(buyerReference)}</ram:BuyerReference>
@@ -74,7 +73,8 @@ export function generateZUGFeRDXML(invoice: Invoice, options: PDFOptions): strin
     <ram:ApplicableHeaderTradeDelivery><ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime><udt:DateTimeString format="102">${dateValue(resolveServiceDate(invoice))}</udt:DateTimeString></ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent></ram:ApplicableHeaderTradeDelivery>
     <ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>${currency}</ram:InvoiceCurrencyCode>${paymentMeans}
       ${Object.entries(taxBreakdown).sort(([a], [b]) => Number(a) - Number(b)).map(([rate, breakdown]) => { const category = taxCategoryCode(Number(rate), isSmallBusiness); const exemption = taxExemptionReason(category); return `<ram:ApplicableTradeTax><ram:CalculatedAmount>${formatAmountForXML(breakdown.taxAmount)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode><ram:BasisAmount>${formatAmountForXML(breakdown.taxableAmount)}</ram:BasisAmount><ram:CategoryCode>${category}</ram:CategoryCode><ram:RateApplicablePercent>${formatAmountForXML(Number(rate))}</ram:RateApplicablePercent>${exemption ? `<ram:ExemptionReason>${escapeXML(exemption)}</ram:ExemptionReason>` : ''}</ram:ApplicableTradeTax>`; }).join('')}
-      ${paymentTermsXml}<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:LineTotalAmount>${formatAmountForXML(invoice.subtotal)}</ram:LineTotalAmount><ram:TaxBasisTotalAmount>${formatAmountForXML(taxableAmount)}</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="${currency}">${formatAmountForXML(invoice.taxAmount)}</ram:TaxTotalAmount><ram:GrandTotalAmount>${formatAmountForXML(invoice.total)}</ram:GrandTotalAmount><ram:DuePayableAmount>${formatAmountForXML(invoice.total)}</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+      ${amounts.allowances.map(({ rate, amount }) => `<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>${formatAmountForXML(amount)}</ram:ActualAmount><ram:Reason>Rabatt</ram:Reason><ram:CategoryTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>${taxCategoryCode(rate, isSmallBusiness)}</ram:CategoryCode><ram:RateApplicablePercent>${formatAmountForXML(rate)}</ram:RateApplicablePercent></ram:CategoryTradeTax></ram:SpecifiedTradeAllowanceCharge>`).join('')}
+      ${paymentTermsXml}<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:LineTotalAmount>${formatAmountForXML(amounts.lineTotal)}</ram:LineTotalAmount>${amounts.allowanceTotal ? `<ram:AllowanceTotalAmount>${formatAmountForXML(amounts.allowanceTotal)}</ram:AllowanceTotalAmount>` : ''}<ram:TaxBasisTotalAmount>${formatAmountForXML(amounts.taxableTotal)}</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="${currency}">${formatAmountForXML(invoice.taxAmount)}</ram:TaxTotalAmount><ram:GrandTotalAmount>${formatAmountForXML(invoice.total)}</ram:GrandTotalAmount><ram:DuePayableAmount>${formatAmountForXML(invoice.total)}</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>
     </ram:ApplicableHeaderTradeSettlement>
   </rsm:SupplyChainTradeTransaction>
 </rsm:CrossIndustryInvoice>`;

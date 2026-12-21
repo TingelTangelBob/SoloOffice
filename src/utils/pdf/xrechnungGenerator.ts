@@ -3,7 +3,7 @@
 import { Invoice } from '../../types';
 import { PDFOptions } from '../pdfGenerator';
 import { escapeXML, formatAmountForXML, countryCode, taxCategoryCode, taxExemptionReason } from './xmlUtils';
-import { calculateTaxBreakdown, hasOnlyZeroTaxRate } from './taxCalculations';
+import { calculateEInvoiceAmounts, calculateTaxBreakdown, hasOnlyZeroTaxRate } from './taxCalculations';
 import { getEffectivePaymentInformation } from '../paymentInformation';
 import { assertEInvoiceXML } from './eInvoiceValidation';
 import { resolveServiceDate } from '../serviceDate';
@@ -48,9 +48,7 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
     reverseChargeNote,
   ].filter(Boolean).join('\n');
   const taxBreakdown = calculateTaxBreakdown(invoice.items, invoice);
-  const taxableAmount = invoice.subtotal
-    - (invoice.items?.reduce((sum, item) => sum + (item.discountAmount || 0), 0) || 0)
-    - (invoice.globalDiscountAmount || 0);
+  const amounts = calculateEInvoiceAmounts(invoice);
 
   const xmlContent = `<?xml version="1.0" encoding="utf-8"?>
 <ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
@@ -91,6 +89,7 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
   <cac:Delivery><cbc:ActualDeliveryDate>${dateValue(resolveServiceDate(invoice))}</cbc:ActualDeliveryDate></cac:Delivery>
   ${paymentMeans}
   ${paymentTermsXml}
+  ${amounts.allowances.map(({ rate, amount }) => `<cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReason>Rabatt</cbc:AllowanceChargeReason><cbc:Amount currencyID="${currency}">${formatAmountForXML(amount)}</cbc:Amount><cac:TaxCategory><cbc:ID>${taxCategoryCode(rate, isSmallBusiness)}</cbc:ID><cbc:Percent>${formatAmountForXML(rate)}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:AllowanceCharge>`).join('')}
   <cac:TaxTotal>
     <cbc:TaxAmount currencyID="${currency}">${formatAmountForXML(invoice.taxAmount)}</cbc:TaxAmount>
     ${Object.entries(taxBreakdown).sort(([a], [b]) => Number(a) - Number(b)).map(([rate, breakdown]) => {
@@ -100,16 +99,17 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
     }).join('')}
   </cac:TaxTotal>
   <cac:LegalMonetaryTotal>
-    <cbc:LineExtensionAmount currencyID="${currency}">${formatAmountForXML(invoice.subtotal)}</cbc:LineExtensionAmount>
-    <cbc:TaxExclusiveAmount currencyID="${currency}">${formatAmountForXML(taxableAmount)}</cbc:TaxExclusiveAmount>
+    <cbc:LineExtensionAmount currencyID="${currency}">${formatAmountForXML(amounts.lineTotal)}</cbc:LineExtensionAmount>
+    <cbc:TaxExclusiveAmount currencyID="${currency}">${formatAmountForXML(amounts.taxableTotal)}</cbc:TaxExclusiveAmount>
     <cbc:TaxInclusiveAmount currencyID="${currency}">${formatAmountForXML(invoice.total)}</cbc:TaxInclusiveAmount>
-    <cbc:AllowanceTotalAmount currencyID="${currency}">${formatAmountForXML(invoice.items?.reduce((sum, item) => sum + (item.discountAmount || 0), 0) + (invoice.globalDiscountAmount || 0))}</cbc:AllowanceTotalAmount>
+    <cbc:AllowanceTotalAmount currencyID="${currency}">${formatAmountForXML(amounts.allowanceTotal)}</cbc:AllowanceTotalAmount>
     <cbc:ChargeTotalAmount currencyID="${currency}">0.00</cbc:ChargeTotalAmount><cbc:PrepaidAmount currencyID="${currency}">0.00</cbc:PrepaidAmount><cbc:PayableAmount currencyID="${currency}">${formatAmountForXML(invoice.total)}</cbc:PayableAmount>
   </cac:LegalMonetaryTotal>
   ${invoice.items.map((item, index) => {
     const category = taxCategoryCode(item.taxRate, isSmallBusiness);
     const exemption = taxExemptionReason(category);
-    return `<cac:InvoiceLine><cbc:ID>${index + 1}</cbc:ID><cbc:InvoicedQuantity unitCode="C62">${formatAmountForXML(item.quantity)}</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="${currency}">${formatAmountForXML((item.quantity * item.unitPrice) - (item.discountAmount || 0))}</cbc:LineExtensionAmount><cac:Item><cbc:Description>${escapeXML(item.description)}</cbc:Description><cbc:Name>${escapeXML(item.description)}</cbc:Name><cac:SellersItemIdentification><cbc:ID>ITEM-${index + 1}</cbc:ID></cac:SellersItemIdentification><cac:ClassifiedTaxCategory><cbc:ID>${category}</cbc:ID><cbc:Percent>${formatAmountForXML(item.taxRate)}</cbc:Percent>${exemption ? `<cbc:TaxExemptionReason>${escapeXML(exemption)}</cbc:TaxExemptionReason>` : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="${currency}">${formatAmountForXML(item.unitPrice)}</cbc:PriceAmount><cbc:BaseQuantity unitCode="C62">1.00</cbc:BaseQuantity></cac:Price></cac:InvoiceLine>`;
+    const line = amounts.lines[index];
+    return `<cac:InvoiceLine><cbc:ID>${index + 1}</cbc:ID><cbc:InvoicedQuantity unitCode="C62">${formatAmountForXML(item.quantity)}</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="${currency}">${formatAmountForXML(line.net)}</cbc:LineExtensionAmount>${line.discount ? `<cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReason>Rabatt</cbc:AllowanceChargeReason><cbc:Amount currencyID="${currency}">${formatAmountForXML(line.discount)}</cbc:Amount></cac:AllowanceCharge>` : ''}<cac:Item><cbc:Description>${escapeXML(item.description)}</cbc:Description><cbc:Name>${escapeXML(item.description)}</cbc:Name><cac:SellersItemIdentification><cbc:ID>ITEM-${index + 1}</cbc:ID></cac:SellersItemIdentification><cac:ClassifiedTaxCategory><cbc:ID>${category}</cbc:ID><cbc:Percent>${formatAmountForXML(item.taxRate)}</cbc:Percent>${exemption ? `<cbc:TaxExemptionReason>${escapeXML(exemption)}</cbc:TaxExemptionReason>` : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="${currency}">${formatAmountForXML(item.unitPrice)}</cbc:PriceAmount><cbc:BaseQuantity unitCode="C62">1.00</cbc:BaseQuantity></cac:Price></cac:InvoiceLine>`;
   }).join('')}
 </ubl:Invoice>`;
 
