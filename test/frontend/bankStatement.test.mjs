@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseBankAmount, parseBankDate, parseBankStatement, suggestBankMatches } from '../../.test-dist/utils/bankStatement.js';
+import { isPaymentProviderTransfer, parseBankAmount, parseBankDate, parseBankStatement, suggestBankMatches } from '../../.test-dist/utils/bankStatement.js';
 import { buildManualBankPayload, buildReceiptPaymentPayload } from '../../.test-dist/utils/bankBooking.js';
 
 test('Beträge in deutschem und englischem Format', () => {
@@ -145,4 +145,57 @@ test('manuelle Buchung ohne Beleg', () => {
   const income = buildManualBankPayload(tx('b', '2026-11-05', 50, 'Privat', 'Zuschuss'), { category: 'other_income', taxRate: 0, smallBusiness: false });
   assert.equal(income.payload.entryType, 'income');
   assert.equal(income.payload.vatTreatment, null);
+});
+
+test('Stripe-Überweisungen werden an Gegenstelle oder Verwendungszweck erkannt (SO-105)', () => {
+  const stripe = [
+    ['Stripe', 'Auszahlung'],
+    ['Stripe Payments Europe Ltd', 'STRIPE PAYOUT po_1QxYz'],
+    ['STRIPE PAYMENTS UK LTD', ''],
+    ['Stripe Technology Europe, Limited', 'SEPA-Gutschrift'],
+    ['', 'Gutschrift STRIPE po_1AbC'],
+    ['Sparkasse', 'stripe.com Payout'],
+  ];
+  for (const [counterparty, purpose] of stripe) {
+    assert.deepEqual(isPaymentProviderTransfer({ counterparty, purpose }), { provider: 'stripe' }, `${counterparty} / ${purpose}`);
+  }
+  const other = [
+    ['Stripes Werbeagentur GmbH', 'Rechnung 12'],
+    ['Pinstripe Mode', 'Einkauf'],
+    ['Musterkunde GmbH', 'Zahlung RE-2026-014'],
+    ['PayPal Europe', 'PayPal Auszahlung'],
+  ];
+  for (const [counterparty, purpose] of other) {
+    assert.equal(isPaymentProviderTransfer({ counterparty, purpose }), null, `${counterparty} / ${purpose}`);
+  }
+});
+
+test('Stripe-Auszahlungen und -Abbuchungen werden als Geldtransit vorgeschlagen, nicht als Rechnung', () => {
+  const suggestions = suggestBankMatches(
+    [
+      tx('payout', '2026-11-10', 119, 'Stripe Payments Europe Ltd', 'STRIPE PAYOUT RE-2026-014'),
+      tx('debit', '2026-11-12', -12.5, 'STRIPE', 'Negativer Saldo'),
+      tx('customer', '2026-11-11', 119, 'Musterkunde GmbH', 'Zahlung RE-2026-014'),
+    ],
+    { invoices: [{ id: 'i1', invoiceNumber: 'RE-2026-014', customerName: 'Musterkunde GmbH', remaining: 119 }], receipts: [{ id: 'r1', name: 's.pdf', vendor: 'Stripe', gross: 12.5, documentDate: '2026-11-12' }], entries: [] },
+  );
+  const payout = suggestions.get('payout');
+  assert.equal(payout.kind, 'transit');
+  assert.equal(payout.provider, 'stripe');
+  assert.equal(payout.confidence, 'high');
+  assert.match(payout.reason, /Stripe-Import/);
+  const debit = suggestions.get('debit');
+  assert.equal(debit.kind, 'transit');
+  assert.equal(debit.confidence, 'medium', 'Abbuchungen werden nicht gesammelt übernommen');
+  // Die Rechnung bleibt für den echten Kundenumsatz frei.
+  assert.equal(suggestions.get('customer').kind, 'invoice');
+  assert.equal(suggestions.get('customer').invoiceId, 'i1');
+});
+
+test('Eine schon gebuchte Stripe-Überweisung bleibt „booked“', () => {
+  const suggestions = suggestBankMatches(
+    [tx('a', '2026-11-10', 119, 'Stripe Payments Europe Ltd', 'STRIPE PAYOUT')],
+    { invoices: [], receipts: [], entries: [{ entryType: 'income', entryDate: '2026-11-10', amount: 119, bankTransactionId: 'a' }] },
+  );
+  assert.equal(suggestions.get('a').kind, 'booked');
 });

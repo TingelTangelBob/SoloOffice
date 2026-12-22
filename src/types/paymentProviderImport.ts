@@ -23,6 +23,8 @@ export interface PaymentProviderImportResponse {
   dryRun: boolean;
   rows: PaymentProviderImportRow[];
   summary: { total: number; valid: number; duplicate: number; errors: number; amountCents: number; feeCents: number };
+  /** Hinweise, die die Übernahme nicht blockieren, etwa mögliche Doppelzählung mit Auszahlungen aus dem Kontoauszug. */
+  warnings?: string[];
   previewDigest: string;
   runId: string | null;
 }
