@@ -3845,9 +3845,12 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       saveState(state);
       return invoice as unknown as T;
     }
-    if (method === 'GET' && !id) return collectionResponse<T>(incoming);
+    if (method === 'GET' && !id) return collectionResponse<T>([...incoming]);
     if (method === 'POST' && !id) {
       const filename = String(data.filename || 'eingang.xml');
+      if (/\.pdf$/i.test(filename) || data.contentType === 'application/pdf') {
+        throw new Error('ZUGFeRD-PDFs lassen sich in der Vollversion auslesen. In der Demo können Sie den Ablauf mit einer XML-Datei ausprobieren.');
+      }
       const record: DemoRecord = {
         ...data,
         id: generateUUID(),

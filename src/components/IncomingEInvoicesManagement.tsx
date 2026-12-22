@@ -1,8 +1,10 @@
 import { type ForwardedRef, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, FileCheck2, Inbox, Loader2, Upload, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, FileCheck2, Inbox, Loader2, Upload, X } from 'lucide-react';
 import { useCustomers } from '../context/CustomerContext';
 import { apiService } from '../services/api';
+import { isDemoMode } from '../services/demoApi';
 import type { IncomingEInvoice } from '../types';
+import { downloadBlob } from '../utils/blobUtils';
 import { fileToBase64 } from '../utils/fileUtils';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { DialogShell } from './DialogShell';
@@ -13,18 +15,19 @@ import { StatusBadge } from './StatusBadge';
 import { SortableTableHeader } from './SortableTableHeader';
 import { sortByTableState, type SortState } from '../utils/tableSort';
 
-const MAX_XML_SIZE = 10 * 1024 * 1024;
+const MAX_INVOICE_SIZE = 10 * 1024 * 1024;
 
 interface IncomingEInvoicesManagementProps {
   searchQuery?: string;
   embedded?: boolean;
+  onInvoicesChange?: (invoices: IncomingEInvoice[]) => void;
   /** E-Rechnung, die nach dem Laden direkt geöffnet wird (aus der Übersicht „Alle“). */
   focusInvoiceId?: string | null;
 }
 
 export interface IncomingEInvoicesManagementHandle {
   openUpload: () => void;
-  /** Übernimmt XML-Dateien, die per Drag and Drop abgelegt wurden. */
+  /** Übernimmt XML-Dateien und ZUGFeRD-PDFs, die per Drag and Drop abgelegt wurden. */
   uploadFiles: (files: File[]) => Promise<void>;
 }
 
@@ -32,8 +35,38 @@ function statusLabel(invoice: IncomingEInvoice) {
   return invoice.validationStatus === 'validated' ? 'Geprüft' : 'Prüfung fehlgeschlagen';
 }
 
+function OriginalDownload({ invoice }: { invoice: IncomingEInvoice }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const download = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const original = await apiService.getIncomingEInvoice(invoice.id);
+      if (!original.content) throw new Error('Das Original ist nicht verfügbar.');
+      const bytes = Uint8Array.from(atob(original.content), char => char.charCodeAt(0));
+      downloadBlob(new Blob([bytes], { type: original.contentType }), original.filename);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Das Original konnte nicht heruntergeladen werden.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <button type="button" className="action-button mt-3 inline-flex min-h-10 items-center gap-2 px-3" disabled={busy} onClick={() => void download()}>
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+        {busy ? 'Original wird geladen …' : 'Original herunterladen'}
+      </button>
+      {error && <p role="alert" className="mt-2 text-sm text-rose-700">{error}</p>}
+    </div>
+  );
+}
+
 export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoicesManagement(
-  { searchQuery = '', embedded = false, focusInvoiceId = null }: IncomingEInvoicesManagementProps,
+  { searchQuery = '', embedded = false, onInvoicesChange, focusInvoiceId = null }: IncomingEInvoicesManagementProps,
   ref: ForwardedRef<IncomingEInvoicesManagementHandle>,
 ) {
   const { customers } = useCustomers();
@@ -47,12 +80,6 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
   const [sortState, setSortState] = useState<SortState>({ key: 'date', direction: 'desc' });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const openUpload = useCallback(() => fileInputRef.current?.click(), []);
-  const processFileRef = useRef<(file: File) => Promise<void>>(async () => undefined);
-  useImperativeHandle(ref, () => ({
-    openUpload,
-    uploadFiles: async files => { for (const file of files) await processFileRef.current(file); },
-  }), [openUpload]);
-
   const customerNames = useMemo(() => new Map(customers.map(customer => [customer.id, customer.name])), [customers]);
 
   const filteredInvoices = useMemo(() => {
@@ -90,6 +117,10 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!loading) onInvoicesChange?.(invoices);
+  }, [invoices, loading, onInvoicesChange]);
+
   const handledFocusId = useRef<string | null>(null);
   useEffect(() => {
     if (loading || !focusInvoiceId || handledFocusId.current === focusInvoiceId) return;
@@ -98,42 +129,49 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
     if (target) setSelected(target);
   }, [focusInvoiceId, invoices, loading]);
 
-  const processFile = async (file: File) => {
+  const uploadFiles = useCallback(async (files: File[]) => {
     setError('');
     setNotice('');
-    if (file.size > MAX_XML_SIZE) {
-      setError('Die XML-Datei darf höchstens 10 MB groß sein.');
-      return;
-    }
-    if (!file.name.toLowerCase().endsWith('.xml')) {
-      setError('Bitte eine XML-Datei auswählen.');
-      return;
-    }
-
     setUploading(true);
-    try {
-      const created = await apiService.receiveEInvoice({
-        filename: file.name,
-        content: await fileToBase64(file),
-        contentType: file.type || 'application/xml',
-      });
-      setInvoices(current => [created, ...current]);
-      setSelected(created);
-      setNotice(created.validationStatus === 'validated'
-        ? 'E-Rechnung übernommen und strukturell geprüft. Bitte die Zuordnung kontrollieren.'
-        : 'E-Rechnung archiviert, aber die Strukturprüfung meldet fehlende Pflichtfelder.');
-    } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : 'E-Rechnung konnte nicht übernommen werden.');
-    } finally {
-      setUploading(false);
+    const created: IncomingEInvoice[] = [];
+    const problems: string[] = [];
+    for (const file of files) {
+      if (file.size > MAX_INVOICE_SIZE) {
+        problems.push(`„${file.name}“ ist größer als 10 MB.`);
+        continue;
+      }
+      const pdf = /\.pdf$/i.test(file.name);
+      if (!pdf && !/\.xml$/i.test(file.name)) {
+        problems.push(`„${file.name}“ kann nicht übernommen werden. Bitte eine XML-Datei oder ein ZUGFeRD-PDF auswählen.`);
+        continue;
+      }
+      try {
+        created.push(await apiService.receiveEInvoice({
+          filename: file.name,
+          content: await fileToBase64(file),
+          contentType: pdf ? 'application/pdf' : 'application/xml',
+        }));
+      } catch (reason) {
+        problems.push(`„${file.name}“: ${reason instanceof Error ? reason.message : 'E-Rechnung konnte nicht übernommen werden.'}`);
+      }
     }
-  };
-  processFileRef.current = processFile;
+    setUploading(false);
+    if (created.length) {
+      setInvoices(current => [...created.slice().reverse(), ...current]);
+      if (files.length === 1) setSelected(created[0]);
+      const failed = created.filter(invoice => invoice.validationStatus !== 'validated').length;
+      setNotice(failed
+        ? `${created.length} archiviert. Bei ${failed} fehlen Pflichtfelder.`
+        : `${created.length === 1 ? 'E-Rechnung' : `${created.length} E-Rechnungen`} übernommen und strukturell geprüft.`);
+    }
+    if (problems.length) setError(problems.join(' '));
+  }, []);
+  useImperativeHandle(ref, () => ({ openUpload, uploadFiles }), [openUpload, uploadFiles]);
 
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files || []);
     event.target.value = '';
-    if (file) await processFile(file);
+    if (files.length) await uploadFiles(files);
   };
 
   const linkCustomer = async (customerId: string) => {
@@ -157,19 +195,19 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
 
   return (
     <>
-      <input ref={fileInputRef} type="file" accept=".xml,application/xml,text/xml" className="hidden" onChange={handleUpload} disabled={uploading} />
+      <input ref={fileInputRef} type="file" accept=".xml,application/xml,text/xml,.pdf,application/pdf" multiple className="hidden" onChange={handleUpload} disabled={uploading} />
       <div className="space-y-4 sm:space-y-6">
       {!embedded && <PageHeader icon={Inbox} title="E-Rechnungseingang" subtitle="E-Rechnungen lokal empfangen, prüfen, archivieren und zuordnen">
-        <button type="button" onClick={openUpload} className="btn-primary inline-flex min-h-11 min-w-11 sm:min-h-0 sm:h-9 items-center justify-center gap-2 rounded-lg px-2 text-white transition-colors hover:brightness-90 xl:min-w-0 xl:px-4" title="E-Rechnung als XML übernehmen" disabled={uploading}>
+        <button type="button" onClick={openUpload} className="btn-primary inline-flex min-h-11 min-w-11 sm:min-h-0 sm:h-9 items-center justify-center gap-2 rounded-lg px-2 text-white transition-colors hover:brightness-90 xl:min-w-0 xl:px-4" title="E-Rechnung übernehmen" disabled={uploading}>
           {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-          <span className="hidden xl:inline">{uploading ? 'Wird geprüft …' : 'XML übernehmen'}</span>
+          <span className="hidden xl:inline">{uploading ? 'Wird geprüft …' : 'E-Rechnung übernehmen'}</span>
         </button>
       </PageHeader>}
 
       {(error || notice) && (
         <div className={`flex items-start gap-3 rounded-xl border p-4 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
           {error ? <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" /> : <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />}
-          <span className="flex-1">{error || notice}</span>
+          <span role={error ? 'alert' : 'status'} className="min-w-0 flex-1 break-words">{notice} {error}</span>
           <button type="button" onClick={() => { setError(''); setNotice(''); }} aria-label="Hinweis schließen"><X className="h-4 w-4" /></button>
         </div>
       )}
@@ -185,13 +223,15 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 className="text-lg font-semibold text-gray-900">Eingegangene E-Rechnungen</h2>
-            <p className="mt-1 text-sm text-gray-500">XRechnung und CII werden mit Hash archiviert und auf Pflichtfelder geprüft.</p>
+            <p className="mt-1 text-sm text-gray-500">{isDemoMode
+              ? 'Die Demo zeigt den Ablauf mit Beispieldaten. Wählen Sie eine XML-Datei. ZUGFeRD-PDFs liest die Vollversion aus.'
+              : 'SoloOffice prüft die Pflichtfelder in der XML-Datei oder im ZUGFeRD-PDF und archiviert das Original.'}</p>
           </div>
-          <p className="flex items-center gap-1.5 text-xs text-gray-500" title="Die Prüfung ersetzt keine KOSIT-/FeRD-Referenzvalidierung. Externe XML-Entitäten werden abgewiesen, ein Löschen ist nicht vorgesehen."><FileCheck2 className="h-3.5 w-3.5 shrink-0" />XML bis 10 MB · keine KOSIT-Referenzprüfung</p>
+          <p className="flex items-center gap-1.5 text-xs text-gray-500" title="Die Prüfung ersetzt keine KOSIT-/FeRD-Referenzvalidierung. Externe XML-Entitäten werden abgewiesen, ein Löschen ist nicht vorgesehen."><FileCheck2 className="h-3.5 w-3.5 shrink-0" />{isDemoMode ? 'XML' : 'XML oder ZUGFeRD-PDF'} bis 10 MB · keine KoSIT-Referenzprüfung</p>
         </div>
 
         {loading ? <TableSkeleton rows={5} columns={5} label="Eingänge werden geladen …" className="mt-5 overflow-hidden rounded-xl border border-gray-200" /> : invoices.length === 0 ? (
-          <div className="mt-5 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState variant="receipts" title="Noch keine E-Rechnung eingegangen" description="Wählen Sie eine XRechnung- oder CII-XML-Datei aus." action={{ label: 'XML übernehmen', onClick: openUpload, disabled: uploading }} /></div>
+          <div className="mt-5 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState variant="receipts" title="Noch keine E-Rechnung eingegangen" description="Wählen Sie eine XML-Datei (XRechnung oder CII) oder ein PDF mit eingebetteter Rechnungs-XML (ZUGFeRD oder Factur-X)." action={{ label: 'E-Rechnung übernehmen', onClick: openUpload, disabled: uploading }} /></div>
         ) : filteredInvoices.length === 0 ? (
           <div className="mt-5 rounded-xl border border-dashed border-gray-300 bg-gray-50"><EmptyState compact variant="metric" title="Keine passenden E-Rechnungen gefunden." description="Passen Sie den Suchbegriff an." /></div>
         ) : (
@@ -281,9 +321,9 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
             <section>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <h3 className="text-base font-semibold text-gray-900">Erkannte Rechnungsdaten</h3>
-                <span className="text-xs text-gray-500">{selected.format}</span>
+                <span className="text-xs text-gray-500">{selected.contentType === 'application/pdf' ? 'PDF · eingebettete XML' : selected.format}</span>
               </div>
-              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
+              <dl className="mt-3 grid grid-cols-2 break-words gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
                 <div><dt className="text-gray-500">Rechnungsnummer</dt><dd className="font-medium">{selected.invoiceNumber || 'Nicht erkannt'}</dd></div>
                 <div><dt className="text-gray-500">Rechnungsdatum</dt><dd className="font-medium">{selected.issueDate ? formatDate(selected.issueDate, 'de-DE', 'DD.MM.YYYY') : 'Nicht erkannt'}</dd></div>
                 <div><dt className="text-gray-500">Gesamtbetrag</dt><dd className="font-medium tabular-nums">{selected.grossAmount === undefined ? 'Nicht erkannt' : formatCurrency(selected.grossAmount, 'de-DE', 'european', selected.currency || 'EUR')}</dd></div>
@@ -291,6 +331,7 @@ export const IncomingEInvoicesManagement = forwardRef(function IncomingEInvoices
                 <div><dt className="text-gray-500">Steuernummer</dt><dd className="font-medium">{selected.supplierTaxId || 'Nicht erkannt'}</dd></div>
                 <div><dt className="text-gray-500">BuyerReference</dt><dd className="font-medium">{selected.buyerReference || 'Nicht vorhanden'}</dd></div>
               </dl>
+              {(!isDemoMode || selected.content) && <OriginalDownload key={selected.id} invoice={selected} />}
             </section>
             <section className="border-t border-gray-200 pt-5">
               <h3 className="text-base font-semibold text-gray-900">Kunde zuordnen</h3>

@@ -16,6 +16,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 - Zahlungen: Auf eine voll bezahlte Rechnung lässt sich kein weiterer Cent buchen.
 - Umsatzsteuer-Voranmeldung: Bei Ist-Versteuerung weist ein Hinweis auf versendete Gutschriften hin, die in der Berechnung noch nicht berücksichtigt sind.
 - Auswertungen mit ungültiger Jahresangabe melden einen Eingabefehler statt eines Serverfehlers. Auftragsnummern und wiederkehrende Ausgaben richten sich nach dem Datum in Deutschland.
+- Unter „Belege → E-Rechnungen“ lassen sich ZUGFeRD- und Factur-X-PDFs einlesen. SoloOffice übernimmt die Daten aus der eingebetteten Rechnungs-XML und bewahrt das Original zum Herunterladen auf. Die Rechnungsnummer wird auch bei separaten CII-Dateien aus dem Rechnungskopf gelesen.
 
 ## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
 

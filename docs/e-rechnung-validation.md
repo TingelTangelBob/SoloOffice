@@ -86,3 +86,18 @@ für XRechnung 3.0.2.
 Der FeRD-/Factur-X-Validator für ZUGFeRD wird weiterhin nicht automatisch
 heruntergeladen. Der ZUGFeRD-PDF-Fall aus der manuellen Release-Prüfung bleibt
 offen.
+
+## Eingehende Rechnungen
+
+Unter „Belege → E-Rechnungen“ liest SoloOffice XML direkt ein. Bei PDFs
+extrahiert das Backend den XML-Anhang lokal mit Poppler (`pdfdetach`).
+Vorrang haben `factur-x.xml`, `zugferd-invoice.xml`, `zugferd.xml` und
+`xrechnung.xml`. Andernfalls kommt ein einzelner XML-Anhang infrage.
+Bei Mehrdeutigkeit ist die Rechnungs-XML separat einzureichen.
+Für die Originaldatei und für die entpackte XML gelten jeweils 10 MB.
+
+Der Eingang liest die Kopfdaten aus CII und UBL Invoice. Er prüft
+Rechnungsnummer, Datum und Währung. Fehlende Pflichtfelder werden am
+archivierten Original vermerkt. PDF und XML werden inhaltlich nicht
+miteinander abgeglichen. Der Import löst keine Buchung aus.
+Die browserbasierte Demo simuliert den XML-Eingang mit Beispieldaten.
