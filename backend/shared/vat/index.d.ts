@@ -1,5 +1,6 @@
 import type { MoneyItem } from '../../utils/documentMoney.js';
 import type { VatPeriodType } from './periods.js';
+import type { InvoiceVatTreatment } from './treatment.js';
 
 export * from './periods.js';
 
@@ -47,7 +48,7 @@ export interface VatInvoiceInput {
   globalDiscountAmount?: number | null;
   referenceInvoiceId?: string | null;
   /** Maßgebliche Behandlung einer 0-%-Rechnung (SO-104), bereits aufgelöst. */
-  vatTreatment?: 'domestic_reverse_charge' | 'eu_service' | 'eu_goods' | 'third_country' | null;
+  vatTreatment?: InvoiceVatTreatment | null;
   /** Kunde laut Dokument-Snapshot, für die Zusammenfassende Meldung. */
   customer?: { name?: string; country?: string; taxId?: string | null } | null;
 }
@@ -102,7 +103,7 @@ export interface VatKennzahlen {
   kz46: number; kz47: number; kz84: number; kz85: number;
   kz66: number; kz67: number; kz39: number;
   /** Umsätze ohne deutsche Steuer (SO-104): EU-Leistungen § 18b, ig. Lieferungen, nicht steuerbar, § 13b Abs. 5. */
-  kz21: number; kz41: number; kz45: number; kz60: number;
+  kz21: number; kz41: number; kz43: number; kz45: number; kz60: number;
   /** Steuer auf Kz 81 bzw. Kz 86 (Summe der erfassten Steuerbeträge, centgenau). */
   tax19: number; tax7: number;
   /** Verbleibende Vorauszahlung (+) bzw. Überschuss (−). */

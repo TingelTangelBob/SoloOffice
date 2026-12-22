@@ -1,13 +1,15 @@
-export type InvoiceVatTreatment = 'domestic_reverse_charge' | 'eu_service' | 'eu_goods' | 'third_country';
+export type InvoiceVatTreatment = 'domestic_reverse_charge' | 'eu_service' | 'eu_goods' | 'third_country' | 'export_goods' | 'exempt' | 'zero_rate';
 export interface InvoiceVatTreatmentInfo {
   label: string;
   clause: string;
-  xmlCategory: 'AE' | 'K' | 'O';
+  xmlCategory: 'AE' | 'K' | 'O' | 'G' | 'E' | 'Z';
   exemptionReason: string;
-  kennzahl: 'kz21' | 'kz41' | 'kz45' | 'kz60';
+  kennzahl: 'kz21' | 'kz41' | 'kz43' | 'kz45' | 'kz48' | 'kz60' | 'kz87';
   zmType: 'S' | 'L' | null;
   needsBuyerVatId: boolean;
   sellerVatId: boolean;
+  /** Bei Ist-Versteuerung entsteht der Umsatz erst mit der Zahlung (§ 13 Abs. 1 Nr. 1 Buchst. b, § 20 UStG). */
+  taxedOnReceipt?: boolean;
 }
 export interface VatTreatmentParty { name?: string; country?: string | null; taxId?: string | null }
 export const EU_COUNTRY_CODES: readonly string[];

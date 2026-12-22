@@ -6,7 +6,7 @@
  */
 export const name = '077_invoice_vat_treatment';
 
-const VALUES = "'domestic_reverse_charge','eu_service','eu_goods','third_country'";
+const VALUES = "'domestic_reverse_charge','eu_service','eu_goods','third_country','export_goods','exempt','zero_rate'";
 
 export async function up(client) {
   await client.query('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS vat_treatment VARCHAR(30)');

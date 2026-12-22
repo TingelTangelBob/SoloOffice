@@ -11,6 +11,7 @@
     "test": "npm run test:frontend",
     "test:frontend": "tsc -p tsconfig.frontend-tests.json && node --test test/frontend/*.test.mjs",
     "test:xrechnung": "bash scripts/validate-xrechnung.sh",
+    "test:zugferd": "bash scripts/validate-xrechnung.sh && bash scripts/validate-zugferd.sh .test-dist/xrechnung/fixtures/*.pdf",
     "test:xrechnung:report": "node --test test/xrechnung/*.test.mjs",
     "typecheck": "tsc --noEmit --pretty false -p tsconfig.app.json",
     "audit:dependencies": "npm audit --audit-level=high && npm audit --omit=dev --audit-level=moderate",

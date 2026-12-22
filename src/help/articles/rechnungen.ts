@@ -186,6 +186,17 @@ export const rechnungenArticles: HelpArticle[] = [
         'Haken Sie das gewünschte Format an: **PDF** und, wenn verlangt, **XRechnung (XML)**. Mehrfachauswahl ist möglich, ohne Auswahl bleibt **PDF** gesetzt.',
         'Bestätigen Sie den Dialog. Beim Versand hängt SoloOffice die gewählten Dateien an die E-Mail an.',
       ] },
+      { type: 'heading', text: 'Rechnungen mit 0 % Umsatzsteuer' },
+      { type: 'paragraph', text: 'Haben alle Positionen 0 %, erscheint im Rechnungsformular das Feld **Steuerliche Behandlung**. Davon hängen der Hinweis auf der Rechnung, die Steuerkategorie in der E-Rechnung und die Zeile in der Umsatzsteuer-Übersicht ab. SoloOffice schlägt nach dem Land des Kunden etwas vor. Prüfen Sie den Vorschlag, vor allem bei:' },
+      {
+        type: 'list',
+        items: [
+          'Warenlieferungen in ein Land außerhalb der EU (Ausfuhr),',
+          'steuerfreien Leistungen nach § 4 UStG, zum Beispiel Unterricht, Heilbehandlung oder Vermietung,',
+          'Photovoltaikanlagen mit dem Nullsteuersatz nach § 12 Abs. 3 UStG.',
+        ],
+      },
+      { type: 'paragraph', text: 'Als Kleinunternehmer sehen Sie das Feld nicht. Dort steht immer der Hinweis auf § 19 UStG.' },
       { type: 'heading', text: 'Wann brauchen Sie sie?' },
       {
         type: 'list',
@@ -195,7 +206,7 @@ export const rechnungenArticles: HelpArticle[] = [
           'Ob Sie E-Rechnungen ausstellen müssen, hängt von Ihrem Betrieb ab. Eine Übersicht dazu steht im Begriffsartikel.',
         ],
       },
-      { type: 'note', tone: 'warning', text: 'SoloOffice prüft die erzeugte Datei nicht gegen einen amtlichen Validator. Kontrollieren Sie vor dem Versand Firmendaten, Bankverbindung und Leitweg-ID. Welche Pflichten für Sie gelten und ab wann, klären Sie mit Ihrer Steuerberatung. SoloOffice ersetzt keine Steuerberatung.' },
+      { type: 'note', tone: 'warning', text: 'SoloOffice prüft beim Erzeugen nur Aufbau und Pflichtfelder, nicht jede einzelne Rechnung mit einem amtlichen Validator. Kontrollieren Sie vor dem Versand Firmendaten, Bankverbindung und Leitweg-ID. Welche Pflichten für Sie gelten und ab wann, klären Sie mit Ihrer Steuerberatung. SoloOffice ersetzt keine Steuerberatung.' },
       { type: 'link', label: 'Hinweise zur E-Rechnung in den Einstellungen', page: 'settings/invoices' },
     ],
     related: ['e-rechnung-xrechnung-zugferd', 'rechnung-versenden-pdf-email', 'eingehende-e-rechnungen-uebernehmen', 'kundenart-person-organisation'],

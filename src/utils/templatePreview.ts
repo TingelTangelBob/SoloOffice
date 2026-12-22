@@ -1,6 +1,7 @@
 import type { Company, Customer, DocumentTemplate, Invoice, JobEntry, Quote } from '../types';
 import { calculateDocumentMoney } from '../../backend/utils/documentMoney.js';
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
+import { embedDocumentFonts } from './pdf/documentFonts';
 import {
   drawPreparedDocument,
   prepareInvoiceDocument,
@@ -228,7 +229,8 @@ function prepareTemplatePreview(template: DocumentTemplate, company: Company): {
 /** Echtes PDF der Vorlage, z. B. zum Öffnen oder Herunterladen. */
 export async function generateTemplatePreview(template: DocumentTemplate, company: Company): Promise<TemplatePreviewResult> {
   const { prepared, fileName } = prepareTemplatePreview(template, company);
-  const pdf = new jsPDF();
+  const pdf = new jsPDF({ putOnlyUsedFonts: true, compress: true });
+  await embedDocumentFonts(pdf, prepared.template.fontFamily);
   pdf.setProperties({ title: fileName.replace(/\.pdf$/, '').replace(/_/g, ' '), creator: 'SoloOffice' });
   await drawPreparedDocument(pdf, prepared);
   return { blob: pdf.output('blob'), fileName };

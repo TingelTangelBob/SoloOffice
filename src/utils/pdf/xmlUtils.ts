@@ -93,7 +93,7 @@ export function countryCode(country?: string): string {
   throw new Error('Das Land fehlt oder ist unbekannt. Bitte hinterlegen Sie ein gültiges Land oder Länderkürzel, zum Beispiel DE.');
 }
 
-export type TaxCategory = 'S' | 'E' | 'AE' | 'K' | 'O';
+export type TaxCategory = 'S' | 'E' | 'AE' | 'K' | 'O' | 'G' | 'Z';
 
 /**
  * Steuerkategorie nach EN 16931. Positionen mit 0 % richten sich nach der steuerlichen
@@ -106,9 +106,19 @@ export function taxCategoryCode(rate: number, isSmallBusiness = false, treatment
 }
 
 export function taxExemptionReason(category: TaxCategory, treatment: InvoiceVatTreatment | null = null): string {
-  if (category === 'E') return 'Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG';
-  if (category === 'S') return '';
+  if (category === 'E' && treatment !== 'exempt') return 'Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG';
+  if (category === 'S' || category === 'Z') return '';
   return invoiceVatTreatmentInfo(treatment)?.exemptionReason ?? 'Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b UStG';
+}
+
+/**
+ * Steuerkennung des Verkäufers: USt-IdNr. (VA), sonst die Steuernummer (FC). Ohne USt-IdNr. dient die
+ * Steuernummer zugleich als Verkäuferkennung (BR-CO-26); viele Kleinunternehmer haben nur sie.
+ */
+export function sellerTaxIds(company: { taxId?: string; taxIdentificationNumber?: string }, showVatId: boolean) {
+  const vatId = showVatId ? String(company.taxId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
+  const taxNumber = vatId ? '' : String(company.taxIdentificationNumber || '').trim();
+  return { vatId, taxNumber };
 }
 
 /** Behandlung, Hinweistext und Kennzeichen für eine Rechnung samt Kunde (SO-104). */

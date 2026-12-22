@@ -1,4 +1,5 @@
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
+import { embedDocumentFonts } from './pdf/documentFonts';
 import type { Customer } from '../types';
 import { csvFileName, downloadCsv } from './csvExport';
 import type { CsvColumn } from './csvExport';
@@ -55,8 +56,9 @@ function pdfRows(customer: Customer): Array<[string, string]> {
   ].map(([label, value]) => [label, pdfText(value)] as [string, string]);
 }
 
-export function downloadCustomerPdf(customers: Customer[], baseName = 'kunden') {
-  const pdf = new jsPDF();
+export async function downloadCustomerPdf(customers: Customer[], baseName = 'kunden'): Promise<void> {
+  const pdf = new jsPDF({ putOnlyUsedFonts: true, compress: true });
+  await embedDocumentFonts(pdf);
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
   const left = 18;

@@ -1,5 +1,6 @@
 import { pool } from '../database.js';
 import { findInvoiceById } from '../queries/invoiceQueries.js';
+import { getTaxProfile } from './taxProfiles.js';
 import { INVOICE_VAT_TREATMENTS } from '../shared/vat/treatment.js';
 import { calculateDocumentMoney } from '../utils/documentMoney.js';
 import { captureInvoiceSnapshot } from './invoiceSnapshot.js';
@@ -142,6 +143,19 @@ function normalizeVatTreatment(value, items) {
   return zeroOnly ? value : null;
 }
 
+/**
+ * Ohne ausdrückliche Wahl sind 0-%-Rechnungen steuerfreier Bildungsträger (§ 4 Nr. 21 UStG) steuerfrei,
+ * nicht Reverse Charge. In allen anderen Fällen bleibt es bei der Ableitung aus dem Kundenland (null).
+ */
+export async function defaultInvoiceVatTreatment(client, value, items, issueDate) {
+  const normalized = normalizeVatTreatment(value, items);
+  if (normalized || !items.length || items.some(item => Number(item.taxRate) !== 0)) return normalized;
+  const year = Number((issueDate instanceof Date ? issueDate.toISOString() : String(issueDate || '')).slice(0, 4));
+  if (!Number.isInteger(year) || year < 2000 || year > 2200) return null;
+  const profile = await getTaxProfile(year, client.query.bind(client));
+  return profile?.vatStatus === 'education_exempt' ? 'exempt' : null;
+}
+
 export async function createInvoice(data, transactionHook) {
   const {
     customerId,
@@ -167,7 +181,7 @@ export async function createInvoice(data, transactionHook) {
   }
 
   const money = calculateDocumentMoney({ ...data, items }, { documentType });
-  const vatTreatment = normalizeVatTreatment(requestedVatTreatment, money.items);
+  normalizeVatTreatment(requestedVatTreatment, money.items);
   if (status === 'paid' && documentType === 'invoice') {
     throw invoiceError('Bitte die Rechnung zunächst anlegen und anschließend den Zahlungseingang erfassen.', 409);
   }
@@ -336,6 +350,7 @@ export async function createInvoice(data, transactionHook) {
 
     const { items: processedItems, subtotal, taxAmount, total, globalDiscountType, globalDiscountValue, globalDiscountAmount: globalDiscAmount } = money;
     const documentSnapshot = await captureInvoiceSnapshot(client, customerId);
+    const vatTreatment = await defaultInvoiceVatTreatment(client, requestedVatTreatment, money.items, issueDate);
 
     // Insert invoice
     const invoiceResult = await client.query(`

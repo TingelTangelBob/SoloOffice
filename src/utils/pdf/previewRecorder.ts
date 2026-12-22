@@ -5,7 +5,7 @@
  * Vorschau dieselben Zeilen und Positionen zeigt wie das spätere PDF.
  */
 
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
 import type { PdfSurface } from './documentRenderer';
 
 const PT = 0.3528;

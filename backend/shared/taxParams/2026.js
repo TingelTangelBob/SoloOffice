@@ -129,6 +129,7 @@ export default {
       "kz83": "Verbleibende Umsatzsteuer-Vorauszahlung bzw. verbleibender Überschuss",
       "kz21": "Nicht steuerbare sonstige Leistungen gemäß § 18b Satz 1 Nr. 2 UStG (EU-Unternehmen)",
       "kz41": "Innergemeinschaftliche Lieferungen an Abnehmer mit USt-IdNr. (§ 4 Nr. 1 Buchst. b UStG)",
+      "kz43": "Weitere steuerfreie Umsätze mit Vorsteuerabzug, z. B. Ausfuhrlieferungen",
       "kz45": "Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)",
       "kz60": "Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer nach § 13b Abs. 5 UStG schuldet"
     },

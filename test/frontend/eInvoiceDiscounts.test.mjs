@@ -119,6 +119,7 @@ const euOptions = { ...options, customer: { ...options.customer, country: 'Öste
 const thirdCountryOptions = { company: { ...options.company, taxIdentificationNumber: '12/345/67890' }, customer: { ...options.customer, country: 'USA' } };
 const treatments = {
   domestic_reverse_charge: ['AE', options], eu_service: ['AE', euOptions], eu_goods: ['K', euOptions], third_country: ['O', thirdCountryOptions],
+  export_goods: ['G', { ...options, customer: { ...options.customer, country: 'Schweiz' } }], exempt: ['E', options], zero_rate: ['Z', options],
 };
 
 for (const [vatTreatment, [category, documentOptions]] of Object.entries(treatments)) {

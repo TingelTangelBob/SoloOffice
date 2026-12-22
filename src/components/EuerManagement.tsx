@@ -2,6 +2,7 @@ import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState 
 import { UnitField } from './UnitInput';
 import { DialogActions } from './DialogActions';
 import { jsPDF } from 'jspdf';
+import { embedDocumentFonts } from '../utils/pdf/documentFonts';
 import {
   AlertTriangle,
   ArrowRight,
@@ -1116,8 +1117,9 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     setNotice('JSON-Export für den Steuerberater wurde erstellt.');
   };
 
-  const exportPdf = () => {
-    const doc = new jsPDF({ orientation: 'landscape' });
+  const exportPdf = async () => {
+    const doc = new jsPDF({ orientation: 'landscape', putOnlyUsedFonts: true, compress: true });
+    await embedDocumentFonts(doc);
     const pageWidth = doc.internal.pageSize.getWidth();
     let cursor = 16;
     doc.setFontSize(18);
@@ -1216,8 +1218,9 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
     setNotice('CSV der Monatsübersicht wurde erstellt.');
   };
 
-  const exportMonthlyPdf = () => {
-    const doc = new jsPDF({ orientation: 'portrait' });
+  const exportMonthlyPdf = async () => {
+    const doc = new jsPDF({ orientation: 'portrait', putOnlyUsedFonts: true, compress: true });
+    await embedDocumentFonts(doc);
     const pageWidth = doc.internal.pageSize.getWidth();
     const right = pageWidth - 14;
     const columns = isSmallBusiness
@@ -1573,9 +1576,9 @@ export function EuerManagement({ onNavigate, initialAction }: EuerManagementProp
             <ActionMenu ariaLabel="Export öffnen" title="Export" icon={<FileOutput className="h-4 w-4" />} containerClassName="shrink-0" triggerClassName="action-menu-export-trigger !h-9 !min-h-0" menuClassName="min-w-56">
               <ActionMenuItem icon={<FileText className="h-4 w-4" />} tone="blue" onClick={exportCsv}>Steuerberater-Export (CSV)</ActionMenuItem>
               <ActionMenuItem icon={<FileJson className="h-4 w-4" />} tone="indigo" onClick={exportJson}>Steuerberater-Export (JSON)</ActionMenuItem>
-              <ActionMenuItem icon={<FileOutput className="h-4 w-4" />} tone="green" onClick={exportPdf}>PDF</ActionMenuItem>
+              <ActionMenuItem icon={<FileOutput className="h-4 w-4" />} tone="green" onClick={() => void exportPdf()}>PDF</ActionMenuItem>
               <ActionMenuItem icon={<FileText className="h-4 w-4" />} tone="blue" onClick={exportMonthlyCsv}>Monatsübersicht (CSV)</ActionMenuItem>
-              <ActionMenuItem icon={<FileOutput className="h-4 w-4" />} tone="green" onClick={exportMonthlyPdf}>Monatsübersicht (PDF)</ActionMenuItem>
+              <ActionMenuItem icon={<FileOutput className="h-4 w-4" />} tone="green" onClick={() => void exportMonthlyPdf()}>Monatsübersicht (PDF)</ActionMenuItem>
             </ActionMenu>
             {can('data.write') && <button type="button" aria-label="Ausgabe hinzufügen" title="Ausgabe hinzufügen" disabled={!entriesReady || busy} onClick={() => openExpenseForMonth(Math.min(11, monthWindowStart + 2))} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-primary-custom hover:bg-gray-50 disabled:opacity-50 tablet:hidden"><Plus className="h-4 w-4" aria-hidden="true" /></button>}
           </div>

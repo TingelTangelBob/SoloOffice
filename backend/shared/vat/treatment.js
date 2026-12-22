@@ -1,22 +1,23 @@
 /**
  * Steuerliche Behandlung von Ausgangsrechnungen ohne deutsche Umsatzsteuer (SO-104).
  *
- * Eine Rechnung, deren Positionen alle 0 % tragen, ist bei regelbesteuerten Unternehmern
- * nie „einfach steuerfrei“: Sie ist entweder ein Reverse-Charge-Fall im Inland (§ 13b UStG),
- * eine sonstige Leistung an ein Unternehmen im übrigen EU-Gebiet (§ 3a Abs. 2, § 18b UStG),
- * eine innergemeinschaftliche Lieferung (§ 4 Nr. 1 Buchst. b, § 6a UStG) oder eine im Inland
- * nicht steuerbare Leistung an einen Kunden außerhalb der EU. Davon hängen Rechnungshinweis,
+ * Eine Rechnung, deren Positionen alle 0 % tragen, kann bei regelbesteuerten Unternehmern
+ * Verschiedenes bedeuten: Reverse Charge im Inland (§ 13b UStG), sonstige Leistung an ein
+ * Unternehmen im übrigen EU-Gebiet (§ 3a Abs. 2, § 18b UStG), innergemeinschaftliche Lieferung
+ * (§ 4 Nr. 1 Buchst. b, § 6a UStG), nicht steuerbare Leistung an einen Kunden außerhalb der EU,
+ * Ausfuhrlieferung (§ 4 Nr. 1 Buchst. a, § 6 UStG), steuerfreie Leistung ohne Vorsteuerabzug
+ * (§ 4 Nr. 8 bis 29 UStG) oder Nullsteuersatz (§ 12 Abs. 3 UStG). Davon hängen Rechnungshinweis,
  * XML-Steuerkategorie, UStVA-Kennzahl und Zusammenfassende Meldung ab.
  *
  * Quellen: § 14a Abs. 1, 3 und 5 UStG; § 18a UStG; § 18b Satz 1 Nr. 2 UStG;
- * Vordruckmuster UStVA 2026; EN 16931 (Kategorien AE, K, O).
+ * Vordruckmuster UStVA 2026; EN 16931 (Kategorien AE, E, G, K, O, Z).
  */
 
 /** Mitgliedstaaten der EU (ISO 3166-1). Griechenland trägt in USt-IdNr. und ZM das Präfix „EL“. */
 export const EU_COUNTRY_CODES = Object.freeze(['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK']);
 const EU = new Set(EU_COUNTRY_CODES);
 
-export const INVOICE_VAT_TREATMENTS = Object.freeze(['domestic_reverse_charge', 'eu_service', 'eu_goods', 'third_country']);
+export const INVOICE_VAT_TREATMENTS = Object.freeze(['domestic_reverse_charge', 'eu_service', 'eu_goods', 'third_country', 'export_goods', 'exempt', 'zero_rate']);
 
 const fold = value => String(value ?? '').trim().toLocaleLowerCase('de-DE')
   .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z]/g, '');
@@ -95,10 +96,28 @@ const TREATMENT_INFO = Object.freeze({
     kennzahl: 'kz41', zmType: 'L', needsBuyerVatId: true, sellerVatId: true,
   }),
   third_country: Object.freeze({
-    label: 'Kunde außerhalb der EU: im Inland nicht steuerbar',
+    label: 'Kunde außerhalb der EU: Leistung, im Inland nicht steuerbar',
     clause: 'Im Inland nicht steuerbare Leistung (Leistungsort im Ausland) / Not subject to German VAT.',
     xmlCategory: 'O', exemptionReason: 'Im Inland nicht steuerbar (Leistungsort im Ausland)',
     kennzahl: 'kz45', zmType: null, needsBuyerVatId: false, sellerVatId: false,
+  }),
+  export_goods: Object.freeze({
+    label: 'Kunde außerhalb der EU: Warenlieferung (Ausfuhr)',
+    clause: 'Steuerfreie Ausfuhrlieferung (§ 4 Nr. 1 Buchst. a, § 6 UStG) / VAT-exempt export.',
+    xmlCategory: 'G', exemptionReason: 'Steuerfreie Ausfuhrlieferung (§ 4 Nr. 1 Buchst. a, § 6 UStG)',
+    kennzahl: 'kz43', zmType: null, needsBuyerVatId: false, sellerVatId: true, taxedOnReceipt: true,
+  }),
+  exempt: Object.freeze({
+    label: 'Steuerfreie Leistung (§ 4 UStG), z. B. Unterricht, Heilbehandlung, Vermietung',
+    clause: 'Steuerfreie Leistung nach § 4 UStG.',
+    xmlCategory: 'E', exemptionReason: 'Steuerfreie Leistung nach § 4 UStG',
+    kennzahl: 'kz48', zmType: null, needsBuyerVatId: false, sellerVatId: true, taxedOnReceipt: true,
+  }),
+  zero_rate: Object.freeze({
+    label: 'Nullsteuersatz für Photovoltaikanlagen (§ 12 Abs. 3 UStG)',
+    clause: 'Umsatzsteuersatz 0 % nach § 12 Abs. 3 UStG (Photovoltaikanlage).',
+    xmlCategory: 'Z', exemptionReason: '',
+    kennzahl: 'kz87', zmType: null, needsBuyerVatId: false, sellerVatId: true, taxedOnReceipt: true,
   }),
 });
 
@@ -142,6 +161,8 @@ export function invoiceVatTreatmentProblems(treatment, { customer, company } = {
     else if (code && vat.country !== code && vat.prefix !== 'XI') problems.push(`Die USt-IdNr. des Kunden (${vat.prefix}) passt nicht zum Land der Anschrift.`);
     if (!splitVatId(company?.taxId)) problems.push('Auf der Rechnung muss deine eigene USt-IdNr. stehen. Bitte in den Firmendaten eintragen.');
   }
-  if (treatment === 'third_country' && code && (code === 'DE' || isEuCountry(code))) problems.push('Der Kunde sitzt nicht außerhalb der EU.');
+  if (treatment === 'domestic_reverse_charge' && !splitVatId(customer?.taxId)) problems.push('Für eine E-Rechnung mit Reverse Charge braucht der Kunde eine USt-IdNr. Ohne sie bitte als PDF versenden.');
+  if (treatment === 'export_goods' && !splitVatId(company?.taxId)) problems.push('Eine E-Rechnung über eine Ausfuhr braucht deine eigene USt-IdNr. Bitte in den Firmendaten eintragen.');
+  if (['third_country', 'export_goods'].includes(treatment) && code && (code === 'DE' || isEuCountry(code))) problems.push('Der Kunde sitzt nicht außerhalb der EU.');
   return problems;
 }

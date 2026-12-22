@@ -109,3 +109,35 @@ test('Ist-Versteuerung: versendete EU-Gutschrift zählt in Kz 21 und löst keine
   assert.equal(period(result, '2026-Q2').kennzahlen.kz21, -200);
   assert.ok(!result.warnings.some(warning => /versendete Gutschrift/.test(warning)));
 });
+
+test('0-%-Rechnungen: Ausfuhr Kz 43, steuerfrei Kz 48, Nullsteuersatz Kz 87, ohne Meldung in der ZM', () => {
+  const invoices = [
+    zeroInvoice({ id: 'a', vatTreatment: 'export_goods', customer: { country: 'Schweiz' } }),
+    zeroInvoice({ id: 'b', vatTreatment: 'exempt', customer: { country: 'Deutschland' } }),
+    zeroInvoice({ id: 'c', vatTreatment: 'zero_rate', customer: { country: 'Deutschland' } }),
+  ];
+  const result = computeVat({ year: 2026, profile: profile(), now: '2027-01-01', invoices });
+  const { kennzahlen } = period(result, '2026-Q1');
+  assert.deepEqual([kennzahlen.kz43, kennzahlen.kz48, kennzahlen.kz87], [1000.4, 1000.4, 1000.4]);
+  assert.deepEqual([kennzahlen.kz21, kennzahlen.kz45, kennzahlen.kz60, kennzahlen.kz83], [0, 0, 0, 0]);
+  assert.equal(result.annual.kennzahlen.kz43, 1000.4);
+  assert.ok(!result.warnings.some(warning => /keiner steuerlichen Behandlung/.test(warning)));
+  assert.ok(computeZm({ year: 2026, now: '2027-01-01', invoices }).quarters.every(quarter => quarter.rows.length === 0 && quarter.problems.length === 0));
+});
+
+test('Ist-Versteuerung: Ausfuhr, steuerfrei und Nullsteuersatz zählen erst mit der Zahlung', () => {
+  for (const [vatTreatment, key] of [['export_goods', 'kz43'], ['exempt', 'kz48'], ['zero_rate', 'kz87']]) {
+    const input = { year: 2026, profile: profile({ vatAccounting: 'cash' }), now: '2027-01-01', invoices: [zeroInvoice({ vatTreatment, total: 1000, items: [{ description: 'x', quantity: 1, unitPrice: 1000, taxRate: 0 }] })] };
+    const open = computeVat(input);
+    assert.equal(open.annual.kennzahlen[key], 0, vatTreatment);
+    const paid = computeVat({ ...input, entries: [{ id: 'e', entryType: 'income', sourceType: 'invoice_payment', sourceId: 'inv-eu', entryDate: '2026-05-02', amount: 400, status: 'active' }] });
+    assert.equal(period(paid, '2026-Q1').kennzahlen[key], 0, vatTreatment);
+    assert.equal(period(paid, '2026-Q2').kennzahlen[key], 400, vatTreatment);
+  }
+});
+
+test('meldet fehlende Angaben für Reverse Charge im Inland und Ausfuhr', () => {
+  assert.equal(invoiceVatTreatmentProblems('domestic_reverse_charge', { customer: { country: 'Deutschland' }, company: {} }).length, 1);
+  assert.equal(invoiceVatTreatmentProblems('export_goods', { customer: { country: 'Österreich' }, company: {} }).length, 2);
+  assert.deepEqual(invoiceVatTreatmentProblems('exempt', { customer: {}, company: {} }), []);
+});

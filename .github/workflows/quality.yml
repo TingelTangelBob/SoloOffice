@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   xrechnung:
-    name: XRechnung mit KoSIT validieren
+    name: XRechnung und ZUGFeRD validieren
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -45,6 +45,18 @@ jobs:
           XRECHNUNG_CACHE_DIR: ${{ runner.temp }}/kosit
           XRECHNUNG_WORK_DIR: ${{ runner.temp }}/xrechnung
         run: npm run test:xrechnung
+
+      - name: Gepinnten Mustang-Validator aus Cache laden
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mustang
+          key: mustang-cli-2.27.0
+
+      - name: Dieselben Beispielrechnungen als ZUGFeRD (PDF/A-3) validieren
+        env:
+          ZUGFERD_CACHE_DIR: ${{ runner.temp }}/mustang
+          ZUGFERD_REPORT_DIR: ${{ runner.temp }}/xrechnung/reports
+        run: bash scripts/validate-zugferd.sh "$RUNNER_TEMP"/xrechnung/fixtures/*.pdf
 
       - name: Prüfberichte hochladen
         if: failure()

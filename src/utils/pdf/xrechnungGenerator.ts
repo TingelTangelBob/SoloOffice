@@ -2,7 +2,7 @@
 
 import { Invoice } from '../../types';
 import { PDFOptions } from '../pdfGenerator';
-import { escapeXML, formatAmountForXML, countryCode, taxCategoryCode, taxExemptionReason, invoiceTaxContext } from './xmlUtils';
+import { escapeXML, formatAmountForXML, countryCode, taxCategoryCode, taxExemptionReason, invoiceTaxContext, sellerTaxIds } from './xmlUtils';
 import { calculateEInvoiceAmounts, calculateTaxBreakdown } from './taxCalculations';
 import { getEffectivePaymentInformation } from '../paymentInformation';
 import { assertEInvoiceXML } from './eInvoiceValidation';
@@ -47,16 +47,17 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
   const taxContext = invoiceTaxContext(invoice, options.customer, isSmallBusiness);
   const treatment = taxContext.treatment;
   const reverseChargeNote = taxContext.clause;
+  const seller = sellerTaxIds(options.company, taxContext.showSellerVatId);
   // BR-O-02: Bei „nicht steuerbar“ (O) keine USt-IdNr.; stattdessen die Steuernummer (BT-32), falls vorhanden.
   const sellerTaxSchemes = [
-    taxContext.showSellerVatId && options.company.taxId ? `<cac:PartyTaxScheme><cbc:CompanyID>${escapeXML(options.company.taxId)}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : '',
-    !taxContext.showSellerVatId && options.company.taxIdentificationNumber ? `<cac:PartyTaxScheme><cbc:CompanyID>${escapeXML(options.company.taxIdentificationNumber)}</cbc:CompanyID><cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : '',
+    seller.vatId ? `<cac:PartyTaxScheme><cbc:CompanyID>${escapeXML(seller.vatId)}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : '',
+    seller.taxNumber ? `<cac:PartyTaxScheme><cbc:CompanyID>${escapeXML(seller.taxNumber)}</cbc:CompanyID><cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : '',
   ].join('');
   const buyerTaxScheme = taxContext.showBuyerVatId && options.customer.taxId
     ? `<cac:PartyTaxScheme><cbc:CompanyID>${escapeXML(options.customer.taxId.replace(/[^A-Za-z0-9]/g, '').toUpperCase())}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : '';
   // BR-CO-26: Ohne USt-IdNr. braucht der Verkäufer eine andere Kennung (BT-29), hier die Steuernummer.
-  const sellerIdentification = !taxContext.showSellerVatId && options.company.taxIdentificationNumber
-    ? `<cac:PartyIdentification><cbc:ID>${escapeXML(options.company.taxIdentificationNumber)}</cbc:ID></cac:PartyIdentification>` : '';
+  const sellerIdentification = seller.taxNumber
+    ? `<cac:PartyIdentification><cbc:ID>${escapeXML(seller.taxNumber)}</cbc:ID></cac:PartyIdentification>` : '';
   // BR-IC-12: Eine innergemeinschaftliche Lieferung nennt den Lieferort; maßgeblich ist die Kundenanschrift.
   const deliveryLocation = taxContext.category === 'K'
     ? `<cac:DeliveryLocation><cac:Address><cbc:StreetName>${escapeXML(options.customer.address)}</cbc:StreetName><cbc:CityName>${escapeXML(options.customer.city)}</cbc:CityName><cbc:PostalZone>${escapeXML(options.customer.postalCode)}</cbc:PostalZone><cac:Country><cbc:IdentificationCode>${countryCode(options.customer.country)}</cbc:IdentificationCode></cac:Country></cac:Address></cac:DeliveryLocation>` : '';

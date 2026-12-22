@@ -307,7 +307,7 @@ export function CustomerDetail({ customerId, initialTab, onNavigate }: CustomerD
             <ActionMenuItem icon={<StickyNote className="h-4 w-4" />} onClick={() => openTab('notes')}>Notiz hinzufügen</ActionMenuItem>
           </>}
           <ActionMenuItem icon={<Download className="h-4 w-4" />} onClick={() => downloadCustomerCsv([customer], `kunde-${customer.customerNumber}`)}>Als CSV exportieren</ActionMenuItem>
-          <ActionMenuItem icon={<Download className="h-4 w-4" />} onClick={() => downloadCustomerPdf([customer], `kunde-${customer.customerNumber}`)}>Als PDF exportieren</ActionMenuItem>
+          <ActionMenuItem icon={<Download className="h-4 w-4" />} onClick={() => void downloadCustomerPdf([customer], `kunde-${customer.customerNumber}`)}>Als PDF exportieren</ActionMenuItem>
         </ActionMenu>
       </PageHeader>
 

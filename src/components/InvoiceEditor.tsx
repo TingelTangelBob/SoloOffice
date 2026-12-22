@@ -24,6 +24,7 @@ import {
 import {
   CSS,
 } from '@dnd-kit/utilities';
+import { financeApi } from '../services/financeApi';
 import { useInvoices } from '../context/InvoiceContext';
 import { useCustomers } from '../context/CustomerContext';
 import { useCompany } from '../context/CompanyContext';
@@ -620,6 +621,17 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
       globalDiscountAmount: undefined,
     };
   });
+  // Steuerfreie Bildungsträger: 0 % heißt dort steuerfrei, nicht Reverse Charge.
+  const [isEducationExempt, setIsEducationExempt] = useState(false);
+  const issueYear = Number(formData.issueDate.slice(0, 4));
+  useEffect(() => {
+    if (!Number.isInteger(issueYear) || issueYear < 2000 || issueYear > 2200) return;
+    let active = true;
+    financeApi.getProfile(issueYear)
+      .then(profile => { if (active) setIsEducationExempt(profile.vatStatus === 'education_exempt'); })
+      .catch(() => { if (active) setIsEducationExempt(false); });
+    return () => { active = false; };
+  }, [issueYear]);
   const [items, setItems] = useState<InvoiceItem[]>([]);
   const itemListRef = useRef<HTMLDivElement>(null);
   const { markEntering, settleEntering, isEntering } = useEnteringRows();
@@ -996,7 +1008,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
       issueDate: new Date(formData.issueDate),
       dueDate: new Date(formData.dueDate),
       serviceDate: formData.serviceDate ? new Date(formData.serviceDate) : new Date(formData.issueDate),
-      vatTreatment: formData.vatTreatment || null,
+      vatTreatment: formData.vatTreatment || (isEducationExempt && calculation.hasOnlyZeroTax ? 'exempt' : null),
       items,
       subtotal: calculation.subtotal,
       taxAmount: calculation.taxAmount,
@@ -1523,7 +1535,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
               )}
               {hasOnlyZeroTax && !company?.isSmallBusiness && (() => {
                 // SO-104: Ohne deutsche Umsatzsteuer entscheidet die Behandlung über Hinweis, E-Rechnung, UStVA und ZM.
-                const suggested = suggestInvoiceVatTreatment(selectedCustomer);
+                const suggested = isEducationExempt ? 'exempt' : suggestInvoiceVatTreatment(selectedCustomer);
                 const effective = formData.vatTreatment || suggested;
                 const info = invoiceVatTreatmentInfo(effective);
                 const problems = invoiceVatTreatmentProblems(effective, { customer: selectedCustomer, company });

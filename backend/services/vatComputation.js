@@ -97,6 +97,7 @@ async function loadVatData(year, queryFn) {
       WHERE i.status <> 'draft' AND COALESCE(i.document_type,'invoice') IN ('invoice','credit_note')
         AND (
           (COALESCE(i.service_date,i.issue_date) >= make_date($1,1,1) AND COALESCE(i.service_date,i.issue_date) < make_date($1+1,1,1))
+          OR (i.document_type='credit_note' AND i.issue_date >= make_date($1,1,1) AND i.issue_date < make_date($1+1,1,1))
           OR EXISTS (SELECT 1 FROM euer_entries ep WHERE ep.source_type='invoice_payment' AND ep.source_id=i.id
             AND ep.status='active' AND ep.entry_date >= make_date($1,1,1) AND ep.entry_date < make_date($1+1,1,1))
         )`, [year]),

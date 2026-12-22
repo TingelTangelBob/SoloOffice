@@ -3,7 +3,7 @@
  * Refactored for better maintainability and organization
  */
 
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
 import { apiService } from '../services/api';
 import { Invoice, Company, Customer, JobEntry, Quote } from '../types';
 import { formatCurrency, formatDate, formatTime, getNumberLocale } from './formatters';
@@ -14,6 +14,7 @@ import {
   checkHasDiscounts,
   hasOnlyZeroTaxRate
 } from './pdf/taxCalculations';
+import { embedDocumentFonts } from './pdf/documentFonts';
 import { renderBusinessDocument } from './pdf/documentRenderer';
 import type { PdfAmountLine, PdfDocumentModel, PdfField, PdfRenderSettings, PdfSurface, PdfTable } from './pdf/documentRenderer';
 import { generateXRechnungXML } from './pdf/xrechnungGenerator';
@@ -189,8 +190,9 @@ export async function drawPreparedDocument(surface: PdfSurface, prepared: Prepar
   await renderBusinessDocument(surface, prepared.model, renderSettings(prepared.template), prepared.company);
 }
 
-async function outputDocument(prepared: PreparedDocument): Promise<jsPDF> {
-  const pdf = new jsPDF();
+async function outputDocument(prepared: PreparedDocument, requireEmbeddedFonts = false): Promise<jsPDF> {
+  const pdf = new jsPDF({ putOnlyUsedFonts: true, compress: true });
+  await embedDocumentFonts(pdf, prepared.template.fontFamily, requireEmbeddedFonts);
   // Der PDF-Viewer zeigt sonst die technische Blob-ID als Dokumenttitel.
   pdf.setProperties({ title: [prepared.model.title, prepared.model.number].filter(Boolean).join(' '), creator: 'SoloOffice' });
   await drawPreparedDocument(pdf, prepared);
@@ -226,7 +228,7 @@ export async function generateInvoicePDF(invoice: Invoice, options: PDFOptions):
     return generateXRechnungXML(invoice, options);
   }
 
-  const pdf = await outputDocument(prepareInvoiceDocument(invoice, options, isLegacyReprint));
+  const pdf = await outputDocument(prepareInvoiceDocument(invoice, options, isLegacyReprint), options.format === 'zugferd');
 
   // === EMBED ZUGFERD XML ===
   if (options.format === 'pdf') return pdf.output('blob');

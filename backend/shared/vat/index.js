@@ -10,7 +10,7 @@ export const VAT_TREATMENTS = Object.freeze(['taxable', 'exempt', 'no_vat', 'rev
 export const VAT_PAYMENT_KINDS = Object.freeze(['advance', 'special_prepayment', 'annual_payment', 'refund']);
 
 const round2 = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
-const zeroKennzahlen = () => ({ kz81: 0, kz86: 0, kz87: 0, kz35: 0, kz36: 0, kz48: 0, kz46: 0, kz47: 0, kz84: 0, kz85: 0, kz66: 0, kz67: 0, kz39: 0, tax19: 0, tax7: 0, kz83: 0, kz21: 0, kz41: 0, kz45: 0, kz60: 0 });
+const zeroKennzahlen = () => ({ kz81: 0, kz86: 0, kz87: 0, kz35: 0, kz36: 0, kz48: 0, kz46: 0, kz47: 0, kz84: 0, kz85: 0, kz66: 0, kz67: 0, kz39: 0, tax19: 0, tax7: 0, kz83: 0, kz21: 0, kz41: 0, kz43: 0, kz45: 0, kz60: 0 });
 const add = (target, key, value) => { target[key] = round2(target[key] + (Number(value) || 0)); };
 const inYear = (date, year) => date && date.slice(0, 4) === String(year);
 const amount = value => Number.isFinite(Number(value)) ? round2(Number(value)) : 0;
@@ -65,12 +65,17 @@ function createLine(sourceType, sourceId, label, date, rate, net, tax, kennzahl,
 }
 
 /** Umsätze ohne deutsche Steuer mit eigener Kennzahl (SO-104); sie verändern die Zahllast nicht. */
-const ZERO_RATED_KENNZAHLEN = Object.freeze(['kz21', 'kz41', 'kz45', 'kz60']);
+const ZERO_RATED_KENNZAHLEN = Object.freeze(['kz21', 'kz41', 'kz43', 'kz45', 'kz60']);
 
 /** Kennzahl einer 0-%-Rechnung mit zugeordneter Behandlung, sonst null. */
 function zeroRatedKennzahl(invoice, status) {
   if (status !== 'regular') return null;
   return invoiceVatTreatmentInfo(invoice?.vatTreatment)?.kennzahl || null;
+}
+
+/** Steuerfreie und mit 0 % besteuerte Umsätze zählen bei Ist-Versteuerung erst mit der Zahlung. */
+function zeroRatedOnReceipt(invoice, status, accounting) {
+  return accounting === 'cash' && Boolean(zeroRatedKennzahl(invoice, status)) && invoiceVatTreatmentInfo(invoice.vatTreatment)?.taxedOnReceipt === true;
 }
 
 function applyOutput(k, line, vatParams) {
@@ -189,7 +194,8 @@ export function computeVat(input = {}) {
         const invoice = invoiceById.get(String(entry.sourceId));
         const date = dateOf(entry.entryDate);
         if (!invoice || !date || !inYear(date, year)) continue;
-        if (zeroRatedKennzahl(invoice, status)) { seen.add(String(invoice.id)); continue; }
+        const zeroKennzahl = zeroRatedKennzahl(invoice, status);
+        if (zeroKennzahl && !zeroRatedOnReceipt(invoice, status, accounting)) { seen.add(String(invoice.id)); continue; }
         const money = calculateInvoice(invoice);
         const total = Number(invoice.total ?? money?.total);
         if (!money || !Array.isArray(invoice.items) || invoice.items.length === 0 || !(total > 0)) { markIncomplete(invoice.id, date); continue; }
@@ -197,14 +203,15 @@ export function computeVat(input = {}) {
         for (const [rateText, bucket] of Object.entries(money.taxBreakdown)) {
           const rate = Number(rateText);
           const line = createLine('invoice_payment', invoice.id, invoice.invoiceNumber || 'Rechnungszahlung', date, rate,
-            round2(bucket.taxableAmount * ratio), round2(bucket.taxAmount * ratio), rate === 0 && status === 'education_exempt' ? 'kz48' : rate === 0 ? 'zeroRatedUnclassified' : 'output');
-          if (rate === 0 && status === 'regular') zeroRatedUnclassified += 1;
+            round2(bucket.taxableAmount * ratio), round2(bucket.taxAmount * ratio), rate === 0 && zeroKennzahl ? zeroKennzahl : rate === 0 && status === 'education_exempt' ? 'kz48' : rate === 0 ? 'zeroRatedUnclassified' : 'output');
+          if (rate === 0 && status === 'regular' && !zeroKennzahl) zeroRatedUnclassified += 1;
           else addItem(date, line, { output: true });
         }
         seen.add(String(invoice.id));
       }
       for (const invoice of invoices) {
-        if (invoice.documentType !== 'invoice' || !['paid', 'partially_paid'].includes(invoice.status) || seen.has(String(invoice.id)) || zeroRatedKennzahl(invoice, status)) continue;
+        if (invoice.documentType !== 'invoice' || !['paid', 'partially_paid'].includes(invoice.status) || seen.has(String(invoice.id))
+          || (zeroRatedKennzahl(invoice, status) && !zeroRatedOnReceipt(invoice, status, accounting))) continue;
         legacyPaidInvoices += 1;
         const date = dateOf(invoice.serviceDate || invoice.issueDate);
         if (date && inYear(date, year)) {
@@ -221,12 +228,14 @@ export function computeVat(input = {}) {
       }
     }
   }
-  // Umsätze ohne deutsche Steuer gehören unabhängig von Soll- oder Ist-Versteuerung in den
-  // Zeitraum der Leistung (§ 13b Abs. 1, § 18a Abs. 8 UStG); Gutschriften mindern im Zeitraum ihrer Ausstellung.
+  // Reverse Charge, EU-Umsätze und nicht steuerbare Leistungen gehören unabhängig von Soll- oder
+  // Ist-Versteuerung in den Zeitraum der Leistung (§ 13b Abs. 1, § 18a Abs. 8 UStG); Gutschriften mindern im Zeitraum ihrer Ausstellung.
   for (const invoice of invoices) {
     const kennzahl = zeroRatedKennzahl(invoice, status);
     if (!kennzahl) continue;
     const credit = invoice.documentType === 'credit_note';
+    // Bei Ist-Versteuerung oben schon mit der Zahlung erfasst; ausgezahlte Gutschriften mindern hier.
+    if (zeroRatedOnReceipt(invoice, status, accounting) && !(credit && invoice.status === 'paid')) continue;
     const date = dateOf(credit ? invoice.issueDate : invoice.serviceDate || invoice.issueDate);
     if (!date || !inYear(date, year)) continue;
     const money = calculateInvoice(invoice);
