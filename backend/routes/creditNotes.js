@@ -39,6 +39,8 @@ router.post('/', async (req, res) => {
       const reference = await findInvoiceById(referenceInvoiceId);
       if (!reference || reference.documentType !== 'invoice') return res.status(400).json({ error: 'Reference invoice not found' });
       if (reference.customerId !== customerId) return res.status(400).json({ error: 'Reference invoice belongs to another customer' });
+      // Eine Gutschrift korrigiert die Rechnung und übernimmt deren steuerliche Behandlung (SO-104).
+      if (data.vatTreatment === undefined && reference.vatTreatment) data.vatTreatment = reference.vatTreatment;
     }
 
     const creditNote = await createInvoice({ ...data, customerId, referenceInvoiceId, creditNoteReason, documentType: 'credit_note' });

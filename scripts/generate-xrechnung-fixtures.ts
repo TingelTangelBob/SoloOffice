@@ -47,6 +47,7 @@ const customer: Customer = {
   email: 'einkauf@example.test', address: 'Markt 2', city: 'Hamburg', postalCode: '20095', country: 'Deutschland',
   createdAt: new Date('2026-01-01T00:00:00Z'),
 };
+const euCustomer: Customer = { ...customer, name: 'Wien GmbH', address: 'Ringstraße 4', city: 'Wien', postalCode: '1010', country: 'Österreich', taxId: 'ATU 123 456 78' };
 
 function item(id: string, description: string, amount: number, taxRate: number, order: number): InvoiceItem {
   return { id, description, quantity: 1, unitPrice: amount, taxRate, total: amount * (1 + taxRate / 100), order };
@@ -89,6 +90,35 @@ const scenarios: Array<{ filename: string; company: Company; customer: Customer;
     items: [{ ...item('gutschrift', 'Rückerstattung Beratung (19 %)', -100, 19, 1), total: -100 }],
     subtotal: -100, taxAmount: -19, total: -119,
     document: { documentType: 'credit_note', referenceInvoiceNumber: 'RE-2026-0042', creditNoteReason: 'Leistung teilweise entfallen' },
+  },
+  {
+    // SO-104: Reverse Charge (AE) zusammen mit Positions- und Gesamtrabatt.
+    filename: 'eu-dienstleistung-rabatt.xml', company, customer: euCustomer,
+    items: [{ ...item('eu-rabatt', 'Beratung für EU-Unternehmen', 100, 0, 1), discountType: 'percentage', discountValue: 10, discountAmount: 10, total: 90 }],
+    discount: { globalDiscountType: 'percentage', globalDiscountValue: 10, globalDiscountAmount: 9 },
+    subtotal: 100, taxAmount: 0, total: 81,
+    document: { vatTreatment: 'eu_service' },
+  },
+  {
+    filename: 'eu-gutschrift.xml', company, customer: euCustomer,
+    items: [{ ...item('eu-gutschrift', 'Rückerstattung Beratung', -100, 0, 1), total: -100 }],
+    subtotal: -100, taxAmount: 0, total: -100,
+    document: { documentType: 'credit_note', vatTreatment: 'eu_service', referenceInvoiceNumber: 'RE-2026-0043', creditNoteReason: 'Leistung teilweise entfallen' },
+  },
+  {
+    filename: 'eu-lieferung-rabatt.xml', company, customer: euCustomer,
+    items: [item('eu-ware', 'Ware für EU-Unternehmen', 100, 0, 1)],
+    discount: { globalDiscountType: 'percentage', globalDiscountValue: 10, globalDiscountAmount: 10 },
+    subtotal: 100, taxAmount: 0, total: 90,
+    document: { vatTreatment: 'eu_goods' },
+  },
+  {
+    filename: 'drittland-rabatt.xml', company: { ...company, taxIdentificationNumber: '12/345/67890' },
+    customer: { ...customer, name: 'Example Inc.', address: '1 Main Street', city: 'New York', postalCode: '10001', country: 'USA' },
+    items: [item('drittland', 'Beratung', 100, 0, 1)],
+    discount: { globalDiscountType: 'percentage', globalDiscountValue: 10, globalDiscountAmount: 10 },
+    subtotal: 100, taxAmount: 0, total: 90,
+    document: { vatTreatment: 'third_country' },
   },
 ];
 

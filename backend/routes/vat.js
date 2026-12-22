@@ -1,6 +1,6 @@
 import express from 'express';
 import { requireExtension } from '../middleware/extensions.js';
-import { computeVatForYear } from '../services/vatComputation.js';
+import { computeVatForYear, computeZmForYear } from '../services/vatComputation.js';
 import { bookVatPayment, createVatPayment, deleteVatPayment, listVatPayments, updateVatPayment } from '../services/vatPayments.js';
 
 const router = express.Router();
@@ -52,6 +52,14 @@ router.post('/payments/:id/book', async (req, res, next) => {
     if (result.error) return res.status(409).json({ error: result.error });
     return res.json(result.payment);
   } catch (error) { return next(error); }
+});
+
+// Zusammenfassende Meldung (SO-104): Meldezeilen je Quartal; die CSV entsteht im Browser.
+router.get('/zm/:year', async (req, res, next) => {
+  const year = parseYear(req.params.year);
+  if (!year) return res.status(400).json({ error: 'Ungültiges Steuerjahr.' });
+  try { return res.json(await computeZmForYear(year)); }
+  catch (error) { return next(error); }
 });
 
 router.get('/:year', async (req, res, next) => {

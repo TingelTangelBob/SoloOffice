@@ -113,3 +113,41 @@ test('Gutschrift: eigener Belegtyp, positive Beträge und Bezug zur Rechnung in 
   assert.match(ubl, /<cbc:PayableAmount[^>]*>96.39</);
   assert.match(cii, /<ram:DuePayableAmount>96.39</);
 });
+
+// SO-104 und BP-20/BP-21: steuerliche Behandlung zusammen mit Rabatten und Gutschriften.
+const euOptions = { ...options, customer: { ...options.customer, country: 'Österreich', city: 'Wien', postalCode: '1010', taxId: 'ATU 123 456 78' } };
+const thirdCountryOptions = { company: { ...options.company, taxIdentificationNumber: '12/345/67890' }, customer: { ...options.customer, country: 'USA' } };
+const treatments = {
+  domestic_reverse_charge: ['AE', options], eu_service: ['AE', euOptions], eu_goods: ['K', euOptions], third_country: ['O', thirdCountryOptions],
+};
+
+for (const [vatTreatment, [category, documentOptions]] of Object.entries(treatments)) {
+  for (const documentType of ['invoice', 'credit_note']) {
+    test(`E-Rechnung ${vatTreatment} (${documentType}): Rabatt trägt dieselbe Steuerkategorie wie Zeile und Summe`, async () => {
+      const data = { items: [{ id: '0', description: 'Leistung', order: 0, quantity: 1, unitPrice: 100, taxRate: 0, discountType: 'percentage', discountValue: 10 }], globalDiscountType: 'percentage', globalDiscountValue: 10 };
+      const document = { ...invoice(data.items), ...calculateDocumentMoney(data, { documentType }), globalDiscountType: 'percentage', globalDiscountValue: 10, documentType, vatTreatment };
+      if (documentType === 'credit_note') document.referenceInvoiceNumber = 'RE-1';
+      assert.equal(document.total, documentType === 'credit_note' ? -81 : 81);
+      const ubl = await (await generateXRechnungXML(document, { format: 'xrechnung', ...documentOptions })).text();
+      const cii = generateZUGFeRDXML(document, { format: 'zugferd', ...documentOptions });
+      const ublCategories = [...ubl.matchAll(/<cac:(?:Classified)?TaxCategory><cbc:ID>([^<]+)</g)].map(match => match[1]);
+      const ciiCategories = [...cii.matchAll(/<ram:CategoryCode>([^<]+)</g)].map(match => match[1]);
+      assert.deepEqual(ublCategories, [category, category, category]);
+      assert.deepEqual(ciiCategories, [category, category, category]);
+      assert.equal((ubl.match(/<cbc:Percent>/g) || []).length, category === 'O' ? 1 : 3);
+      assert.equal((cii.match(/<ram:RateApplicablePercent>/g) || []).length, category === 'O' ? 0 : 3);
+      assert.match(ubl, /<cbc:PayableAmount[^>]*>81.00</);
+      assert.match(cii, /<ram:DuePayableAmount>81.00</);
+      for (const xml of [ubl, cii]) {
+        assert.doesNotMatch(xml, />-\d/);
+        assert.equal(xml.includes('ATU12345678'), documentOptions === euOptions);
+        assert.equal(xml.includes('DE123456789'), category !== 'O');
+      }
+      // Lieferort nur bei innergemeinschaftlicher Lieferung (BR-IC-12), Verkäuferkennung nur ohne USt-IdNr. (BR-CO-26).
+      assert.equal(/<cac:DeliveryLocation>.*<cbc:IdentificationCode>AT</.test(ubl), category === 'K');
+      assert.equal(/<ram:ShipToTradeParty>.*<ram:CountryID>AT<.*<\/ram:ShipToTradeParty>/.test(cii), category === 'K');
+      assert.equal(ubl.includes('<cac:PartyIdentification><cbc:ID>12/345/67890<'), category === 'O');
+      assert.equal(cii.includes('<ram:SellerTradeParty><ram:ID>12/345/67890<'), category === 'O');
+    });
+  }
+}

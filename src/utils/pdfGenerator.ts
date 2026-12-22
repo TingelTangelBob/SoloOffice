@@ -17,6 +17,7 @@ import {
 import { renderBusinessDocument } from './pdf/documentRenderer';
 import type { PdfAmountLine, PdfDocumentModel, PdfField, PdfRenderSettings, PdfSurface, PdfTable } from './pdf/documentRenderer';
 import { generateXRechnungXML } from './pdf/xrechnungGenerator';
+import { invoiceTaxContext } from './pdf/xmlUtils';
 import { embedZUGFeRDXMLIntoPDF } from './pdf/zugferdGenerator';
 import { resolveDocumentTemplate, getReminderTemplateText } from './documentTemplateProfiles';
 import type { ResolvedDocumentTemplate } from './documentTemplateProfiles';
@@ -111,7 +112,8 @@ export async function loadImportedInvoiceOriginal(invoice: Invoice): Promise<{ b
 }
 
 const SMALL_BUSINESS_CLAUSE = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).';
-const REVERSE_CHARGE_CLAUSE = 'Gemäß § 13b UStG geht die Steuerschuld auf den Leistungsempfänger über.';
+// Pflichtwortlaut nach § 14a Abs. 5 UStG; die Behandlung der Rechnung liefert den genauen Text (SO-104).
+const REVERSE_CHARGE_CLAUSE = 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG).';
 
 function renderSettings(template: ResolvedDocumentTemplate): PdfRenderSettings {
   return {
@@ -335,7 +337,7 @@ export function prepareInvoiceDocument(invoice: Invoice, options: PDFOptions, is
     table: { columns: itemColumns(showDiscounts), rows },
     totals: { lines: totalLines, grand: { label: 'Gesamtbetrag', value: format.money(invoice.total) } },
     clauses: !isLegacyReprint && hasOnlyZeroTaxRate(invoice.items)
-      ? [company.isSmallBusiness ? SMALL_BUSINESS_CLAUSE : REVERSE_CHARGE_CLAUSE]
+      ? [company.isSmallBusiness ? SMALL_BUSINESS_CLAUSE : invoiceTaxContext(invoice, customer, false).clause || REVERSE_CHARGE_CLAUSE]
       : [],
     notes: documentNotes ? { heading: 'Anmerkungen', text: documentNotes } : undefined,
     payment,

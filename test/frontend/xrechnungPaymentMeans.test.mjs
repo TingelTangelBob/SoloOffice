@@ -72,3 +72,30 @@ test('XRechnung enthält IBAN bei SEPA-Zahlung mit PaymentMeansCode 58', async (
   assert.ok(xml.indexOf('<cac:PaymentMeans>') < xml.indexOf('<cac:PaymentTerms>'));
   assert.ok(xml.indexOf('<cac:PaymentTerms>') < xml.indexOf('<cac:TaxTotal>'));
 });
+
+// SO-104: EU-Geschäftskunden und Drittland
+const zeroInvoice = { ...invoice, items: [{ ...invoice.items[0], taxRate: 0, total: 100 }], taxAmount: 0, total: 100 };
+const euCustomer = { ...customer, country: 'Österreich', taxId: 'ATU 123 456 78' };
+
+test('XRechnung: EU-Dienstleistung als AE mit USt-IdNr. des Käufers und Pflichthinweis', async () => {
+  const xml = await (await generateXRechnungXML({ ...zeroInvoice, vatTreatment: 'eu_service' }, { format: 'xrechnung', company: company(null), customer: euCustomer })).text();
+  assert.match(xml, /<cac:TaxCategory><cbc:ID>AE<\/cbc:ID>/);
+  assert.match(xml, /<cac:AccountingCustomerParty>[\s\S]*<cbc:CompanyID>ATU12345678<\/cbc:CompanyID>[\s\S]*<\/cac:AccountingCustomerParty>/);
+  assert.match(xml, /Steuerschuldnerschaft des Leistungsempfängers/);
+  assert.match(xml, /Art\. 196 MwStSystRL/);
+});
+
+test('XRechnung: Drittland als O ohne USt-IdNr., Steuersatz nur in der Steuersumme (BR-DE-14)', async () => {
+  const xml = await (await generateXRechnungXML(zeroInvoice, { format: 'xrechnung', company: { ...company(null), taxIdentificationNumber: '12/345/67890' }, customer: { ...customer, country: 'USA', taxId: 'US-123' } })).text();
+  assert.match(xml, /<cac:TaxCategory><cbc:ID>O<\/cbc:ID><cbc:Percent>0\.00<\/cbc:Percent><cbc:TaxExemptionReason>/);
+  assert.match(xml, /<cac:ClassifiedTaxCategory><cbc:ID>O<\/cbc:ID><cbc:TaxExemptionReason>/);
+  assert.doesNotMatch(xml, /DE123456789/);
+  assert.doesNotMatch(xml, /US-123/);
+  assert.match(xml, /<cbc:CompanyID>12\/345\/67890<\/cbc:CompanyID><cac:TaxScheme><cbc:ID>FC<\/cbc:ID>/);
+});
+
+test('XRechnung: alte 0-%-Inlandsrechnung bleibt § 13b (AE)', async () => {
+  const xml = await (await generateXRechnungXML(zeroInvoice, { format: 'xrechnung', company: company(null), customer })).text();
+  assert.match(xml, /<cac:TaxCategory><cbc:ID>AE<\/cbc:ID>/);
+  assert.match(xml, /§ 13b UStG/);
+});

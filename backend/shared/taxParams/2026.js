@@ -126,7 +126,11 @@ export default {
       "kz66": "Vorsteuerbeträge aus Rechnungen von anderen Unternehmern",
       "kz67": "Vorsteuerbeträge aus Leistungen im Sinne des § 13b UStG",
       "kz39": "Abzug der festgesetzten Sondervorauszahlung für Dauerfristverlängerung",
-      "kz83": "Verbleibende Umsatzsteuer-Vorauszahlung bzw. verbleibender Überschuss"
+      "kz83": "Verbleibende Umsatzsteuer-Vorauszahlung bzw. verbleibender Überschuss",
+      "kz21": "Nicht steuerbare sonstige Leistungen gemäß § 18b Satz 1 Nr. 2 UStG (EU-Unternehmen)",
+      "kz41": "Innergemeinschaftliche Lieferungen an Abnehmer mit USt-IdNr. (§ 4 Nr. 1 Buchst. b UStG)",
+      "kz45": "Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)",
+      "kz60": "Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer nach § 13b Abs. 5 UStG schuldet"
     },
     "euerKennzahlen": {
       "smallBusinessIncome": "111",

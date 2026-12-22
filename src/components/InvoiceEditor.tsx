@@ -28,7 +28,8 @@ import { useInvoices } from '../context/InvoiceContext';
 import { useCustomers } from '../context/CustomerContext';
 import { useCompany } from '../context/CompanyContext';
 import { useDocumentHelpers } from '../hooks/useDocumentHelpers';
-import { Invoice, InvoiceItem, InvoiceAttachment, InvoiceTemplate, Customer } from '../types';
+import { Invoice, InvoiceItem, InvoiceAttachment, InvoiceTemplate, Customer, InvoiceVatTreatment } from '../types';
+import { INVOICE_VAT_TREATMENTS, invoiceVatTreatmentInfo, invoiceVatTreatmentProblems, suggestInvoiceVatTreatment } from '../../backend/shared/vat/treatment.js';
 import { AttachmentManager } from './AttachmentManager';
 import { calculateInvoiceWithDiscounts, updateItemWithDiscount, formatDiscountDisplay } from '../utils/discountUtils';
 import { DocumentPreview } from './DocumentPreview';
@@ -491,6 +492,8 @@ interface InvoiceDraftFormData {
   issueDate: string;
   dueDate: string;
   serviceDate: string;
+  /** Leer = aus dem Kundenland vorschlagen (SO-104). */
+  vatTreatment: InvoiceVatTreatment | '';
   status: Invoice['status'];
   notes: string;
   globalDiscountType?: 'percentage' | 'fixed';
@@ -531,6 +534,7 @@ function getInvoiceDraftSnapshot(
       issueDate: formData.issueDate,
       dueDate: formData.dueDate,
       serviceDate: formData.serviceDate,
+      vatTreatment: formData.vatTreatment,
       status: formData.status,
       notes: formData.notes,
       globalDiscountType: formData.globalDiscountType,
@@ -608,6 +612,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
       issueDate: today,
       dueDate: invoiceDueDate(today, company.defaultPaymentDays),
       serviceDate: today,
+      vatTreatment: '',
       status: 'draft',
       notes: '',
       globalDiscountType: undefined,
@@ -649,6 +654,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
         issueDate: new Date(invoice.issueDate).toISOString().split('T')[0],
         dueDate: new Date(invoice.dueDate).toISOString().split('T')[0],
         serviceDate: new Date(invoice.serviceDate || invoice.issueDate).toISOString().split('T')[0],
+        vatTreatment: invoice.vatTreatment || '',
         status: invoice.status,
         notes: invoice.notes || '',
         globalDiscountType: invoice.globalDiscountType,
@@ -990,6 +996,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
       issueDate: new Date(formData.issueDate),
       dueDate: new Date(formData.dueDate),
       serviceDate: formData.serviceDate ? new Date(formData.serviceDate) : new Date(formData.issueDate),
+      vatTreatment: formData.vatTreatment || null,
       items,
       subtotal: calculation.subtotal,
       taxAmount: calculation.taxAmount,
@@ -1507,16 +1514,43 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
               )}
               
               {/* Klausel für ausschließlich 0% MwSt. */}
-              {hasOnlyZeroTax && (
+              {hasOnlyZeroTax && company?.isSmallBusiness && (
                 <div className="border-t pt-3 mt-3">
                   <p className="text-sm font-bold text-gray-900 text-center">
-                    {company?.isSmallBusiness 
-                      ? 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung)'
-                      : 'Gemäß § 13b UStG geht die Steuerschuld auf den Leistungsempfänger über'
-                    }
+                    Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung)
                   </p>
                 </div>
               )}
+              {hasOnlyZeroTax && !company?.isSmallBusiness && (() => {
+                // SO-104: Ohne deutsche Umsatzsteuer entscheidet die Behandlung über Hinweis, E-Rechnung, UStVA und ZM.
+                const suggested = suggestInvoiceVatTreatment(selectedCustomer);
+                const effective = formData.vatTreatment || suggested;
+                const info = invoiceVatTreatmentInfo(effective);
+                const problems = invoiceVatTreatmentProblems(effective, { customer: selectedCustomer, company });
+                return (
+                  <div className="mt-3 space-y-2 border-t pt-3">
+                    <label htmlFor="invoice-vat-treatment" className="block text-sm font-medium text-gray-700">Steuerliche Behandlung</label>
+                    <select
+                      id="invoice-vat-treatment"
+                      className="form-input w-full"
+                      value={formData.vatTreatment}
+                      aria-describedby="invoice-vat-treatment-clause"
+                      onChange={event => setFormData(prev => ({ ...prev, vatTreatment: event.target.value as InvoiceVatTreatment | '' }))}
+                    >
+                      <option value="">Automatisch: {invoiceVatTreatmentInfo(suggested)?.label}</option>
+                      {INVOICE_VAT_TREATMENTS.map(treatment => (
+                        <option key={treatment} value={treatment}>{invoiceVatTreatmentInfo(treatment)?.label}</option>
+                      ))}
+                    </select>
+                    <p id="invoice-vat-treatment-clause" className="text-center text-sm font-bold text-gray-900">{info?.clause}</p>
+                    {problems.length > 0 && (
+                      <ul role="status" className="list-disc space-y-1 rounded-lg border border-amber-200 bg-amber-50 py-2 pl-7 pr-3 text-sm text-amber-900">
+                        {problems.map(problem => <li key={problem}>{problem}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}

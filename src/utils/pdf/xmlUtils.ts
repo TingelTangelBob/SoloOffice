@@ -1,6 +1,9 @@
 /**
  * Common XML utilities
  */
+import { invoiceVatTreatmentInfo, resolveInvoiceVatTreatment } from '../../../backend/shared/vat/treatment.js';
+import type { InvoiceVatTreatment } from '../../../backend/shared/vat/treatment.js';
+
 
 /**
  * Format a number as currency string for XML
@@ -90,14 +93,28 @@ export function countryCode(country?: string): string {
   throw new Error('Das Land fehlt oder ist unbekannt. Bitte hinterlegen Sie ein gültiges Land oder Länderkürzel, zum Beispiel DE.');
 }
 
-export function taxCategoryCode(rate: number, isSmallBusiness = false): 'S' | 'E' | 'AE' {
+export type TaxCategory = 'S' | 'E' | 'AE' | 'K' | 'O';
+
+/**
+ * Steuerkategorie nach EN 16931. Positionen mit 0 % richten sich nach der steuerlichen
+ * Behandlung der Rechnung (SO-104); ohne Angabe bleibt es beim bisherigen § 13b (AE).
+ */
+export function taxCategoryCode(rate: number, isSmallBusiness = false, treatment: InvoiceVatTreatment | null = null): TaxCategory {
   if (isSmallBusiness) return 'E';
-  return Number(rate) === 0 ? 'AE' : 'S';
+  if (Number(rate) !== 0) return 'S';
+  return (invoiceVatTreatmentInfo(treatment)?.xmlCategory as TaxCategory | undefined) ?? 'AE';
 }
 
-export function taxExemptionReason(category: 'S' | 'E' | 'AE'): string {
+export function taxExemptionReason(category: TaxCategory, treatment: InvoiceVatTreatment | null = null): string {
   if (category === 'E') return 'Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG';
-  if (category === 'AE') return 'Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b UStG';
-  return '';
+  if (category === 'S') return '';
+  return invoiceVatTreatmentInfo(treatment)?.exemptionReason ?? 'Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b UStG';
+}
+
+/** Behandlung, Hinweistext und Kennzeichen für eine Rechnung samt Kunde (SO-104). */
+export function invoiceTaxContext(invoice: { items: Array<{ taxRate: number }>; vatTreatment?: string | null }, customer: { country?: string; taxId?: string } | undefined, isSmallBusiness: boolean) {
+  const treatment = resolveInvoiceVatTreatment({ items: invoice.items, vatTreatment: invoice.vatTreatment ?? null, customer, isSmallBusiness }) as InvoiceVatTreatment | null;
+  const info = invoiceVatTreatmentInfo(treatment);
+  return { treatment, clause: info?.clause ?? '', category: info ? info.xmlCategory as TaxCategory : null, showBuyerVatId: info ? info.xmlCategory !== 'O' : true, showSellerVatId: info ? info.sellerVatId : true };
 }
 
