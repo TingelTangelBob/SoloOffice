@@ -69,6 +69,12 @@ export interface ForecastResult {
   combinedMarginalRate: number; vatReserveGrossEstimate: number; vatRemainingReserve: number;
   vatBasis: 'calculated' | 'estimate' | 'rough'; vatIncompleteEntries: number;
   vatNextDue: { periodKey: string; label: string; dueDate: string; amount: number; estimated: boolean } | null;
+  /** Gewinnverteilung bei GbR/Personengesellschaft, sonst null. */
+  partnership?: {
+    complete: boolean; problems: string[]; ownSharePercent: number | null; ownProfit: number | null; tradeTax: number;
+    partners: { id: string; name: string; sharePercent: number | null; isSelf: boolean; profit: number }[];
+    filingDeadline: string;
+  } | null;
   thresholds: ThresholdResult[]; smallBusiness: { previous: 'green' | 'yellow' | 'red'; current: 'green' | 'yellow' | 'red'; previousValue: number; currentValue: number; currentLimit: number; forecastValue: number };
   series: ChartSeries[]; upcomingLevies: LevyPayment[]; upcomingExpenses: RecurringExpenseRun[];
   fixedCostsMonthly: number; fixedCostsAnnual: number; calculationSteps: { label: string; amount: number }[];

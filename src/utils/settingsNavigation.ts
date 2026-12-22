@@ -37,7 +37,7 @@ export const SETTINGS_AREA_DEFINITIONS: Record<SettingsArea, SettingsAreaDefinit
     label: 'Firmendaten',
     sections: [
       { id: 'stammdaten', title: 'Stammdaten', keywords: ['firma', 'firmenname', 'name', 'adresse', 'anschrift', 'straße', 'postleitzahl', 'plz', 'stadt', 'ort', 'land'] },
-      { id: 'steuerangaben', title: 'Steuerliche Angaben', keywords: ['ust-idnr', 'umsatzsteuer-id', 'steuernummer', 'betriebsart', 'rechtsform', 'kleinunternehmer', '§ 19', 'ustg', 'gmbh', 'einzelunternehmen'] },
+      { id: 'steuerangaben', title: 'Steuerliche Angaben', keywords: ['ust-idnr', 'umsatzsteuer-id', 'steuernummer', 'betriebsart', 'rechtsform', 'kleinunternehmer', '§ 19', 'ustg', 'gmbh', 'einzelunternehmen', 'gbr', 'personengesellschaft', 'gesellschafter', 'gewinnanteil', 'gewinnverteilung'] },
       { id: 'kontakt', title: 'Kontaktdaten', keywords: ['e-mail', 'email', 'telefon', 'website', 'internet'] },
       { id: 'logo', title: 'Logo & Icon', keywords: ['logo', 'icon', 'favicon', 'bild', 'hochladen'] },
     ],

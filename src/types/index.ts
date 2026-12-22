@@ -409,6 +409,16 @@ export type PaymentInformationMode = 'separate' | 'company';
 export type TaxBusinessType = 'freelance' | 'commercial' | 'agriculture' | 'nonprofit' | 'other';
 export type LegalForm = 'sole_proprietorship' | 'partnership' | 'gbr' | 'ug' | 'gmbh' | 'ag' | 'eg' | 'nonprofit' | 'other';
 
+/** Gesellschafter einer GbR oder Personengesellschaft (SO-107). */
+export interface Partner {
+  id: string;
+  name: string;
+  /** Gewinnanteil in Prozent, höchstens zwei Nachkommastellen. */
+  sharePercent: number | null;
+  /** Gesellschafter, für den die persönliche Steuer- und Sozialschätzung gilt. */
+  isSelf: boolean;
+}
+
 export interface PaymentInformation {
   accountHolder?: string;
   bankAccount?: string; // IBAN
@@ -453,6 +463,8 @@ export interface Company extends ReminderSettings, CompanyHeader {
   taxIdentificationNumber?: string; // Steuernummer
   taxBusinessType?: TaxBusinessType;
   legalForm?: LegalForm;
+  /** Nur bei GbR und Personengesellschaft; leer bei anderen Rechtsformen. */
+  partners?: Partner[];
   logo?: string | null;
   icon?: string | null;
   terminologyProfile?: TerminologyProfile;

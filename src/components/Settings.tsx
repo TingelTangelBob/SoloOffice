@@ -32,6 +32,7 @@ import { SettingsNav } from './settings/SettingsNav';
 import { SettingsSaveBar, type SettingsSaveMessage } from './settings/SettingsUi';
 import { DEFAULT_CREDIT_NOTE_NUMBER_PATTERN, DEFAULT_INVOICE_NUMBER_PATTERN } from './settings/settingsStyles';
 import { CompanyArea } from './settings/CompanyArea';
+import { partnersValidationError } from '../../backend/shared/partnership.js';
 import { InvoicingArea } from './settings/InvoicingArea';
 import { WorkspaceArea } from './settings/WorkspaceArea';
 import { AppearanceArea } from './settings/AppearanceArea';
@@ -176,6 +177,13 @@ export function Settings({ initialTab = 'general', settingsTab, section, embedde
     const requiredErrors = validateCompanyRequiredFields(formData);
     if (Object.keys(requiredErrors).length) {
       setFeedback({ type: 'error', text: Object.values(requiredErrors).join(' ') });
+      setValidationFocusArea('general');
+      selectArea('general');
+      return;
+    }
+    const partnersError = partnersValidationError(formData.partners ?? []);
+    if (partnersError) {
+      setFeedback({ type: 'error', text: partnersError });
       setValidationFocusArea('general');
       selectArea('general');
       return;

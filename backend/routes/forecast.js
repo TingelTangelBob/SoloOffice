@@ -33,7 +33,7 @@ router.get('/:year', async (req, res, next) => {
       query(`SELECT * FROM levy_payments WHERE period_start >= make_date($1,1,1) AND period_start < make_date($1+1,1,1)`, [year]),
       query(`SELECT id,entry_type,entry_date,description,category,amount,tax_rate,source_type,status,euer_year,vat_treatment,net_amount,vat_amount,input_tax_deductible
         FROM euer_entries WHERE (entry_date >= make_date($1,1,1) AND entry_date < make_date($1+1,1,1)) OR euer_year=$1`, [year - 1]),
-      query('SELECT legal_form, tax_business_type FROM company LIMIT 1'),
+      query('SELECT legal_form, tax_business_type, partners FROM company LIMIT 1'),
       query("SELECT accepted_at FROM workspace_extensions WHERE extension_id='taxes' AND enabled=TRUE LIMIT 1"),
       query(`SELECT COUNT(*)::int AS count FROM invoices i
         WHERE i.status='paid' AND COALESCE(i.document_type,'invoice') IN ('invoice','credit_note')
@@ -65,7 +65,7 @@ router.get('/:year', async (req, res, next) => {
     try { vat = await computeVatForYear(year, { queryFn: query, now }); }
     catch { vatWarning = true; }
     const result = buildForecast({ year, profile: { ...profile, legalForm: company.rows[0]?.legal_form || null,
-      businessType: company.rows[0]?.tax_business_type || null }, entries,
+      businessType: company.rows[0]?.tax_business_type || null, partners: company.rows[0]?.partners || [] }, entries,
       expenses, runs, levyPayments, previousEntries, fixedAssets, vat, now });
     if (vatWarning) result.warnings.push('Die Umsatzsteuerberechnung ist derzeit nicht verfügbar; der Umsatzsteuerwert wird als grobe Schätzung dargestellt.');
     if (legacyPaidRows.rows[0]?.count > 0) result.warnings.push('Bezahlte ältere Rechnungen ohne zugehörigen EÜR-Zahlungseingang wurden nicht als Ist-Umsatz angesetzt; die Datenbasis kann unvollständig sein.');

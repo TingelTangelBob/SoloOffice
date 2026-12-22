@@ -2767,7 +2767,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         .map(invoice => ({ ...invoice, items: (Array.isArray(invoice.items) ? invoice.items : []) as unknown as MoneyItem[] })) as never,
       payments: (state.vatPayments || []).filter(payment => Number(payment.taxYear) >= year - 1 && Number(payment.taxYear) <= year + 1) as never,
       now: todayLocal() });
-    const forecast = buildForecast({ year, profile: { ...profile, legalForm: state.company.legalForm ?? null, businessType: state.company.taxBusinessType ?? null } as Partial<TaxProfile> & Record<string, unknown>, entries, expenses: state.recurringExpenses || [],
+    const forecast = buildForecast({ year, profile: { ...profile, legalForm: state.company.legalForm ?? null, businessType: state.company.taxBusinessType ?? null, partners: state.company.partners ?? [] } as Partial<TaxProfile> & Record<string, unknown>, entries, expenses: state.recurringExpenses || [],
       runs: state.recurringExpenseRuns || [], levyPayments: state.levyPayments || [],
       previousEntries: entries.filter(entry => (entry.euerYear ?? Number(entry.entryDate.slice(0, 4))) === year - 1),
       fixedAssets: (state.fixedAssets || []) as never,

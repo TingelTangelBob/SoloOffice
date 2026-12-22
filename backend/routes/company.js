@@ -5,6 +5,7 @@ import logger from '../utils/logger.js';
 import { numberPatternError } from '../utils/invoiceNumberPattern.js';
 import { validateCompanyFormats, validateCompanyRequiredFields } from '../shared/companyValidation.js';
 import { requireCompanyWriteContext } from '../middleware/companyWriteContext.js';
+import { normalizePartners, partnersValidationError } from '../shared/partnership.js';
 
 const router = express.Router();
 const LOCALES = new Set(['de-DE', 'en-US', 'fr-FR', 'es-ES']);
@@ -116,6 +117,12 @@ router.put('/', requireCompanyWriteContext, async (req, res) => {
       }
       updates.push(`legal_form = $${paramIndex++}`);
       values.push(req.body.legalForm);
+    }
+    if (req.body.partners !== undefined) {
+      const partnersError = partnersValidationError(req.body.partners);
+      if (partnersError) return res.status(400).json({ error: partnersError, fieldErrors: { partners: partnersError } });
+      updates.push(`partners = $${paramIndex++}`);
+      values.push(JSON.stringify(normalizePartners(req.body.partners)));
     }
     const paymentInfo = req.body.paymentInformation;
     if (paymentInfo?.bankAccount !== undefined) {
