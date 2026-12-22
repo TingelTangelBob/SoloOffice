@@ -210,7 +210,7 @@ export default {
       "covers": [
         "incomeTax"
       ],
-      "status": "Primärquelle laut c-RESULT"
+      "status": "Primärquelle"
     },
     {
       "id": "soli",
@@ -218,7 +218,7 @@ export default {
       "covers": [
         "solidarity"
       ],
-      "status": "Primärquelle laut c-RESULT; Übergang aus Formel, fehlerhaften Kommentar dort nicht übernehmen"
+      "status": "Primärquelle; Übergang aus der Formel berechnet"
     },
     {
       "id": "sv",
@@ -226,7 +226,7 @@ export default {
       "covers": [
         "social"
       ],
-      "status": "Rechengrößen laut PLAN geprüft; Beitragssätze und Sonderfälle siehe b-RESULT"
+      "status": "Rechengrößen geprüft; Beitragssätze und Sonderfälle aus Sekundärquellen"
     },
     {
       "id": "drv",
@@ -234,7 +234,7 @@ export default {
       "covers": [
         "social.pension"
       ],
-      "status": "PLAN: DRV-Werte Stand 01.07.2026"
+      "status": "DRV-Werte, Stand 01.07.2026"
     },
     {
       "id": "gkv",
@@ -242,7 +242,7 @@ export default {
       "covers": [
         "social.health"
       ],
-      "status": "Mindestbemessung und Nachfestsetzung; ZB nutzereigen, Durchschnitt aus Recherche"
+      "status": "Mindestbemessung und Nachfestsetzung; Zusatzbeitrag aus Ihren Angaben, Durchschnittswert aus Sekundärquellen"
     },
     {
       "id": "pv",
@@ -250,7 +250,7 @@ export default {
       "covers": [
         "social.care"
       ],
-      "status": "Sätze laut b-RESULT; Altersangabe nur Geburtsjahr, Altersgrenze im Grenzjahr vereinfacht"
+      "status": "Sätze aus Sekundärquellen; Altersangabe nur Geburtsjahr, Altersgrenze im Grenzjahr vereinfacht"
     },
     {
       "id": "ksk",
@@ -258,7 +258,7 @@ export default {
       "covers": [
         "social.ksk"
       ],
-      "status": "Recherche b; keine rückwirkende Gewinnabrechnung wie freiwillige GKV"
+      "status": "Aus Sekundärquellen; keine rückwirkende Gewinnabrechnung wie freiwillige GKV"
     },
     {
       "id": "av",
@@ -266,7 +266,7 @@ export default {
       "covers": [
         "social.unemployment"
       ],
-      "status": "Recherche b"
+      "status": "Aus Sekundärquellen"
     },
     {
       "id": "deductions",
@@ -290,7 +290,7 @@ export default {
       "covers": [
         "tradeTax.creditMultiplier"
       ],
-      "status": "Recherche c"
+      "status": "Aus Sekundärquellen"
     },
     {
       "id": "vat",
@@ -298,7 +298,7 @@ export default {
       "covers": [
         "vat"
       ],
-      "status": "PLAN/c; Gründungsjahr 25000, kein automatischer Rechnungsschalter"
+      "status": "Aus Sekundärquellen; im Gründungsjahr 25.000 €, keine automatische Umstellung der Rechnungen"
     },
     {
       "id": "vat-periods",
@@ -328,7 +328,7 @@ export default {
       "covers": [
         "vat.cashAccountingPreviousLimit"
       ],
-      "status": "Primärquelle laut c-RESULT: 800.000 € Vorjahresumsatz oder freiberufliche Umsätze; Ist-Versteuerung nur auf Antrag/Genehmigung"
+      "status": "Primärquelle: 800.000 € Vorjahresumsatz oder freiberufliche Umsätze; Ist-Versteuerung nur auf Antrag/Genehmigung"
     },
     {
       "id": "vat-form-2026",
@@ -360,7 +360,7 @@ export default {
       "covers": [
         "chambers"
       ],
-      "status": "Recherche d; Voraussetzungen aus Nutzerangaben, keine kammerindividuelle Tarifannahme"
+      "status": "Aus Sekundärquellen; Voraussetzungen aus Ihren Angaben, keine Annahme zu Tarifen einzelner Kammern"
     },
     {
       "id": "hwk",
@@ -368,7 +368,7 @@ export default {
       "covers": [
         "chambers"
       ],
-      "status": "Recherche d; Beiträge nur Nutzereingabe"
+      "status": "Beiträge nur nach Ihrer Eingabe"
     },
     {
       "id": "books",
@@ -376,7 +376,7 @@ export default {
       "covers": [
         "bookkeeping"
       ],
-      "status": "PLAN/c"
+      "status": "Aus Sekundärquellen"
     },
     {
       "id": "advances",
@@ -384,7 +384,7 @@ export default {
       "covers": [
         "advancePayments"
       ],
-      "status": "Recherche c; Bescheidbeträge, keine automatische Festsetzung"
+      "status": "Beträge aus Ihrem Bescheid, keine automatische Festsetzung"
     }
   ],
   "limitations": [

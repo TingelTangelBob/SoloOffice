@@ -49,6 +49,13 @@ import { invoiceDueDate } from '../../backend/shared/documentDates.js';
 import { useDirtyCloseGuard } from '../hooks/useDirtyCloseGuard';
 import { calculateDocumentMoney } from '../../backend/utils/documentMoney.js';
 
+/** Feste Breiten für Zahlenfelder, damit auch fünfstellige Preise ganz lesbar sind; die Beschreibung füllt den Rest. */
+function positionGridClass(discountsEnabled: boolean): string {
+  return discountsEnabled
+    ? 'lg:grid-cols-[minmax(0,1fr)_4.5rem_8rem_5rem_8rem_7rem_9.75rem]'
+    : 'lg:grid-cols-[minmax(0,1fr)_4.5rem_8rem_5rem_7rem_9.75rem]';
+}
+
 // Sortable Item Component for Drag & Drop
 interface SortableInvoiceItemProps {
   item: InvoiceItem;
@@ -103,9 +110,9 @@ function SortableInvoiceItem({
       onAnimationEnd={event => { if (entering && event.target === event.currentTarget) onEntered?.(item.id); }}
     >
       {/* Desktop Layout - Single Row */}
-      <div className={`hidden lg:grid gap-3 items-end ${discountsEnabled ? 'lg:grid-cols-12' : 'lg:grid-cols-10'}`}>
-        {/* Beschreibung - 3 columns */}
-        <div className="col-span-3">
+      <div className={`hidden items-end gap-2 lg:grid ${positionGridClass(discountsEnabled)}`}>
+        {/* Beschreibung */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             Beschreibung *
           </label>
@@ -118,8 +125,8 @@ function SortableInvoiceItem({
           />
         </div>
         
-        {/* Menge - 1 column */}
-        <div className="col-span-1">
+        {/* Menge */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             Menge *
           </label>
@@ -140,8 +147,8 @@ function SortableInvoiceItem({
           />
         </div>
         
-        {/* Einzelpreis - 1.5 columns */}
-        <div className="col-span-1">
+        {/* Einzelpreis */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             Preis *
           </label>
@@ -164,8 +171,8 @@ function SortableInvoiceItem({
           </UnitField>
         </div>
         
-        {/* MwSt - 1 column */}
-        <div className="col-span-1">
+        {/* MwSt */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             MwSt.
           </label>
@@ -183,9 +190,9 @@ function SortableInvoiceItem({
           </select>
         </div>
         
-        {/* Rabatt - 2 columns */}
+        {/* Rabatt */}
         {discountsEnabled && (
-          <div className="col-span-2">
+          <div className="min-w-0">
             <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
               Rabatt
             </label>
@@ -199,7 +206,7 @@ function SortableInvoiceItem({
                     onUpdate(item.id, 'discountValue', undefined);
                   }
                 }}
-                className="form-input form-input-compact w-10 rounded-l px-1"
+                className="form-input form-input-compact w-14 shrink-0 rounded-l pl-2 pr-6"
               >
                 <option value="">-</option>
                 <option value="percentage">%</option>
@@ -220,8 +227,8 @@ function SortableInvoiceItem({
           </div>
         )}
         
-        {/* Zwischensumme - 1.5 columns */}
-        <div className="col-span-2">
+        {/* Zwischensumme */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             Summe
           </label>
@@ -235,8 +242,8 @@ function SortableInvoiceItem({
           </div>
         </div>
         
-        {/* Actions - 1 column */}
-        <div className="col-span-2 flex items-center gap-1">
+        {/* Actions */}
+        <div className="flex items-center gap-1">
           <div className="flex items-center gap-1">
           <button
             type="button"
@@ -294,7 +301,7 @@ function SortableInvoiceItem({
         </div>
         
         {/* First row: Menge, Preis, MwSt */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_minmax(0,1.1fr)] gap-2">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Menge *
@@ -373,7 +380,7 @@ function SortableInvoiceItem({
                       onUpdate(item.id, 'discountValue', undefined);
                     }
                   }}
-                  className="form-input form-input-compact w-12 rounded-l-lg px-1"
+                  className="form-input form-input-compact w-14 shrink-0 rounded-l-lg pl-2 pr-6"
                 >
                   <option value="">-</option>
                   <option value="percentage">%</option>
@@ -1326,14 +1333,14 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
             </div>
           </div>
 
-          <div className={`mb-2 hidden items-center gap-3 px-3 pb-1 table-head text-gray-500 lg:grid ${discountsEnabled ? 'lg:grid-cols-12' : 'lg:grid-cols-10'}`}>
-            <div className="col-span-3">Beschreibung</div>
+          <div className={`mb-2 hidden items-center gap-2 px-2 pb-1 table-head text-gray-500 lg:grid ${positionGridClass(discountsEnabled)}`}>
+            <div>Beschreibung</div>
             <div>Menge</div>
             <div>Preis</div>
             <div>MwSt.</div>
-            {discountsEnabled && <div className="col-span-2">Rabatt</div>}
-            <div className="col-span-2">Summe</div>
-            <div className="col-span-2">Aktionen</div>
+            {discountsEnabled && <div>Rabatt</div>}
+            <div>Summe</div>
+            <div>Aktionen</div>
           </div>
 
           <DndContext 

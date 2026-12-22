@@ -11,7 +11,7 @@ body:
     attributes:
       label: Version
       description: Release-Tag oder Commit, steht unten in der Anwendung.
-      placeholder: v1.0.0-beta.1.10
+      placeholder: v1.0.0
     validations:
       required: true
   - type: dropdown

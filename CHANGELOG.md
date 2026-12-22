@@ -6,6 +6,14 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.0 – Erstes stabiles Release (22. Dezember 2026)
+
+Die erste stabile Version für den eigenen Server. Das gehostete Angebot bleibt bis zu seinem Start eine geschlossene Beta. Vor dem Update bitte ein Backup erstellen; die Migrationen 077 bis 079 laufen beim Start automatisch.
+
+- ZUGFeRD: Die PDFs sind jetzt vollständiges PDF/A-3 mit eingebetteten Schriften, Farbprofil und Factur-X-Metadaten. Die CI prüft sie bei jeder Änderung mit dem Mustang-Validator, die XRechnung wie bisher mit KoSIT (je 15 Beispielfälle). Namen mit polnischen, tschechischen und anderen Sonderzeichen erscheinen in allen PDFs richtig.
+- Rechnungen mit 0 % Umsatzsteuer unterscheiden jetzt Ausfuhr, Steuerbefreiung (z. B. § 4 Nr. 21 UStG) und Nullsteuersatz (§ 12 Abs. 3 UStG). E-Rechnung und Voranmeldung (Kennzahlen 43, 48 und 87) richten sich danach. Wer im Steuerprofil die Bildungsbefreiung gewählt hat, bekommt sie vorgeschlagen.
+- E-Rechnung: Ohne eigene USt-IdNr. steht die Steuernummer in XRechnung und ZUGFeRD.
+- Darstellung: In der Rechnung sind Preis, MwSt. und Rabatt je Position ganz zu lesen, auch bei fünfstelligen Beträgen. Bei den Mahnungen überdeckt die Forderung nicht mehr die nächste Mahnstufe. Die Quellenhinweise zu den Steuerwerten sind verständlich formuliert.
 - Rechnungen ohne deutsche Umsatzsteuer erhalten eine steuerliche Behandlung: Reverse Charge im Inland, Dienstleistung oder Lieferung an EU-Unternehmen oder Leistung ins Drittland. Die Auswahl wird aus dem Kundenland vorgeschlagen und bestimmt den Pflichthinweis, die Steuerkategorie der E-Rechnung samt USt-IdNr. des Kunden und die Kennzahlen 21, 41, 45 und 60 der Voranmeldung.
 - Die Umsatzsteuer-Seite zeigt die Zusammenfassende Meldung je Quartal mit Abgabefrist und bietet eine CSV-Datei für den Import im BZSt-Portal an.
 - GbR und andere Personengesellschaften: In den Firmendaten lassen sich Gesellschafter mit Gewinnanteil eintragen. Die Steuerschätzung rechnet die Gewerbesteuer einmal für die Gesellschaft (mit Freibetrag 24.500 €), Einkommensteuer und Sozialbeiträge nur auf den eigenen Anteil, zeigt die Gewinnverteilung und weist auf die Feststellungserklärung hin.

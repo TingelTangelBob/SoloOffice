@@ -22,20 +22,20 @@
 </picture>
 
 > [!NOTE]
-> SoloOffice ist eine **Beta** (aktueller Stand unter [Releases](https://github.com/TingelTangelBob/SoloOffice/releases)). Selbst hosten geht sofort und ohne Registrierung; das gehostete Angebot läuft als geschlossene Beta per [Einladung](https://solooffice.de/einladung/). Wer heute einsteigt, sollte Backups machen und mit Fehlern rechnen. SoloOffice ersetzt keine Steuer-, Rechts- oder Datenschutzberatung.
+> **Version 1.0** ist die erste stabile Version für den eigenen Server (aktueller Stand unter [Releases](https://github.com/TingelTangelBob/SoloOffice/releases)). Selbst hosten geht sofort und ohne Registrierung; das gehostete Angebot läuft noch als geschlossene Beta per [Einladung](https://solooffice.de/einladung/). Mach regelmäßig Backups, vor allem vor Updates. SoloOffice ersetzt keine Steuer-, Rechts- oder Datenschutzberatung.
 
 ## Warum SoloOffice
 
 - **Deine Daten bleiben bei dir.** Ein `docker compose` auf deinem Server, PostgreSQL mit Row-Level Security, Telemetrie standardmäßig aus, kein Bankzugang.
-- **E-Rechnung ohne Aufpreis.** XRechnung 3.0 und ZUGFeRD 2.1 in jeder Fassung. Die erzeugte XRechnung prüft der offizielle KoSIT-Validator bei jeder Änderung automatisch.
+- **E-Rechnung ohne Aufpreis.** XRechnung 3.0 und ZUGFeRD 2.1 in jeder Fassung. Bei jeder Änderung prüft der offizielle KoSIT-Validator die erzeugte XRechnung und Mustang das ZUGFeRD-PDF samt PDF/A-3.
 - **EÜR aus dem Kontoauszug.** Umsätze als Datei einlesen, Rechnungen und Belegen zuordnen, sichere Treffer gesammelt buchen. Kein Schuhkarton, kein Bank-Login.
 - **Belege lokal erkannt.** Tesseract läuft im eigenen Container. Es gibt keine Schnittstelle zu einem externen OCR-Dienst.
-- **Nachprüfbar statt versprochen.** Der vollständige Quelltext steht unter AGPL-3.0. Was nicht fertig ist, steht [unten](#stand-der-beta) und auf der [Roadmap](https://solooffice.de/roadmap/).
+- **Nachprüfbar statt versprochen.** Der vollständige Quelltext steht unter AGPL-3.0. Was nicht fertig ist, steht [unten](#stand-und-grenzen) und auf der [Roadmap](https://solooffice.de/roadmap/).
 
 <details>
 <summary><strong>English summary</strong></summary>
 
-SoloOffice is open-source, self-hosted invoicing software for freelancers and small businesses in Germany. It covers quotes, invoices, credit notes, recurring billing, time tracking, cash-basis accounting (EÜR) with bank-statement import, a fixed-asset register and local receipt OCR. It generates ZUGFeRD 2.1 and XRechnung 3.0 files; the generated XRechnung is checked against the official KoSIT validator in CI on every change. FeRD/Factur-X validation of ZUGFeRD PDFs is still pending, so no full conformance is claimed. The interface and documentation are in German. Licensed under AGPL-3.0.
+SoloOffice is open-source, self-hosted invoicing software for freelancers and small businesses in Germany. It covers quotes, invoices, credit notes, recurring billing, time tracking, cash-basis accounting (EÜR) with bank-statement import, a fixed-asset register and local receipt OCR. It generates ZUGFeRD 2.1 and XRechnung 3.0 files; on every change, CI checks the generated XRechnung with the official KoSIT validator and the ZUGFeRD PDFs (EN 16931 and PDF/A-3) with the Mustang validator. The interface and documentation are in German. Licensed under AGPL-3.0.
 
 </details>
 
@@ -45,7 +45,7 @@ SoloOffice is open-source, self-hosted invoicing software for freelancers and sm
 - [Funktionen](#funktionen)
 - [Screenshots](#screenshots)
 - [Architektur](#architektur)
-- [Stand der Beta](#stand-der-beta)
+- [Stand und Grenzen](#stand-und-grenzen)
 - [Tests und Qualität](#tests-und-qualität)
 - [Mitwirken, Sicherheit und Support](#mitwirken-sicherheit-und-support)
 - [Herkunft und Lizenz](#herkunft-und-lizenz)
@@ -88,7 +88,7 @@ Bestehende Instanzen verwaltest du so:
 
 ### E-Rechnungen und Belege
 
-- **Ausgang:** XRechnung 3.0 als XML und ZUGFeRD 2.1 (Profil EN 16931) als PDF mit eingebettetem `factur-x.xml`, inklusive Kleinunternehmerregelung nach § 19 UStG, Reverse-Charge und Leitweg-ID
+- **Ausgang:** XRechnung 3.0 als XML und ZUGFeRD 2.1 (Profil EN 16931) als PDF/A-3 mit eingebettetem `factur-x.xml`, inklusive Kleinunternehmerregelung nach § 19 UStG, Reverse-Charge und Leitweg-ID
 - **Eingang:** XRechnung- und CII-Dateien sowie eingebettete XML aus ZUGFeRD- und Factur-X-PDFs einlesen, auf zentrale Pflichtfelder prüfen, mit SHA-256-Prüfsumme archivieren und Kunden zuordnen
 - **Belege:** lokale Texterkennung für PDF, JPG, PNG und WEBP. Erkannte Werte sind Vorschläge, die du vor der Übernahme prüfst.
 
@@ -169,19 +169,17 @@ Alle Aufnahmen zeigen die Demo mit Beispieldaten (v1.0.0-beta.1.10). Sie liegen 
 
 Die Abgrenzung der optionalen SaaS-Control-Plane beschreibt [SaaS-Control-Plane](docs/saas-control-plane.md).
 
-## Stand der Beta
+## Stand und Grenzen
 
 Noch offen oder bewusst nicht enthalten:
 
-- [ ] Prüfung des ZUGFeRD-PDFs mit dem FeRD-/Factur-X-Validator (die XRechnung besteht den KoSIT-Validator bereits)
-- [ ] PDF/A-3 vollständig (Farbprofil und eingebettete Schriften im ZUGFeRD-PDF)
-- [x] Eingehende ZUGFeRD-Rechnungen aus dem PDF auslesen
-- [ ] Manuelle Fachabnahme aller Rechnungs- und Zahlungsabläufe
+- [ ] Zustellung der E-Mails über eine echte Domain: bisher nur mit Test-Postfach nachgewiesen, bitte nach der Einrichtung eine Testmail senden
+- [ ] Unabhängige steuerfachliche Prüfung der Umsatzsteuer-Kennzahlen gegen die amtlichen Vordrucke 2026
 - [ ] Regulärer Start des gehosteten Angebots (bis dahin geschlossene Beta)
 - [ ] DATEV-Export
 - Nicht enthalten: ELSTER-Übertragung, Live-Bankverbindung (Kontoauszüge kommen als Datei), Kassenbuch und doppelte Buchführung
 
-v1.0.0 ist an einen praktisch nachgewiesenen Self-Hosting-Betrieb gebunden, einschließlich Migrationen, Mandantentrennung und Wiederherstellung. Den aktuellen Versionsstand zeigen die [Releases](https://github.com/TingelTangelBob/SoloOffice/releases), die Pläne die [Roadmap](https://solooffice.de/roadmap/).
+Was für v1.0.0 geprüft wurde und was offen ist, steht in der [Release-Prüfung](docs/manual-release-checklist.md). Den aktuellen Versionsstand zeigen die [Releases](https://github.com/TingelTangelBob/SoloOffice/releases), die Pläne die [Roadmap](https://solooffice.de/roadmap/).
 
 ## Tests und Qualität
 
