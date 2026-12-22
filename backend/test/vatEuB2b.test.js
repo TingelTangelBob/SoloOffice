@@ -101,3 +101,11 @@ test('ZM: fehlende USt-IdNr. wird gemeldet, Kleinunternehmer melden nicht', () =
   const small = computeZm({ year: 2026, vatStatus: 'small_business', invoices: [zeroInvoice()] });
   assert.equal(small.applicable, false);
 });
+
+test('Ist-Versteuerung: versendete EU-Gutschrift zählt in Kz 21 und löst keinen Korrekturhinweis aus', () => {
+  const credit = zeroInvoice({ id: 'cn', documentType: 'credit_note', issueDate: '2026-04-05', total: -200,
+    items: [{ description: 'Gutschrift', quantity: 1, unitPrice: -200, taxRate: 0 }] });
+  const result = computeVat({ year: 2026, profile: profile({ vatAccounting: 'cash' }), now: '2027-01-01', invoices: [zeroInvoice(), credit] });
+  assert.equal(period(result, '2026-Q2').kennzahlen.kz21, -200);
+  assert.ok(!result.warnings.some(warning => /versendete Gutschrift/.test(warning)));
+});

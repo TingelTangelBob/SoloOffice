@@ -408,6 +408,10 @@ export function computeVat(input = {}) {
   if (status === 'education_exempt') warnings.push('Bei steuerfreien Bildungsleistungen ist ein Vorsteuerabzug nur nach ausdrücklicher Kennzeichnung der jeweiligen Ausgabe berücksichtigt.');
   if (accounting === 'cash') warnings.push('Ist-Versteuerung setzt eine entsprechende Genehmigung voraus; die Auswertung ersetzt diese Prüfung nicht.');
   if (accounting === 'cash' && invoices.some(invoice => invoice.documentType === 'credit_note' && invoice.status === 'paid')) warnings.push('Bezahlte Gutschriften werden nach Ausstellungsdatum berücksichtigt; die Zuordnung zu Zahlungen wird nicht automatisch geprüft.');
+  // Rückzahlungen zu Gutschriften werden nicht erfasst, deshalb fehlt der Abzugszeitpunkt (§ 17 UStG).
+  const openCreditNotes = accounting === 'cash' && status === 'regular' ? invoices.filter(invoice => invoice.documentType === 'credit_note' && invoice.status === 'sent'
+    && Number(invoice.taxAmount) !== 0 && inYear(dateOf(invoice.issueDate), year)).length : 0;
+  if (openCreditNotes) warnings.push(`${openCreditNotes === 1 ? 'Eine versendete Gutschrift ist' : `${openCreditNotes} versendete Gutschriften sind`} bei Ist-Versteuerung nicht in der Umsatzsteuer berücksichtigt. Bitte Korrektur und Zeitraum prüfen.`);
   if (special.source === 'missing') warnings.push('Für die Sondervorauszahlung fehlen Profilbetrag und Vorjahresvorauszahlungen.');
   const nextPeriod = periods.find(period => period.dueDate && ['open', 'partial'].includes(period.paymentStatus));
   // Offener Saldo des Zeitraums; bei unvollständigen Daten inklusive Vorschlagswerten.

@@ -8,6 +8,12 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 - Rechnungen ohne deutsche Umsatzsteuer erhalten eine steuerliche Behandlung: Reverse Charge im Inland, Dienstleistung oder Lieferung an EU-Unternehmen oder Leistung ins Drittland. Die Auswahl wird aus dem Kundenland vorgeschlagen und bestimmt den Pflichthinweis, die Steuerkategorie der E-Rechnung samt USt-IdNr. des Kunden und die Kennzahlen 21, 41, 45 und 60 der Voranmeldung.
 - Die Umsatzsteuer-Seite zeigt die Zusammenfassende Meldung je Quartal mit Abgabefrist und bietet eine CSV-Datei für den Import im BZSt-Portal an.
+- E-Rechnung: Rechnungen mit Rabatt weisen Zwischensumme, Rabatt und Gesamtbetrag in XRechnung und ZUGFeRD widerspruchsfrei aus (EN 16931, BR-CO-10 und BR-CO-13).
+- E-Rechnung: Gutschriften gehen als eigene Belegart mit positiven Beträgen und Bezug zur ursprünglichen Rechnung raus.
+- Rechnungen: Scheitert nach dem Anlegen nur das Neuladen der Liste, meldet die App keinen Fehler mehr. Erneutes Speichern legt die Rechnung nicht doppelt an.
+- Zahlungen: Auf eine voll bezahlte Rechnung lässt sich kein weiterer Cent buchen.
+- Umsatzsteuer-Voranmeldung: Bei Ist-Versteuerung weist ein Hinweis auf versendete Gutschriften hin, die in der Berechnung noch nicht berücksichtigt sind.
+- Auswertungen mit ungültiger Jahresangabe melden einen Eingabefehler statt eines Serverfehlers. Auftragsnummern und wiederkehrende Ausgaben richten sich nach dem Datum in Deutschland.
 
 ## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
 
