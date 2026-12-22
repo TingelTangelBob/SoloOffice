@@ -75,9 +75,10 @@ Push durch. Nur eine tatsächlich abgelehnte Rechnung blockiert den Push.
 Der Cache darf die Downloads wiederverwenden. Validator, Konfiguration und
 erzeugte Rechnungen werden nicht ins Repository übernommen.
 
-Die Prüfung baut drei Beispielrechnungen mit dem Anwendungsgenerator:
-Regelbesteuerung mit mehreren Steuersätzen, Kleinunternehmer nach § 19 UStG
-sowie einen Auslandskunden mit Sonderzeichen. Sie nutzt den offiziellen
+Die Prüfung baut fünf Beispielbelege mit dem Anwendungsgenerator:
+Regelbesteuerung mit mehreren Steuersätzen, Kleinunternehmer nach § 19 UStG,
+einen Auslandskunden mit Sonderzeichen sowie eine Rechnung mit Positions- und
+Gesamtrabatt und eine Gutschrift. Sie nutzt den offiziellen
 [KoSIT-Validator v1.6.3](https://github.com/itplr-kosit/validator/releases/tag/v1.6.3)
 und die [XRechnung-Konfiguration v2026-08-31](https://github.com/itplr-kosit/validator-configuration-xrechnung/releases/tag/v2026-08-31)
 für XRechnung 3.0.2.

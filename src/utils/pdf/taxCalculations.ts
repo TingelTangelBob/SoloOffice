@@ -34,6 +34,48 @@ export function calculateTaxBreakdown(items: Invoice['items'], invoice?: Partial
   return result.taxBreakdown;
 }
 
+export interface EInvoiceAmounts {
+  /** Positionen mit Zeilennettobetrag (BT-131) nach Positionsrabatt, gerundet wie gespeichert. */
+  lines: Array<{ quantity: number; unitPrice: number; discount: number; net: number }>;
+  /** Summe der Zeilennettobeträge (BT-106), vor dem Gesamtrabatt. */
+  lineTotal: number;
+  /** Gesamtrabatt (BT-107) und seine Verteilung auf die Steuersätze (BG-20). */
+  allowanceTotal: number;
+  allowances: Array<{ rate: number; amount: number }>;
+  /** Nettobetrag nach allen Rabatten (BT-109). */
+  taxableTotal: number;
+}
+
+/**
+ * Beträge für XRechnung und ZUGFeRD. EN 16931 trennt beide Rabattarten: Positionsrabatte stecken schon in den
+ * Zeilen, nur der Gesamtrabatt gehört in den Kopf. `invoice.subtotal` ist dagegen die Summe vor allen Rabatten.
+ */
+export function calculateEInvoiceAmounts(invoice: Invoice): EInvoiceAmounts {
+  const money = calculateDocumentMoney({
+    items: invoice.items,
+    globalDiscountType: invoice.globalDiscountType,
+    globalDiscountValue: invoice.globalDiscountValue,
+    globalDiscountAmount: invoice.globalDiscountAmount,
+  }, { documentType: invoice.documentType === 'credit_note' ? 'credit_note' : 'invoice' });
+  const cents = (value: number) => Math.round(value * 100);
+  const lines = money.items.map((item: { quantity: number; unitPrice: number; discountAmount: number; total: number }) => ({
+    quantity: item.quantity, unitPrice: item.unitPrice, discount: item.discountAmount, net: item.total,
+  }));
+  const lineCentsByRate = new Map<number, number>();
+  money.items.forEach((item: { taxRate: number; total: number }) =>
+    lineCentsByRate.set(item.taxRate, (lineCentsByRate.get(item.taxRate) || 0) + cents(item.total)));
+  const allowances = [...lineCentsByRate].sort(([a], [b]) => a - b)
+    .map(([rate, lineCents]) => ({ rate, amount: (lineCents - cents(money.taxBreakdown[rate].taxableAmount)) / 100 }))
+    .filter(({ amount }) => amount !== 0);
+  return {
+    lines,
+    lineTotal: [...lineCentsByRate.values()].reduce((sum, value) => sum + value, 0) / 100,
+    allowanceTotal: money.globalDiscountAmount,
+    allowances,
+    taxableTotal: money.discountedSubtotal,
+  };
+}
+
 /**
  * Calculate tax breakdown for job entries
  * @param job - Job entry

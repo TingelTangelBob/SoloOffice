@@ -1,5 +1,6 @@
 import type { RecurringExpense, RecurringExpenseRun } from '../types/finance';
 import { addDays, isRecurringExpenseDue, occurrenceOnOrAfter } from '../../backend/shared/recurrence.js';
+import { calendarToday } from '../../backend/shared/calendarToday.js';
 
 export const recurrenceLabels: Record<RecurringExpense['interval'], string> = {
   monthly: 'Monatlich', quarterly: 'Vierteljährlich', half_yearly: 'Halbjährlich', yearly: 'Jährlich', custom: 'Individuell',
@@ -22,21 +23,21 @@ export function annualEquivalent(expense: Pick<RecurringExpense, 'amountGross' |
   return monthlyEquivalent(expense) * 12;
 }
 
-export function currentExpenseAmount(expense: Pick<RecurringExpense, 'amountGross' | 'priceChanges'>, date = new Date().toISOString().slice(0, 10)) {
+export function currentExpenseAmount(expense: Pick<RecurringExpense, 'amountGross' | 'priceChanges'>, date = calendarToday()) {
   return [...(expense.priceChanges || [])]
     .filter(change => change.validFrom <= date)
     .sort((a, b) => a.validFrom.localeCompare(b.validFrom))
     .at(-1)?.amountGross ?? expense.amountGross;
 }
 
-export function isExpensePaused(expense: Pick<RecurringExpense, 'pauses'>, date = new Date().toISOString().slice(0, 10)) {
+export function isExpensePaused(expense: Pick<RecurringExpense, 'pauses'>, date = calendarToday()) {
   return expense.pauses.some(pause => pause.from <= date && (!pause.until || pause.until >= date));
 }
 
 /** Zeigt den wirksamen Zustand, ohne die gespeicherte Pausenhistorie zu ändern. */
 export function currentExpenseStatus(
   expense: Pick<RecurringExpense, 'status' | 'pauses' | 'endDate'>,
-  date = new Date().toISOString().slice(0, 10),
+  date = calendarToday(),
 ): RecurringExpense['status'] {
   if ((expense.endDate && expense.endDate <= date) || (expense.status === 'ended' && !expense.endDate)) return 'ended';
   if (isExpensePaused(expense, date) || (expense.status === 'paused' && !expense.pauses.length)) return 'paused';
@@ -56,7 +57,7 @@ export function nextDueLabel(date: string | null | undefined, locale = 'de-DE') 
 export function nextRecurringExpenseDueDate(
   expense: RecurringExpense,
   runs: RecurringExpenseRun[],
-  fromDate = new Date().toISOString().slice(0, 10),
+  fromDate = calendarToday(),
 ) {
   const expenseRuns = runs.filter(run => run.expenseId === expense.id);
   const openRuns = expenseRuns

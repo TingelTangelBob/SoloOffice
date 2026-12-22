@@ -7,6 +7,12 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 ## Unreleased
 
 - EÜR starten: Stripe-Auszahlungen und -Abbuchungen im Kontoauszug werden als Geldtransit erkannt und mit einem Klick als erledigt markiert, ohne Buchung. Die Stripe-Umsätze kommen über den Stripe-Import und zählen so nur einmal. Der Stripe-Import warnt, wenn Stripe-Auszahlungen aus dem Kontoauszug schon als Einnahme gebucht sind (SO-105).
+- E-Rechnung: Rechnungen mit Rabatt weisen Zwischensumme, Rabatt und Gesamtbetrag in XRechnung und ZUGFeRD widerspruchsfrei aus (EN 16931, BR-CO-10 und BR-CO-13).
+- E-Rechnung: Gutschriften gehen als eigene Belegart mit positiven Beträgen und Bezug zur ursprünglichen Rechnung raus.
+- Rechnungen: Scheitert nach dem Anlegen nur das Neuladen der Liste, meldet die App keinen Fehler mehr. Erneutes Speichern legt die Rechnung nicht doppelt an.
+- Zahlungen: Auf eine voll bezahlte Rechnung lässt sich kein weiterer Cent buchen.
+- Umsatzsteuer-Voranmeldung: Bei Ist-Versteuerung weist ein Hinweis auf versendete Gutschriften hin, die in der Berechnung noch nicht berücksichtigt sind.
+- Auswertungen mit ungültiger Jahresangabe melden einen Eingabefehler statt eines Serverfehlers. Auftragsnummern und wiederkehrende Ausgaben richten sich nach dem Datum in Deutschland.
 
 ## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
 
