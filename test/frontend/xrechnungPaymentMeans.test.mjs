@@ -85,9 +85,10 @@ test('XRechnung: EU-Dienstleistung als AE mit USt-IdNr. des Käufers und Pflicht
   assert.match(xml, /Art\. 196 MwStSystRL/);
 });
 
-test('XRechnung: Drittland als O ohne USt-IdNr. und ohne Steuersatz', async () => {
+test('XRechnung: Drittland als O ohne USt-IdNr., Steuersatz nur in der Steuersumme (BR-DE-14)', async () => {
   const xml = await (await generateXRechnungXML(zeroInvoice, { format: 'xrechnung', company: { ...company(null), taxIdentificationNumber: '12/345/67890' }, customer: { ...customer, country: 'USA', taxId: 'US-123' } })).text();
-  assert.match(xml, /<cac:TaxCategory><cbc:ID>O<\/cbc:ID><cbc:TaxExemptionReason>/);
+  assert.match(xml, /<cac:TaxCategory><cbc:ID>O<\/cbc:ID><cbc:Percent>0\.00<\/cbc:Percent><cbc:TaxExemptionReason>/);
+  assert.match(xml, /<cac:ClassifiedTaxCategory><cbc:ID>O<\/cbc:ID><cbc:TaxExemptionReason>/);
   assert.doesNotMatch(xml, /DE123456789/);
   assert.doesNotMatch(xml, /US-123/);
   assert.match(xml, /<cbc:CompanyID>12\/345\/67890<\/cbc:CompanyID><cac:TaxScheme><cbc:ID>FC<\/cbc:ID>/);

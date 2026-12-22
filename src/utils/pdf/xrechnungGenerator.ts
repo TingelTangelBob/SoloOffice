@@ -114,10 +114,10 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
   ${amounts.allowances.map(({ rate, amount }) => `<cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReason>Rabatt</cbc:AllowanceChargeReason><cbc:Amount currencyID="${currency}">${money(amount)}</cbc:Amount><cac:TaxCategory><cbc:ID>${taxCategoryCode(rate, isSmallBusiness, treatment)}</cbc:ID>${taxCategoryCode(rate, isSmallBusiness, treatment) === 'O' ? '' : `<cbc:Percent>${formatAmountForXML(rate)}</cbc:Percent>`}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:AllowanceCharge>`).join('')}
   <cac:TaxTotal>
     <cbc:TaxAmount currencyID="${currency}">${money(invoice.taxAmount)}</cbc:TaxAmount>
-    ${Object.entries(taxBreakdown).sort(([a], [b]) => Number(a) - Number(b)).map(([rate, breakdown]) => {
+    ${/* BR-DE-14: In der Steuersumme steht der Satz immer, auch 0 % bei „nicht steuerbar“ (O). */ Object.entries(taxBreakdown).sort(([a], [b]) => Number(a) - Number(b)).map(([rate, breakdown]) => {
       const category = taxCategoryCode(Number(rate), isSmallBusiness, treatment);
       const exemption = taxExemptionReason(category, treatment);
-      return `<cac:TaxSubtotal><cbc:TaxableAmount currencyID="${currency}">${money(breakdown.taxableAmount)}</cbc:TaxableAmount><cbc:TaxAmount currencyID="${currency}">${money(breakdown.taxAmount)}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>${category}</cbc:ID>${category === 'O' ? '' : `<cbc:Percent>${formatAmountForXML(Number(rate))}</cbc:Percent>`}${exemption ? `<cbc:TaxExemptionReason>${escapeXML(exemption)}</cbc:TaxExemptionReason>` : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`;
+      return `<cac:TaxSubtotal><cbc:TaxableAmount currencyID="${currency}">${money(breakdown.taxableAmount)}</cbc:TaxableAmount><cbc:TaxAmount currencyID="${currency}">${money(breakdown.taxAmount)}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>${category}</cbc:ID><cbc:Percent>${formatAmountForXML(Number(rate))}</cbc:Percent>${exemption ? `<cbc:TaxExemptionReason>${escapeXML(exemption)}</cbc:TaxExemptionReason>` : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`;
     }).join('')}
   </cac:TaxTotal>
   <cac:LegalMonetaryTotal>

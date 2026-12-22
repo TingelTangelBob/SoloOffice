@@ -134,7 +134,7 @@ for (const [vatTreatment, [category, documentOptions]] of Object.entries(treatme
       const ciiCategories = [...cii.matchAll(/<ram:CategoryCode>([^<]+)</g)].map(match => match[1]);
       assert.deepEqual(ublCategories, [category, category, category]);
       assert.deepEqual(ciiCategories, [category, category, category]);
-      assert.equal((ubl.match(/<cbc:Percent>/g) || []).length, category === 'O' ? 0 : 3);
+      assert.equal((ubl.match(/<cbc:Percent>/g) || []).length, category === 'O' ? 1 : 3);
       assert.equal((cii.match(/<ram:RateApplicablePercent>/g) || []).length, category === 'O' ? 0 : 3);
       assert.match(ubl, /<cbc:PayableAmount[^>]*>81.00</);
       assert.match(cii, /<ram:DuePayableAmount>81.00</);
