@@ -213,7 +213,7 @@ export const einstellungenKontoArticles: HelpArticle[] = [
           'Hat Ihr Konto noch kein Abo, wählen Sie unter **Tarif wählen** einen Tarif und klicken auf **Jetzt buchen**. Sie werden zu unserem Zahlungsanbieter Stripe weitergeleitet und bezahlen dort.',
           'Nach der Zahlung kommen Sie zurück in die App. Die Freischaltung dauert meist nur wenige Sekunden; die Seite aktualisiert sich selbst.',
           'Zahlungsart ändern, Rechnungen laden oder kündigen Sie mit **Zahlungsart und Rechnungen verwalten**. Das öffnet das Kundenportal von Stripe.',
-          'Den Tarif wechseln Sie unter **Tarif wechseln**. Ein höherer Tarif gilt sofort und wird für den laufenden Monat anteilig berechnet, ein niedrigerer Preis gilt ab der nächsten Rechnung.',
+          'Den Tarif wechseln Sie unter **Tarif wechseln**. Ein höherer Tarif gilt sofort und wird für den laufenden Monat anteilig berechnet, ein niedrigerer Tarif ab dem nächsten Abrechnungszeitraum. Bis dahin nutzen Sie Ihren bisherigen Tarif weiter und können den Wechsel zurücknehmen.',
           'Tragen Sie unter **Rechnungsanschrift** Name, Anschrift und, wenn vorhanden, Ihre Umsatzsteuer-ID ein und klicken Sie auf **Rechnungsanschrift speichern**.',
         ],
       },

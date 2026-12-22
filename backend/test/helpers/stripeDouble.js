@@ -123,6 +123,12 @@ export function createStripeDouble({ now = () => Math.floor(Date.now() / 1000) }
       subscription.status = 'active';
       Object.assign(state.invoices[subscription.latest_invoice], { status: 'paid', status_transitions: { paid_at: now() } });
     },
+    /** Neuer Abrechnungszeitraum: Rechnung zum dann gültigen Preis. */
+    renew(subscription) {
+      subscription.current_period_start = subscription.current_period_end;
+      subscription.current_period_end += 30 * DAY;
+      return addInvoice(subscription, { paid: true, created: subscription.current_period_start });
+    },
     cancel(subscription, reason = 'cancellation_requested') { Object.assign(subscription, { status: 'canceled', ended_at: now(), cancellation_details: { reason } }); },
     /** Signierte Meldung wie von Stripe. */
     event(type, object, { secret = STRIPE_TEST_ENV.STRIPE_WEBHOOK_SECRET, livemode = false, timestamp = now() } = {}) {

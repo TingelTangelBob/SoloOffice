@@ -373,7 +373,12 @@ Unterstützt werden nur erfolgreich eingezogene EUR-Zahlungen ohne Umrechnung
 und ohne Erstattung. Erstattungen, unklare Vorgänge und mögliche vorhandene
 Einnahmen blockieren die Übernahme der Datei. Stripe-Rechnungsbezüge müssen
 zunächst mit bestehenden Rechnungen abgeglichen werden. Der Export enthält
-keine vollständige Auszahlungs- oder Saldenabstimmung. Das Buchungsdatum wird
+keine vollständige Auszahlungs- oder Saldenabstimmung. Auszahlungen und
+Abbuchungen von Stripe auf dem Bankkonto erkennt der Kontoauszug-Assistent
+(„EÜR starten“) als Geldtransit; sie werden dort nicht noch einmal gebucht.
+Stehen im Zeitraum des Imports (± 14 Tage) schon Einnahmen mit Stripe-Bezug,
+die nicht aus dem Import stammen, zeigt die Vorschau einen Hinweis: Das sind
+meist Auszahlungen aus dem Kontoauszug, die sonst doppelt zählen würden. Das Buchungsdatum wird
 von der Stripe-Erstellzeit in UTC auf Europe/Berlin umgerechnet und ist auf
 den tatsächlichen steuerlichen Zufluss zu prüfen. Die gewählten Steuersätze
 ersetzen nicht die Prüfung und Ergänzung der USt-Behandlung, insbesondere bei

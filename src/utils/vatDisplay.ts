@@ -64,6 +64,7 @@ export function vatKennzahlRows(kennzahlen: VatKennzahlen, year: number) {
   const labels = resolveTaxParams(year).params.vat.kennzahlen as Record<string, string>;
   const definitions: Array<[keyof VatKennzahlen, string]> = [
     ['kz81', '81'], ['kz86', '86'], ['kz87', '87'], ['kz35', '35'], ['kz36', '36'], ['kz48', '48'],
+    ['kz21', '21'], ['kz41', '41'], ['kz43', '43'], ['kz45', '45'], ['kz60', '60'],
     ['kz46', '46'], ['kz47', '47'], ['kz84', '84'], ['kz85', '85'], ['kz66', '66'], ['kz67', '67'], ['kz39', '39'], ['kz83', '83'],
   ];
   return definitions

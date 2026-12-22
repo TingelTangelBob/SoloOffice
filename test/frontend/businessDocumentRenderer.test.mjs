@@ -57,7 +57,7 @@ test('Geschäftsdokumente: echte jsPDF-Metriken, Seitenumbrüche und gemeinsame 
             export { renderBusinessDocument } from ${JSON.stringify(path.resolve('src/utils/pdf/documentRenderer.ts'))};
             export { PreviewRecorder } from ${JSON.stringify(path.resolve('src/utils/pdf/previewRecorder.ts'))};
             export { loadPdfImage } from ${JSON.stringify(path.resolve('src/utils/pdf/imageHelpers.ts'))};`;
-          if (id === '\0jspdf') return `import pkg from ${JSON.stringify(path.resolve('node_modules/jspdf/dist/jspdf.node.min.js'))}; export default pkg.jsPDF;`;
+          if (id === '\0jspdf') return `import pkg from ${JSON.stringify(path.resolve('node_modules/jspdf/dist/jspdf.node.min.js'))}; export const jsPDF = pkg.jsPDF;`;
         },
       }],
     });

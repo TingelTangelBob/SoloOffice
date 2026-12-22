@@ -1,6 +1,7 @@
 import { apiService } from './api';
 import type { EuerAllowanceSeries, EuerAllowanceSeriesPayload, ForecastResult, IncomeTaxItem, IncomeTaxItemPayload, LevyPayment, LevyPaymentPayload, RecurringExpense, RecurringExpensePayload, RecurringExpenseRun, TaxProfile, TaxProfilePayload } from '../types/finance';
 import type { VatOverview, VatPayment, VatPaymentPayload } from '../types/vat';
+import type { ZmYear } from '../../backend/shared/vat/zm.js';
 
 const json = (method: string, data: unknown) => ({ method, body: JSON.stringify(data) });
 export interface EuerForecastPlan { id: string; entryType: 'income' | 'expense'; date: string; description: string; category: string | null; amount: number; }
@@ -46,6 +47,7 @@ export const financeApi = {
   deleteLevy: (id: string) => mutate<void>(`/levy-payments/${id}`, { method: 'DELETE' }),
   getForecast: (year: number) => apiService.financeRequest<ForecastResult>(`/forecast/${year}`),
   getVatOverview: (year: number) => apiService.financeRequest<VatOverview>(`/vat/${year}`),
+  getZm: (year: number) => apiService.financeRequest<ZmYear>(`/vat/zm/${year}`),
   getVatPayments: (year?: number) => apiService.financeRequest<VatPayment[]>(`/vat/payments${year === undefined ? '' : `?year=${year}`}`),
   saveVatPayment: (payload: VatPaymentPayload, id?: string) => mutate<VatPayment>(id ? `/vat/payments/${id}` : '/vat/payments', json(id ? 'PUT' : 'POST', vatPaymentPayload(payload))),
   deleteVatPayment: (id: string) => mutate<void>(`/vat/payments/${id}`, { method: 'DELETE' }),

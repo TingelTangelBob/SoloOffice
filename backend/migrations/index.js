@@ -82,6 +82,9 @@ import * as migration073 from './073_fixed_asset_methods.js';
 import * as migration074 from './074_position_template_category.js';
 import * as migration075 from './075_workspace_billing.js';
 import * as migration076 from './076_workspace_billing_free_period.js';
+import * as migration077 from './077_invoice_vat_treatment.js';
+import * as migration078 from './078_company_partners.js';
+import * as migration079 from './079_workspace_billing_scheduled_downgrade.js';
 
 // List of all migrations in execution order
 export const migrations = [
@@ -161,6 +164,9 @@ export const migrations = [
   migration074,
   migration075,
   migration076,
+  migration077,
+  migration078,
+  migration079,
 ];
 
 /**

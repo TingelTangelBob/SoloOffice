@@ -77,7 +77,7 @@ const RECEIPT_CATEGORY_OPTIONS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 /** Zulässige Dateien und Art der Erkennung; erscheint beim Hochladen. */
-const UPLOAD_HINT = 'PDF, JPG, PNG, WEBP bis 25 MB, E-Rechnungen als XML. Die Erkennung läuft lokal, ohne externe Schnittstelle.';
+const UPLOAD_HINT = 'PDF, JPG, PNG, WEBP bis 25 MB oder XML bis 10 MB. ZUGFeRD-PDFs laden Sie unter „E-Rechnungen“ hoch. Die Erkennung läuft lokal.';
 
 type EditableReceiptField = 'vendorName' | 'documentDate' | 'documentNumber' | 'netAmount' | 'taxAmount' | 'grossAmount' | 'taxRate' | 'currency' | 'suggestedCategory';
 

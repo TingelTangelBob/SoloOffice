@@ -75,14 +75,39 @@ Push durch. Nur eine tatsächlich abgelehnte Rechnung blockiert den Push.
 Der Cache darf die Downloads wiederverwenden. Validator, Konfiguration und
 erzeugte Rechnungen werden nicht ins Repository übernommen.
 
-Die Prüfung baut fünf Beispielbelege mit dem Anwendungsgenerator:
-Regelbesteuerung mit mehreren Steuersätzen, Kleinunternehmer nach § 19 UStG,
-einen Auslandskunden mit Sonderzeichen sowie eine Rechnung mit Positions- und
-Gesamtrabatt und eine Gutschrift. Sie nutzt den offiziellen
+Die Prüfung baut 15 Beispielbelege mit dem Anwendungsgenerator, darunter
+mehrere Steuersätze, Kleinunternehmer nach § 19 UStG, Sonderzeichen, Rabatte,
+Gutschrift, Reverse Charge, EU- und Drittlandskunden, Ausfuhr, Steuerbefreiung
+und Nullsteuersatz (`scripts/generate-xrechnung-fixtures.ts`). Sie nutzt den offiziellen
 [KoSIT-Validator v1.6.3](https://github.com/itplr-kosit/validator/releases/tag/v1.6.3)
 und die [XRechnung-Konfiguration v2026-08-31](https://github.com/itplr-kosit/validator-configuration-xrechnung/releases/tag/v2026-08-31)
 für XRechnung 3.0.2.
 
-Der FeRD-/Factur-X-Validator für ZUGFeRD wird weiterhin nicht automatisch
-heruntergeladen. Der ZUGFeRD-PDF-Fall aus der manuellen Release-Prüfung bleibt
-offen.
+## ZUGFeRD prüfen
+
+```bash
+npm run test:zugferd
+```
+
+Der Generator legt dieselben Fälle auch als ZUGFeRD-PDF ab, und
+`scripts/validate-zugferd.sh` prüft sie mit Mustang 2.27.0 (feste Version, SHA-256-Summe). Mustang prüft das
+eingebettete XML gegen die Regeln der EN 16931 und das PDF mit veraPDF auf
+PDF/A-3. Die CI führt den Schritt bei jeder Änderung aus. Mustang meldet auch
+bei ungültigen Dateien den Exit-Code 0, das Skript wertet deshalb den Bericht aus.
+
+Mustang ist eine verbreitete Open-Source-Referenz, aber keine amtliche Prüfstelle.
+
+## Eingehende Rechnungen
+
+Unter „Belege → E-Rechnungen“ liest SoloOffice XML direkt ein. Bei PDFs
+extrahiert das Backend den XML-Anhang lokal mit Poppler (`pdfdetach`).
+Vorrang haben `factur-x.xml`, `zugferd-invoice.xml`, `zugferd.xml` und
+`xrechnung.xml`. Andernfalls kommt ein einzelner XML-Anhang infrage.
+Bei Mehrdeutigkeit ist die Rechnungs-XML separat einzureichen.
+Für die Originaldatei und für die entpackte XML gelten jeweils 10 MB.
+
+Der Eingang liest die Kopfdaten aus CII und UBL Invoice. Er prüft
+Rechnungsnummer, Datum und Währung. Fehlende Pflichtfelder werden am
+archivierten Original vermerkt. PDF und XML werden inhaltlich nicht
+miteinander abgeglichen. Der Import löst keine Buchung aus.
+Die browserbasierte Demo simuliert den XML-Eingang mit Beispieldaten.

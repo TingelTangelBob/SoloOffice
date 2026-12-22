@@ -8,10 +8,13 @@ import { runMigrations, getMigrationStatus } from './migrations/index.js';
 import { ensureRuntimeDatabaseIsRlsSafe } from './migrations/032_runtime_rls_role.js';
 import { getRequestContext } from './utils/requestContext.js';
 import { DATABASE_RLS_RESTART_MESSAGE } from './utils/startupRestart.js';
+import { parsePgDate } from './utils/pgDate.js';
 
 dotenv.config();
 
-const { Pool } = pkg;
+const { Pool, types } = pkg;
+const parseDefaultDate = types.getTypeParser(types.builtins.DATE);
+types.setTypeParser(types.builtins.DATE, (value) => parsePgDate(value) ?? parseDefaultDate(value));
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // ============================================================================

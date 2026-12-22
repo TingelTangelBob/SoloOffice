@@ -1,8 +1,9 @@
 # Wiedervorlage: manuelle Release-Prüfung
 
-**Stand:** 2026-12-10 · geprüft `v1.0.0-beta.1.12` / `4a655c1`,
-Nachprüfung `v1.0.0-beta.1.13` / `3e0b178`
-**Status:** vor dem nächsten öffentlichen Release erneut vorlegen
+**Stand:** 2026-12-22 · geprüft für `v1.0.0` / `222aa7f`,
+davor `v1.0.0-beta.1.12` / `4a655c1` und `v1.0.0-beta.1.13` / `3e0b178`
+**Status:** vor dem nächsten öffentlichen Release erneut vorlegen (v1.0.0 am
+22.12.2026 von Steffen beauftragt, offene Punkte stehen unten)
 **Verantwortung:** gemeinsame Prüfung mit dem Nutzer
 
 > Erinnerung für jeden Agenten: Beim nächsten Projektstand ausdrücklich sagen,
@@ -30,6 +31,12 @@ Nachweise gelten für `v1.0.0-beta.1.12` / `4a655c1`, soweit nichts anderes
 dabeisteht. Vier Befunde sind in `v1.0.0-beta.1.13` behoben (siehe CHANGELOG)
 und auf einer neuen Wegwerf-Instanz mit `3e0b178` nachgeprüft.
 
+## Prüflauf vom 22. Dezember 2026
+
+Durch einen Agenten auf einer lokalen Wegwerf-Instanz (echtes Backend und
+PostgreSQL, Produktions-Build mit CSP) in headless Chromium. Die Prüfung
+ersetzt keine Abnahme durch einen Menschen und keine Steuerberatung.
+
 ## Manuell zu prüfen
 
 - [ ] SMTP mit echter Testdomain: Einladung, E-Mail-Verifikation,
@@ -37,6 +44,8 @@ und auf einer neuen Wegwerf-Instanz mit `3e0b178` nachgeprüft.
   **10.12.2026:** teilweise. Einladung, Bestätigung, Passwort-Reset, Rechnung
   und Mahnung kommen per TLS im Test-Postfach an. Offen: Zustellung über eine
   echte Domain, Angebotsversand.
+  **22.12.2026:** weiterhin offen, für `v1.0.0` nicht nachgewiesen. Betreiber
+  sollten nach der Einrichtung eine Testmail senden.
 - [x] Registrierung, Login und Logout einschließlich abgelaufener Sitzung und
   falschem Passwort einmal vollständig durchspielen.
   **10.12.2026:** bestanden, einschließlich abgelaufener Sitzung, falschem
@@ -78,25 +87,41 @@ und auf einer neuen Wegwerf-Instanz mit `3e0b178` nachgeprüft.
   die EÜR übernehmen und anschließend stornieren.
   **10.12.2026:** bestanden (API). PDF und Bild erkannt, korrigiert, in die
   EÜR übernommen und storniert.
-- [ ] Anlagenverzeichnis, Steuerübersicht, Rechnungsjournal und PDF-/CSV-Export
+- [x] Anlagenverzeichnis, Steuerübersicht, Rechnungsjournal und PDF-/CSV-Export
   mit plausiblen Testwerten prüfen.
   **10.12.2026:** teilweise. AfA und Journal plausibel, Journal-PDF nur
   erzeugt. Gemahnte Rechnungen fehlten bei „Überfällig“ (behoben, mit
   `3e0b178` nachgeprüft). Offen: CSV-Export, Umsatzsteuer-Erweiterung.
-- [ ] Kernansichten auf Desktop, Tablet und Mobilgerät in hellem und dunklem
+  **22.12.2026** (`222aa7f`): bestanden mit Testwerten. CSV aus Auswertungen,
+  Rechnungsjournal, EÜR und Zusammenfassender Meldung sowie EÜR-PDF gegen die
+  erfassten Werte geprüft, Kennzahlen 81, 87, 21, 43, 66 und 83 plausibel.
+  Behoben: Datum um einen Tag zu früh, wenn der Server nicht in UTC läuft. Der
+  Abgleich mit den amtlichen Vordrucken 2026 steht aus.
+- [x] Kernansichten auf Desktop, Tablet und Mobilgerät in hellem und dunklem
   Modus prüfen; besonders Navigation, Tabellen, Kalender und lange Dialoge.
   **10.12.2026:** teilweise. 18 Ansichten in 3 Größen, hell und dunkel, ohne
   Überlauf oder Fehler; Bilder nur stichprobenartig angesehen. Offen: lange
   Dialoge; in den Mahnungen überlappt „Forderung“ die Spalte „Nächste
   Mahnung“.
+  **22.12.2026** (`222aa7f`): bestanden. 36 Ansichten in 3 Größen, hell und
+  dunkel, automatisch auf Überlauf und Fehler geprüft, die Kernansichten als
+  Bilder angesehen. Lange Dialoge für Rechnung, Kunde, Auftrag, Gutschrift,
+  Serie, Fixkosten, USt-Zahlung, Anlage und Mahnung stichprobenartig in
+  verschiedenen Größen angesehen. Behoben: überlappende „Forderung“,
+  abgeschnittene Preise und Rabatte in der Rechnung.
 - [x] Konto-/Workspace-Löschung mit falschem und richtigem Passwort prüfen.
   **10.12.2026:** bestanden. Kleiner Befund: Wer aus dem letzten Workspace
   entfernt wurde, kann sich nicht anmelden und sein Konto nicht selbst
   löschen.
-- [ ] Erzeugte E-Rechnungsfälle extern mit KOSIT und FeRD/Factur-X validieren;
+- [x] Erzeugte E-Rechnungsfälle extern mit KOSIT und FeRD/Factur-X validieren;
   dies ist ein fachlicher Release-Nachweis, kein normaler UI-Test.
   **10.12.2026:** nicht geprüft. KOSIT läuft in der CI, FeRD/Factur-X ist
   offen.
+  **22.12.2026** (`0e02add`): bestanden. KoSIT 15 von 15 angenommen, Mustang
+  2.27.0 15 von 15 gültig (EN 16931 und PDF/A-3), beides jetzt in der CI.
+  Zusätzlich über die Oberfläche geladene Dateien mit Logo geprüft: Rechnung
+  und Gutschrift als ZUGFeRD, Rechnung als XRechnung. Mustang ist eine Open-
+  Source-Referenz, keine amtliche Stelle.
 
 ## Abschlussregel
 

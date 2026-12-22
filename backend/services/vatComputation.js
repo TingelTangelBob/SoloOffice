@@ -1,13 +1,26 @@
 import { query } from '../database.js';
 import { getTaxProfile } from './taxProfiles.js';
 import { computeVat } from '../shared/vat/index.js';
+import { resolveInvoiceVatTreatment } from '../shared/vat/treatment.js';
+import { computeZm } from '../shared/vat/zm.js';
 import { assertDateOnly } from '../shared/recurrence.js';
 import { VAT_PAYMENT_SELECT } from './vatPayments.js';
 
 const dateOnly = (value, label) => value == null ? null : assertDateOnly(value, label);
 
+function snapshotCustomer(row) {
+  const snapshot = row.customer_snapshot && typeof row.customer_snapshot === 'object' ? row.customer_snapshot : null;
+  return {
+    name: snapshot?.name ?? row.current_customer_name ?? null,
+    country: snapshot?.country ?? row.current_customer_country ?? null,
+    taxId: snapshot?.taxId ?? snapshot?.tax_id ?? row.current_customer_tax_id ?? null,
+  };
+}
+
 function mapInvoice(row, itemRows) {
   return {
+    storedVatTreatment: row.vat_treatment || null,
+    customer: snapshotCustomer(row),
     id: row.id,
     invoiceNumber: row.invoice_number,
     documentType: row.document_type || 'invoice',
@@ -78,11 +91,13 @@ async function loadVatData(year, queryFn) {
   const [profile, invoiceResult, paymentEntryResult, entryResult, paymentsResult] = await Promise.all([
     getTaxProfile(year, queryFn),
     queryFn(`SELECT i.id,i.invoice_number,i.document_type,i.status,i.issue_date,i.service_date,i.total,i.tax_amount,
-        i.global_discount_type,i.global_discount_value,i.global_discount_amount
-      FROM invoices i
+        i.global_discount_type,i.global_discount_value,i.global_discount_amount,i.vat_treatment,
+        i.document_snapshot->'customer' AS customer_snapshot,c.name AS current_customer_name,c.country AS current_customer_country,c.tax_id AS current_customer_tax_id
+      FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id
       WHERE i.status <> 'draft' AND COALESCE(i.document_type,'invoice') IN ('invoice','credit_note')
         AND (
           (COALESCE(i.service_date,i.issue_date) >= make_date($1,1,1) AND COALESCE(i.service_date,i.issue_date) < make_date($1+1,1,1))
+          OR (i.document_type='credit_note' AND i.issue_date >= make_date($1,1,1) AND i.issue_date < make_date($1+1,1,1))
           OR EXISTS (SELECT 1 FROM euer_entries ep WHERE ep.source_type='invoice_payment' AND ep.source_id=i.id
             AND ep.status='active' AND ep.entry_date >= make_date($1,1,1) AND ep.entry_date < make_date($1+1,1,1))
         )`, [year]),
@@ -108,9 +123,14 @@ async function loadVatData(year, queryFn) {
     byInvoice.get(item.invoice_id).push(item);
   }
   const paidIds = new Set(paymentEntryResult.rows.map(row => row.id));
+  const isSmallBusiness = profile?.vatStatus === 'small_business';
   return {
     profile,
-    invoices: invoiceResult.rows.map(row => ({ ...mapInvoice(row, byInvoice.get(row.id) || []), hasPaymentInYear: paidIds.has(row.id) })),
+    invoices: invoiceResult.rows.map(row => {
+      const invoice = mapInvoice(row, byInvoice.get(row.id) || []);
+      const vatTreatment = resolveInvoiceVatTreatment({ items: invoice.items, vatTreatment: invoice.storedVatTreatment, customer: invoice.customer, isSmallBusiness });
+      return { ...invoice, vatTreatment, hasPaymentInYear: paidIds.has(row.id) };
+    }),
     entries: entryResult.rows.map(mapEntry),
     payments: paymentsResult.rows.map(mapPayment),
   };
@@ -162,3 +182,10 @@ export async function computeVatForYear(year, { queryFn = query, now = new Date(
 }
 
 export { mapPayment as mapVatPayment };
+
+/** Zusammenfassende Meldung eines Jahres aus den ausgestellten Rechnungen (SO-104). */
+export async function computeZmForYear(year, { queryFn = query, now = new Date() } = {}) {
+  if (!Number.isInteger(year) || year < 2000 || year > 2200) throw new RangeError('Ungültiges Steuerjahr.');
+  const data = await loadVatData(year, queryFn);
+  return computeZm({ year, invoices: data.invoices, vatStatus: data.profile?.vatStatus || null, now });
+}

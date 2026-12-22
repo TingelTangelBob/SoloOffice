@@ -13,6 +13,7 @@ import { clearWorkspaceData } from '../../routes/backup.js';
 import { deleteWorkspaceData } from '../../services/workspaceDeletion.js';
 import invoicesRouter from '../../routes/invoices.js';
 import { calculateDocumentMoney } from '../../utils/documentMoney.js';
+import { computeVatForYear } from '../../services/vatComputation.js';
 
 if (!/(?:^|[_-])(integration|test)(?:$|[_-])/i.test(String(process.env.DB_NAME || ''))) {
   throw new Error('Dieser Test benötigt eine ausdrücklich als Test benannte Datenbank.');
@@ -216,6 +217,38 @@ test('Ein ausgewählter Nullrabatt bleibt nach Speicherung und Angebotsumwandlun
   const converted = await convertQuoteToInvoice(quote.id);
   assert.equal(converted.invoice.items[0].discountValue, 0);
   assert.equal(calculateDocumentMoney(converted.invoice).total, 238);
+}));
+
+test('Steuerfreie Bildungsträger: 0-%-Rechnungen und umgewandelte Angebote gelten als steuerfrei, nicht als Reverse Charge', () => inWorkspace(async () => {
+  const items = [{ ...item, taxRate: 0 }];
+  assert.equal((await createInvoice(draft({ items }))).vatTreatment, null);
+  const setStatus = vatStatus => query(`INSERT INTO tax_profiles (year,profile,params_version) VALUES
+      (2099,jsonb_build_object('vatStatus',$1::text),'2026'),(EXTRACT(YEAR FROM NOW())::int,jsonb_build_object('vatStatus',$1::text),'2026')
+    ON CONFLICT (workspace_id,year) DO UPDATE SET profile=EXCLUDED.profile`, [vatStatus]);
+  await setStatus('education_exempt');
+  try {
+    assert.equal((await createInvoice(draft({ items }))).vatTreatment, 'exempt');
+    assert.equal((await createInvoice(draft({ items, vatTreatment: 'zero_rate' }))).vatTreatment, 'zero_rate');
+    assert.equal((await createInvoice(draft())).vatTreatment, null);
+    const quote = await createQuote(draft({ items, validUntil: '2099-03-01' }));
+    await updateQuote(quote.id, { status: 'accepted' });
+    assert.equal((await convertQuoteToInvoice(quote.id)).invoice.vatTreatment, 'exempt');
+  } finally {
+    await query('DELETE FROM tax_profiles');
+  }
+}));
+
+test('UStVA enthält Gutschriften aus dem Jahr ihrer Ausstellung, auch für Leistungen des Vorjahres', () => inWorkspace(async () => {
+  const invoice = await createInvoice(draft({ issueDate: '2031-12-10', serviceDate: '2031-12-05', dueDate: '2031-12-24', status: 'sent' }));
+  await createInvoice(draft({ documentType: 'credit_note', referenceInvoiceId: invoice.id, creditNoteReason: 'Storno',
+    issueDate: '2032-02-10', serviceDate: '2031-12-05', dueDate: '2032-02-10', status: 'sent' }));
+  await query("INSERT INTO tax_profiles (year,profile,params_version) VALUES (2032,'{\"vatStatus\":\"regular\",\"vatAccounting\":\"accrual\",\"vatPeriod\":\"quarterly\"}','2026')");
+  try {
+    const result = await computeVatForYear(2032, { now: new Date('2033-01-05T12:00:00Z') });
+    assert.equal(result.annual.kennzahlen.kz81, -200);
+  } finally {
+    await query('DELETE FROM tax_profiles');
+  }
 }));
 
 test('Teilzahlungen einer rabattierten Rechnung behalten den Steuersatz und schließen centgenau ab', () => inWorkspace(async () => {

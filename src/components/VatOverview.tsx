@@ -11,6 +11,7 @@ import { Notice } from './Notice';
 import { TableSkeleton } from './TableSkeleton';
 import { VatPaymentDialog } from './VatPaymentDialog';
 import { ConfirmationModal } from './ConfirmationModal';
+import { ZmOverview } from './ZmOverview';
 
 interface Props { onNavigate: (page: string, filter?: string) => void }
 
@@ -161,6 +162,8 @@ export function VatOverview({ onNavigate }: Props) {
             {allPayments.length === 0 ? <p className="mt-4 text-sm text-gray-500">Noch keine Zahlungen oder Erstattungen erfasst.</p> : <div className="mt-3 divide-y divide-gray-100 dark:divide-gray-700">{allPayments.map(payment => <PaymentRow key={payment.id} payment={payment} busy={busyPayment === payment.id} writable={writable} onEdit={() => setPaymentDialog({ payment })} onDelete={() => setDeleteTarget(payment)} onBook={() => void bookPayment(payment)} tenDayRule={overview.euer.payments.some(item => item.paymentId === payment.id && item.tenDayRule)} euerYear={overview.euer.payments.find(item => item.paymentId === payment.id)?.euerYear} />)}</div>}
           </section>
         </>}
+
+        {overview.vatStatus === 'regular' && <ZmOverview year={year} workspaceId={workspaceId} />}
 
         <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
           <h2 className="font-semibold text-gray-900 dark:text-gray-100">EÜR-Zuordnung (Bruttomethode)</h2>

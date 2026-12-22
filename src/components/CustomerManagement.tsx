@@ -891,7 +891,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
       <ActionMenuItem
         icon={<Download className="h-4 w-4" />}
         tone="gray"
-        onClick={() => downloadCustomerPdf([customer], `kunde-${customer.customerNumber}`)}
+        onClick={() => void downloadCustomerPdf([customer], `kunde-${customer.customerNumber}`)}
       >
         Als PDF exportieren
       </ActionMenuItem>
@@ -940,7 +940,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
           </ActionMenuItem>
           <ActionMenuItem
             icon={<Download className="h-4 w-4" />}
-            onClick={() => downloadCustomerPdf(filteredCustomers)}
+            onClick={() => void downloadCustomerPdf(filteredCustomers)}
             disabled={filteredCustomers.length === 0}
           >
             Als PDF exportieren
@@ -968,7 +968,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
           </ActionMenuItem>
           <ActionMenuItem
             icon={<Download className="h-4 w-4" />}
-            onClick={() => downloadCustomerPdf(filteredCustomers)}
+            onClick={() => void downloadCustomerPdf(filteredCustomers)}
             disabled={filteredCustomers.length === 0}
           >
             Als PDF exportieren

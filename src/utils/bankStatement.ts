@@ -176,10 +176,44 @@ export interface MatchEntry { entryType: 'income' | 'expense'; entryDate: string
 
 export type MatchConfidence = 'high' | 'medium' | 'low';
 
+/** Zahlungsdienstleister, deren Umsätze über einen eigenen Import in die EÜR kommen. */
+export type PaymentProvider = 'stripe';
+
 export type BankSuggestion =
   | { kind: 'invoice'; invoiceId: string; confidence: MatchConfidence; reason: string }
   | { kind: 'receipt'; receiptId: string; confidence: MatchConfidence; reason: string }
-  | { kind: 'booked'; reason: string };
+  | { kind: 'booked'; reason: string }
+  /** Geldtransit: Auszahlung oder Abbuchung eines Zahlungsdienstleisters, die nicht noch einmal gebucht wird. */
+  | { kind: 'transit'; provider: PaymentProvider; confidence: MatchConfidence; reason: string };
+
+/**
+ * Erkennungsmerkmale je Zahlungsdienstleister, geprüft als ganzes Wort im vereinfachten Text
+ * (Kleinbuchstaben, Satzzeichen als Leerzeichen). „Stripes“ oder „Pinstripe“ zählen deshalb nicht.
+ * Weitere Anbieter (etwa PayPal) brauchen hier einen eigenen Eintrag und einen eigenen Import.
+ */
+const PAYMENT_PROVIDER_PATTERNS: Array<{ provider: PaymentProvider; pattern: RegExp }> = [
+  { provider: 'stripe', pattern: /(?:^| )stripe(?: |$)/ },
+];
+
+export const PAYMENT_PROVIDER_LABELS: Record<PaymentProvider, string> = { stripe: 'Stripe' };
+
+/**
+ * Erkennt Überweisungen eines Zahlungsdienstleisters an Gegenstelle oder Verwendungszweck, zum Beispiel
+ * eine Stripe-Auszahlung („Stripe Payments Europe Ltd“, „STRIPE PAYOUT“) oder eine Abbuchung durch Stripe.
+ */
+export function isPaymentProviderTransfer(transaction: Pick<BankTransaction, 'counterparty' | 'purpose'>): { provider: PaymentProvider } | null {
+  const text = fold(`${transaction.counterparty || ''} ${transaction.purpose || ''}`);
+  const hit = PAYMENT_PROVIDER_PATTERNS.find(({ pattern }) => pattern.test(text));
+  return hit ? { provider: hit.provider } : null;
+}
+
+function transitSuggestion(transaction: BankTransaction, provider: PaymentProvider): BankSuggestion {
+  const name = PAYMENT_PROVIDER_LABELS[provider];
+  // Auszahlungen sind eindeutig; Abbuchungen können auch Käufe bei Händlern sein, die über den Anbieter abrechnen.
+  return transaction.amount > 0
+    ? { kind: 'transit', provider, confidence: 'high', reason: `${name}-Auszahlung: Die Umsätze kommen über den ${name}-Import. Hier nicht noch einmal buchen.` }
+    : { kind: 'transit', provider, confidence: 'medium', reason: `${name}-Abbuchung: Gehört sie zum ${name}-Konto, ist sie Geldtransit und wird nicht gebucht. Bei einer Rechnung den Beleg zuordnen.` };
+}
 
 const compact = (value: string) => fold(value).replace(/ /g, '');
 const sameMoney = (left: number, right: number) => Math.abs(Math.round(left * 100) - Math.round(right * 100)) <= 1;
@@ -198,7 +232,8 @@ function mentionsName(name: string | undefined, haystack: string) {
 }
 
 /**
- * Schlägt für jeden Umsatz eine Rechnung (Eingang) oder einen Beleg (Abgang) vor. Jede Rechnung
+ * Schlägt für jeden Umsatz eine Rechnung (Eingang) oder einen Beleg (Abgang) vor. Überweisungen eines
+ * Zahlungsdienstleisters (Stripe) werden vorher als Geldtransit erkannt. Jede Rechnung
  * und jeder Beleg wird höchstens einmal vorgeschlagen, die besten Treffer zuerst. Eine Buchung
  * gilt nur mit ausdrücklicher Umsatzreferenz als bereits gebucht; Datum und Betrag belegen keine Identität.
  */
@@ -217,6 +252,13 @@ export function suggestBankMatches(
       unusedEntries.splice(index, 1);
       result.set(transaction.id, { kind: 'booked', reason: 'Gleiche Buchung steht bereits in der EÜR.' });
     }
+  });
+
+  // Überweisungen eines Zahlungsdienstleisters sind Geldtransit: Die Umsätze kommen über dessen Import.
+  transactions.forEach(transaction => {
+    if (result.has(transaction.id)) return;
+    const transfer = isPaymentProviderTransfer(transaction);
+    if (transfer) result.set(transaction.id, transitSuggestion(transaction, transfer.provider));
   });
 
   type Candidate = { transactionId: string; score: number; suggestion: BankSuggestion; key: string };
@@ -272,7 +314,7 @@ export function suggestBankMatches(
     const ambiguous = candidates.some(other => other !== candidate && other.score >= candidate.score
       && (other.transactionId === candidate.transactionId || other.key === candidate.key));
     const suggestion = candidate.suggestion;
-    if (ambiguous && suggestion.kind !== 'booked' && suggestion.confidence === 'high') {
+    if (ambiguous && (suggestion.kind === 'invoice' || suggestion.kind === 'receipt') && suggestion.confidence === 'high') {
       result.set(candidate.transactionId, { ...suggestion, confidence: 'medium', reason: `${suggestion.reason} · Mehrere mögliche Zuordnungen` });
     } else result.set(candidate.transactionId, suggestion);
   });

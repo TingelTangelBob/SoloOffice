@@ -2767,7 +2767,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
         .map(invoice => ({ ...invoice, items: (Array.isArray(invoice.items) ? invoice.items : []) as unknown as MoneyItem[] })) as never,
       payments: (state.vatPayments || []).filter(payment => Number(payment.taxYear) >= year - 1 && Number(payment.taxYear) <= year + 1) as never,
       now: todayLocal() });
-    const forecast = buildForecast({ year, profile: { ...profile, legalForm: state.company.legalForm ?? null, businessType: state.company.taxBusinessType ?? null } as Partial<TaxProfile> & Record<string, unknown>, entries, expenses: state.recurringExpenses || [],
+    const forecast = buildForecast({ year, profile: { ...profile, legalForm: state.company.legalForm ?? null, businessType: state.company.taxBusinessType ?? null, partners: state.company.partners ?? [] } as Partial<TaxProfile> & Record<string, unknown>, entries, expenses: state.recurringExpenses || [],
       runs: state.recurringExpenseRuns || [], levyPayments: state.levyPayments || [],
       previousEntries: entries.filter(entry => (entry.euerYear ?? Number(entry.entryDate.slice(0, 4))) === year - 1),
       fixedAssets: (state.fixedAssets || []) as never,
@@ -3845,9 +3845,12 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       saveState(state);
       return invoice as unknown as T;
     }
-    if (method === 'GET' && !id) return collectionResponse<T>(incoming);
+    if (method === 'GET' && !id) return collectionResponse<T>([...incoming]);
     if (method === 'POST' && !id) {
       const filename = String(data.filename || 'eingang.xml');
+      if (/\.pdf$/i.test(filename) || data.contentType === 'application/pdf') {
+        throw new Error('ZUGFeRD-PDFs lassen sich in der Vollversion auslesen. In der Demo können Sie den Ablauf mit einer XML-Datei ausprobieren.');
+      }
       const record: DemoRecord = {
         ...data,
         id: generateUUID(),

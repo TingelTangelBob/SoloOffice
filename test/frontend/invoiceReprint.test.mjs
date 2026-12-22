@@ -24,7 +24,7 @@ test('importierte Rechnungs-Zweitschrift nutzt aktuelles PDF-Layout und historis
         load(id) {
           if (id !== '\0test-jspdf') return null;
           return `
-            export default class jsPDF {
+            export class jsPDF {
               constructor() {
                 this.calls = [];
                 this.internal = { pageSize: { getWidth: () => 210, getHeight: () => 297 } };

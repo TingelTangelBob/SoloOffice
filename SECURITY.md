@@ -14,7 +14,7 @@ Wir bestätigen den Eingang so bald wie möglich und halten dich über die Beheb
 
 ## Unterstützte Versionen
 
-SoloOffice ist eine Beta. Sicherheitskorrekturen erscheinen nur für den jeweils neuesten Stand auf `main` und im neuesten [Release](https://github.com/TingelTangelBob/SoloOffice/releases). Selbst gehostete Instanzen bitte mit `./manage-instances.sh update <name>` aktuell halten.
+Sicherheitskorrekturen erscheinen nur für den jeweils neuesten Stand auf `main` und im neuesten [Release](https://github.com/TingelTangelBob/SoloOffice/releases). Selbst gehostete Instanzen bitte mit `./manage-instances.sh update <name>` aktuell halten.
 
 ## Bitte nicht
 

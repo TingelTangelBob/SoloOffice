@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCheck, CheckCircle2, FileSpreadsheet, Landmark, Link2, Loader2, Undo2, Upload } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, Check, CheckCheck, CheckCircle2, FileSpreadsheet, Landmark, Link2, Loader2, Undo2, Upload } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCompany } from '../context/CompanyContext';
 import { useFeedback } from '../context/FeedbackContext';
@@ -7,8 +7,8 @@ import { apiService } from '../services/api';
 import type { EuerEntry, EuerEntryCategory, Invoice, Receipt } from '../types';
 import { type CategorySuggestion, suggestBankCategory } from '../utils/euerCategorySuggestion';
 import { buildManualBankPayload, buildReceiptPaymentPayload, bankPaymentNote } from '../utils/bankBooking';
-import { type BankTransaction, parseBankStatement, suggestBankMatches, type BankSuggestion } from '../utils/bankStatement';
-import { EUER_START_STEPS, type EuerStartDecision, type EuerStartState, euerStartProgress, readEuerStart, readEuerStartView, reconcileDecisions, writeEuerStart, writeEuerStartView } from '../utils/euerStart';
+import { type BankTransaction, PAYMENT_PROVIDER_LABELS, type PaymentProvider, isPaymentProviderTransfer, parseBankStatement, suggestBankMatches, type BankSuggestion } from '../utils/bankStatement';
+import { EUER_START_STEPS, type EuerStartDecision, type EuerStartState, euerStartProgress, isUnbookedDecision, readEuerStart, readEuerStartView, reconcileDecisions, writeEuerStart, writeEuerStartView } from '../utils/euerStart';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { parseImportFile } from '../utils/importParser';
 import { receiptOptionLabels, sortReceiptsForPicker } from '../utils/receiptLabel';
@@ -263,6 +263,7 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
     const suggestion = suggestions.get(transaction.id);
     if (suggestion?.kind === 'invoice') return `inv:${suggestion.invoiceId}`;
     if (suggestion?.kind === 'receipt') return `rec:${suggestion.receiptId}`;
+    if (suggestion?.kind === 'transit') return 'transit';
     return '';
   };
   /** Vorschlag aus früheren Buchungen derselben Gegenstelle oder aus Stichwörtern (SO-70). */
@@ -313,6 +314,13 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
   /** Bucht einen Umsatz; gibt true zurück, wenn er erledigt ist. */
   const book = async (transaction: BankTransaction, choice: string, manualOverride?: ManualChoice): Promise<boolean> => {
     if (choice === 'ignore') { record(transaction, { kind: 'ignored' }); return true; }
+    if (choice === 'transit') {
+      // Geldtransit: Die Umsätze kommen über den Import des Zahlungsdienstleisters, hier entsteht keine Buchung.
+      const suggested = suggestions.get(transaction.id);
+      const provider = suggested?.kind === 'transit' ? suggested.provider : isPaymentProviderTransfer(transaction)?.provider;
+      record(transaction, provider ? { kind: 'transit', provider } : { kind: 'transit' });
+      return true;
+    }
     if (choice.startsWith('dup:')) {
       // Die Buchung steht bereits in der EÜR: nur bestätigen, nichts neu anlegen.
       const existing = entriesRef.current.find(entry => entry.id === choice.slice(4));
@@ -429,27 +437,49 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
   const bookStrong = async () => {
     if (operationRef.current) return;
     operationRef.current = true;
+    const transitCount = strongSuggestions.filter(transaction => suggestions.get(transaction.id)?.kind === 'transit').length;
     const accepted = await confirm({
       title: `${strongSuggestions.length} ${strongSuggestions.length === 1 ? 'Vorschlag' : 'Vorschläge'} buchen`,
-      message: 'Gebucht werden nur Umsätze, bei denen Rechnungsnummer oder Betrag, Aussteller und Datum eindeutig passen. Rechnungen gelten danach als bezahlt, Belege als bestätigt. Alles Unklare bleibt offen.',
+      message: `Gebucht werden nur Umsätze, bei denen Rechnungsnummer oder Betrag, Aussteller und Datum eindeutig passen. Rechnungen gelten danach als bezahlt, Belege als bestätigt.${transitCount ? ` ${transitCount} ${transitCount === 1 ? 'Stripe-Auszahlung wird' : 'Stripe-Auszahlungen werden'} als Geldtransit markiert und nicht gebucht.` : ''} Alles Unklare bleibt offen.`,
       confirmText: 'Buchen',
     });
     if (!accepted) { operationRef.current = false; return; }
     setBulkBusy(true); setError(''); setNotice('');
     let done = 0;
+    let transitDone = 0;
     const problems: string[] = [];
     for (const transaction of strongSuggestions) {
       try {
-        if (await book(transaction, choiceOf(transaction))) done += 1;
+        const choice = choiceOf(transaction);
+        if (await book(transaction, choice)) {
+          if (choice === 'transit') transitDone += 1; else done += 1;
+        }
       } catch (bookError) {
         problems.push(`${transaction.counterparty || transaction.purpose}: ${bookError instanceof Error ? bookError.message : 'fehlgeschlagen'}`);
       }
     }
     operationRef.current = false;
     setBulkBusy(false);
-    if (done) setNotice(`${done} ${done === 1 ? 'Umsatz' : 'Umsätze'} gebucht.`);
+    const parts = [
+      done ? `${done} ${done === 1 ? 'Umsatz' : 'Umsätze'} gebucht` : '',
+      transitDone ? `${transitDone} als Geldtransit markiert` : '',
+    ].filter(Boolean);
+    if (parts.length) setNotice(`${parts.join(', ')}.`);
     if (problems.length) setError(problems.join(' '));
   };
+
+  /** Offene Umsätze, die als Geldtransit eines Zahlungsdienstleisters erkannt wurden (für den Hinweis über der Liste). */
+  const openTransit = useMemo(() => {
+    const providers = new Set<PaymentProvider>();
+    let count = 0;
+    yearTransactions.forEach(transaction => {
+      const suggestion = suggestions.get(transaction.id);
+      if (state?.decisions[transaction.id] || suggestion?.kind !== 'transit') return;
+      providers.add(suggestion.provider);
+      count += 1;
+    });
+    return { count, names: Array.from(providers, provider => PAYMENT_PROVIDER_LABELS[provider]).join(' und ') };
+  }, [state, suggestions, yearTransactions]);
 
   const acceptBooked = () => {
     const current = stateRef.current;
@@ -608,6 +638,7 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
   const suggestionLabel = (suggestion: BankSuggestion | undefined) => {
     if (!suggestion) return null;
     if (suggestion.kind === 'booked') return { text: 'Schon in der EÜR gebucht', tone: 'text-emerald-700' };
+    if (suggestion.kind === 'transit') return { text: suggestion.reason, tone: 'text-gray-600' };
     const target = suggestion.kind === 'invoice'
       ? openInvoices.find(item => item.invoice.id === suggestion.invoiceId)?.invoice
       : undefined;
@@ -662,6 +693,7 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
           ? <optgroup label="Offene Rechnungen">{openInvoices.map(({ invoice, remaining }) => <option key={invoice.id} value={`inv:${invoice.id}`}>{invoice.invoiceNumber} · {invoice.customerName} · {money(remaining)}</option>)}</optgroup>
           : <optgroup label="Belege">{openReceipts.map(receipt => <option key={receipt.id} value={`rec:${receipt.id}`}>{receiptPickLabel(receipt)}</option>)}</optgroup>}
         <option value="manual">Ohne Beleg buchen …</option>
+        <option value="transit">Geldtransit (nicht buchen)</option>
         <option value="ignore">Nicht buchen (privat)</option>
       </select>
     );
@@ -706,6 +738,7 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
   const openReceiptCount = receipts.filter(receipt => receipt.ocrStatus === 'completed' && receiptGrossAmount(receipt) !== null && (receiptRemainingAmount(receipt) ?? 0) > 0.005).length;
   const manualCount = yearTransactions.filter(transaction => isManualDecision(state?.decisions[transaction.id])).length;
   const doneByKind = (kind: EuerStartDecision['kind']) => yearTransactions.filter(transaction => state?.decisions[transaction.id]?.kind === kind).length;
+  const unbookedCount = yearTransactions.filter(transaction => isUnbookedDecision(state?.decisions[transaction.id])).length;
 
   return (
     <div className={`page-root space-y-4 sm:space-y-6 ${step === 2 ? FILL_PAGE : ''}`}>
@@ -845,6 +878,17 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
               </select>
             </div>
 
+            {openTransit.count > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
+                <ArrowLeftRight className="h-4 w-4 shrink-0 text-primary-custom" aria-hidden="true" />
+                <p className="min-w-0 flex-1 basis-60">
+                  <span className="font-medium text-gray-900">{openTransit.count} {openTransit.count === 1 ? 'Umsatz' : 'Umsätze'} von {openTransit.names} erkannt.</span>{' '}
+                  Die Umsätze kommen über den Import in der EÜR (Buchung erfassen → Zahlungsdienstleister importieren). Auszahlungen hier nur als Geldtransit markieren, sonst zählen die Einnahmen doppelt.
+                </p>
+                <button type="button" onClick={() => onNavigate('euer', 'payment-import')} className="shrink-0 text-xs text-primary-custom underline">Zum {openTransit.names}-Import</button>
+              </div>
+            )}
+
             {selectedTransactions.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary-custom bg-primary-light-custom p-3 text-sm">
                 <span className="font-medium text-gray-900">{selectedTransactions.length} {selectedTransactions.length === 1 ? 'Umsatz' : 'Umsätze'} markiert · {money(selectedCents / 100)}</span>
@@ -899,6 +943,8 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                   const duplicates = possibleDuplicates(transaction, entries);
                   const categories = transaction.amount > 0 ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
                   const alreadyInEuer = suggestion?.kind === 'booked' && choices[transaction.id] === undefined;
+                  const transitSuggested = suggestion?.kind === 'transit' && choices[transaction.id] === undefined;
+                  const rowName = transaction.counterparty || transaction.purpose || 'Umsatz';
                   const canBook = canWrite && busyKey === null && !bulkBusy && (value !== '' || alreadyInEuer);
                   const shortDate = formatDate(transaction.date, locale, 'DD.MM.YYYY');
                   const groupKey = sortMode === 'group' ? similarityKey(transaction) : '';
@@ -933,14 +979,14 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                       {decision ? (
                         <div className="col-span-2 flex items-center justify-between gap-2 text-sm text-gray-700 sm:col-span-3 2xl:col-span-1">
                           <span className="flex min-w-0 items-center gap-2"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /><span className="truncate">
-                            {decision.kind === 'ignored' ? 'Nicht gebucht (privat)' : decision.kind === 'booked' ? 'Schon in der EÜR' : decision.kind === 'manual' ? `Gebucht: ${decision.label}` : `Verknüpft: ${decision.label}${restNoteOf(decision)}`}
+                            {decision.kind === 'ignored' ? 'Nicht gebucht (privat)' : decision.kind === 'transit' ? `Geldtransit${decision.provider ? ` (${PAYMENT_PROVIDER_LABELS[decision.provider]})` : ''}, nicht gebucht` : decision.kind === 'booked' ? 'Schon in der EÜR' : decision.kind === 'manual' ? `Gebucht: ${decision.label}` : `Verknüpft: ${decision.label}${restNoteOf(decision)}`}
                           </span></span>
                           <span className="flex shrink-0 items-center gap-3">
                           {(() => {
                             const entryId = entryIdOf(transaction, decision);
                             return entryId ? <button type="button" onClick={() => onNavigate('euer', `edit:${entryId}`)} className="shrink-0 text-xs text-primary-custom underline" title="Die zugehörige EÜR-Buchung öffnen, zum Beispiel zum Prüfen oder Löschen">Buchung öffnen</button> : null;
                           })()}
-                          {(decision.kind === 'ignored' || decision.kind === 'booked') && canWrite && <button type="button" onClick={() => undoDecision(transaction)} className="shrink-0 text-xs text-primary-custom underline">Zurück</button>}
+                          {(isUnbookedDecision(decision) || decision.kind === 'booked') && canWrite && <button type="button" onClick={() => undoDecision(transaction)} className="shrink-0 text-xs text-primary-custom underline">Zurück</button>}
                           </span>
                         </div>
                       ) : (
@@ -951,10 +997,21 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                                 <span className="flex min-w-0 flex-1 items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate" title="Schon in der EÜR gebucht">Schon gebucht</span></span>
                                 {canWrite && <button type="button" onClick={() => setChoices(current => ({ ...current, [transaction.id]: '' }))} disabled={rowBusy || bulkBusy} className="shrink-0 text-xs text-primary-custom underline" title="Einer Rechnung oder einem Beleg zuordnen">Ändern</button>}
                               </>
+                            ) : transitSuggested && suggestion?.kind === 'transit' ? (
+                              <>
+                                <span className="flex min-w-0 flex-1 items-center gap-2 text-sm text-gray-700"><ArrowLeftRight className="h-4 w-4 shrink-0 text-primary-custom" aria-hidden="true" /><span className="truncate" title={`Geldtransit (${PAYMENT_PROVIDER_LABELS[suggestion.provider]})`}>Geldtransit ({PAYMENT_PROVIDER_LABELS[suggestion.provider]})</span></span>
+                                {canWrite && <button type="button" onClick={() => setChoices(current => ({ ...current, [transaction.id]: '' }))} disabled={rowBusy || bulkBusy} className="shrink-0 text-xs text-primary-custom underline disabled:cursor-not-allowed disabled:opacity-40" title="Einer Rechnung oder einem Beleg zuordnen oder anders buchen">Ändern</button>}
+                              </>
                             ) : rowSelect(transaction)}
-                            <button type="button" onClick={() => void bookOne(transaction)} disabled={!canBook} className="action-icon-button shrink-0 text-primary-custom disabled:cursor-not-allowed disabled:opacity-40" title={alreadyInEuer ? 'Als erledigt markieren' : 'Buchen'} aria-label={`${transaction.counterparty || transaction.purpose || 'Umsatz'} ${alreadyInEuer ? 'als erledigt markieren' : 'buchen'}`}>
+                            {transitSuggested ? (
+                              <button type="button" onClick={() => void bookOne(transaction)} disabled={!canBook} className="action-button !min-h-8 shrink-0 !px-2.5 !py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40" aria-label={`${rowName} als Geldtransit markieren`}>
+                                {rowBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}Als Geldtransit markieren
+                              </button>
+                            ) : (
+                            <button type="button" onClick={() => void bookOne(transaction)} disabled={!canBook} className="action-icon-button shrink-0 text-primary-custom disabled:cursor-not-allowed disabled:opacity-40" title={alreadyInEuer ? 'Als erledigt markieren' : value === 'transit' ? 'Als Geldtransit markieren' : 'Buchen'} aria-label={`${rowName} ${alreadyInEuer ? 'als erledigt markieren' : value === 'transit' ? 'als Geldtransit markieren' : 'buchen'}`}>
                               {rowBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                             </button>
+                            )}
                           </div>
                           {value === 'manual' && (
                             <div className="flex flex-wrap items-center gap-2">
@@ -972,7 +1029,8 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                             </div>
                           )}
                           {duplicates.length > 0 && <p className="text-xs text-amber-700">Möglicherweise bereits gebucht: {duplicates.slice(0, 3).map(entry => entry.description).join(', ')}{duplicates.length > 3 ? ` und ${duplicates.length - 3} weitere` : ''}. Bitte prüfen.</p>}
-                          {label && value !== 'manual' && suggestion?.kind !== 'booked' && <p className={`truncate text-xs ${label.tone}`} title={label.text}>{label.text}</p>}
+                          {label && suggestion?.kind === 'transit' && value !== 'transit' && <p className="text-xs text-amber-700">{label.text}</p>}
+                          {label && value !== 'manual' && suggestion?.kind !== 'booked' && !(suggestion?.kind === 'transit' && value !== 'transit') && <p className={`truncate text-xs ${label.tone}`} title={label.text}>{label.text}</p>}
                         </div>
                       )}
                     </li>
@@ -995,7 +1053,7 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
               <div><dt className="text-gray-500">Mit Rechnung verknüpft</dt><dd className="text-xl font-semibold tabular-nums text-gray-900">{doneByKind('invoice')}</dd></div>
               <div><dt className="text-gray-500">Mit Beleg verknüpft</dt><dd className="text-xl font-semibold tabular-nums text-gray-900">{doneByKind('receipt')}</dd></div>
               <div><dt className="text-gray-500">Ohne Beleg gebucht</dt><dd className="text-xl font-semibold tabular-nums text-gray-900">{doneByKind('manual')}</dd></div>
-              <div><dt className="text-gray-500">Schon vorhanden / privat</dt><dd className="text-xl font-semibold tabular-nums text-gray-900">{doneByKind('booked') + doneByKind('ignored')}</dd></div>
+              <div><dt className="text-gray-500" title="Schon in der EÜR, privat oder Geldtransit">Schon vorhanden / nicht gebucht</dt><dd className="text-xl font-semibold tabular-nums text-gray-900">{doneByKind('booked') + unbookedCount}</dd></div>
             </dl>
             <div className="space-y-2 border-t border-gray-200 pt-4 text-sm text-gray-700">
               <p className="font-medium text-gray-900">Das kann noch offen sein</p>

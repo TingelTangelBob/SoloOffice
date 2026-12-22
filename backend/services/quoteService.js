@@ -1,7 +1,7 @@
 import { pool } from '../database.js';
 import { findQuoteById } from '../queries/quoteQueries.js';
 import { findInvoiceById } from '../queries/invoiceQueries.js';
-import { assertQuoteHasNoJob, generateInvoiceNumber, validateCompanyForInvoice } from './invoiceService.js';
+import { assertQuoteHasNoJob, defaultInvoiceVatTreatment, generateInvoiceNumber, validateCompanyForInvoice } from './invoiceService.js';
 import { captureInvoiceSnapshot } from './invoiceSnapshot.js';
 import { resolveStoredContentType } from '../utils/fileTypes.js';
 import { calculateDocumentMoney } from '../utils/documentMoney.js';
@@ -340,13 +340,14 @@ export async function convertQuoteToInvoice(id) {
     // Generate invoice number after all validation has passed
     const issueDate = calendarToday(documentSnapshot.company.timeZone);
     const invoiceNumber = await generateInvoiceNumber(issueDate, 'invoice', client);
+    const vatTreatment = await defaultInvoiceVatTreatment(client, null, money.items, issueDate);
 
     // Create invoice
     const dueDate = invoiceDueDate(issueDate, documentSnapshot.company.defaultPaymentDays);
 
     const invoiceResult = await client.query(`
-      INSERT INTO invoices (invoice_number, source_quote_id, customer_id, customer_name, issue_date, due_date, subtotal, tax_amount, total, status, notes, global_discount_type, global_discount_value, global_discount_amount, document_snapshot)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      INSERT INTO invoices (invoice_number, source_quote_id, customer_id, customer_name, issue_date, due_date, subtotal, tax_amount, total, status, notes, global_discount_type, global_discount_value, global_discount_amount, document_snapshot, vat_treatment)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       RETURNING *
     `, [
       invoiceNumber,
@@ -363,7 +364,8 @@ export async function convertQuoteToInvoice(id) {
       money.globalDiscountType,
       money.globalDiscountValue,
       money.globalDiscountAmount,
-      JSON.stringify(documentSnapshot)
+      JSON.stringify(documentSnapshot),
+      vatTreatment
     ]);
 
     const invoiceId = invoiceResult.rows[0].id;

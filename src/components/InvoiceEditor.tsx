@@ -24,11 +24,13 @@ import {
 import {
   CSS,
 } from '@dnd-kit/utilities';
+import { financeApi } from '../services/financeApi';
 import { useInvoices } from '../context/InvoiceContext';
 import { useCustomers } from '../context/CustomerContext';
 import { useCompany } from '../context/CompanyContext';
 import { useDocumentHelpers } from '../hooks/useDocumentHelpers';
-import { Invoice, InvoiceItem, InvoiceAttachment, InvoiceTemplate, Customer } from '../types';
+import { Invoice, InvoiceItem, InvoiceAttachment, InvoiceTemplate, Customer, InvoiceVatTreatment } from '../types';
+import { INVOICE_VAT_TREATMENTS, invoiceVatTreatmentInfo, invoiceVatTreatmentProblems, suggestInvoiceVatTreatment } from '../../backend/shared/vat/treatment.js';
 import { AttachmentManager } from './AttachmentManager';
 import { calculateInvoiceWithDiscounts, updateItemWithDiscount, formatDiscountDisplay } from '../utils/discountUtils';
 import { DocumentPreview } from './DocumentPreview';
@@ -46,6 +48,13 @@ import { calendarToday } from '../../backend/shared/calendarToday.js';
 import { invoiceDueDate } from '../../backend/shared/documentDates.js';
 import { useDirtyCloseGuard } from '../hooks/useDirtyCloseGuard';
 import { calculateDocumentMoney } from '../../backend/utils/documentMoney.js';
+
+/** Feste Breiten für Zahlenfelder, damit auch fünfstellige Preise ganz lesbar sind; die Beschreibung füllt den Rest. */
+function positionGridClass(discountsEnabled: boolean): string {
+  return discountsEnabled
+    ? 'lg:grid-cols-[minmax(0,1fr)_4.5rem_8rem_5rem_8rem_7rem_9.75rem]'
+    : 'lg:grid-cols-[minmax(0,1fr)_4.5rem_8rem_5rem_7rem_9.75rem]';
+}
 
 // Sortable Item Component for Drag & Drop
 interface SortableInvoiceItemProps {
@@ -101,9 +110,9 @@ function SortableInvoiceItem({
       onAnimationEnd={event => { if (entering && event.target === event.currentTarget) onEntered?.(item.id); }}
     >
       {/* Desktop Layout - Single Row */}
-      <div className={`hidden lg:grid gap-3 items-end ${discountsEnabled ? 'lg:grid-cols-12' : 'lg:grid-cols-10'}`}>
-        {/* Beschreibung - 3 columns */}
-        <div className="col-span-3">
+      <div className={`hidden items-end gap-2 lg:grid ${positionGridClass(discountsEnabled)}`}>
+        {/* Beschreibung */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             Beschreibung *
           </label>
@@ -116,8 +125,8 @@ function SortableInvoiceItem({
           />
         </div>
         
-        {/* Menge - 1 column */}
-        <div className="col-span-1">
+        {/* Menge */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             Menge *
           </label>
@@ -138,8 +147,8 @@ function SortableInvoiceItem({
           />
         </div>
         
-        {/* Einzelpreis - 1.5 columns */}
-        <div className="col-span-1">
+        {/* Einzelpreis */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             Preis *
           </label>
@@ -162,8 +171,8 @@ function SortableInvoiceItem({
           </UnitField>
         </div>
         
-        {/* MwSt - 1 column */}
-        <div className="col-span-1">
+        {/* MwSt */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             MwSt.
           </label>
@@ -181,9 +190,9 @@ function SortableInvoiceItem({
           </select>
         </div>
         
-        {/* Rabatt - 2 columns */}
+        {/* Rabatt */}
         {discountsEnabled && (
-          <div className="col-span-2">
+          <div className="min-w-0">
             <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
               Rabatt
             </label>
@@ -197,7 +206,7 @@ function SortableInvoiceItem({
                     onUpdate(item.id, 'discountValue', undefined);
                   }
                 }}
-                className="form-input form-input-compact w-10 rounded-l px-1"
+                className="form-input form-input-compact w-14 shrink-0 rounded-l pl-2 pr-6"
               >
                 <option value="">-</option>
                 <option value="percentage">%</option>
@@ -218,8 +227,8 @@ function SortableInvoiceItem({
           </div>
         )}
         
-        {/* Zwischensumme - 1.5 columns */}
-        <div className="col-span-2">
+        {/* Zwischensumme */}
+        <div className="min-w-0">
           <label className="mb-1 block text-sm font-medium text-gray-700 lg:sr-only">
             Summe
           </label>
@@ -233,8 +242,8 @@ function SortableInvoiceItem({
           </div>
         </div>
         
-        {/* Actions - 1 column */}
-        <div className="col-span-2 flex items-center gap-1">
+        {/* Actions */}
+        <div className="flex items-center gap-1">
           <div className="flex items-center gap-1">
           <button
             type="button"
@@ -292,7 +301,7 @@ function SortableInvoiceItem({
         </div>
         
         {/* First row: Menge, Preis, MwSt */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_minmax(0,1.1fr)] gap-2">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Menge *
@@ -371,7 +380,7 @@ function SortableInvoiceItem({
                       onUpdate(item.id, 'discountValue', undefined);
                     }
                   }}
-                  className="form-input form-input-compact w-12 rounded-l-lg px-1"
+                  className="form-input form-input-compact w-14 shrink-0 rounded-l-lg pl-2 pr-6"
                 >
                   <option value="">-</option>
                   <option value="percentage">%</option>
@@ -491,6 +500,8 @@ interface InvoiceDraftFormData {
   issueDate: string;
   dueDate: string;
   serviceDate: string;
+  /** Leer = aus dem Kundenland vorschlagen (SO-104). */
+  vatTreatment: InvoiceVatTreatment | '';
   status: Invoice['status'];
   notes: string;
   globalDiscountType?: 'percentage' | 'fixed';
@@ -531,6 +542,7 @@ function getInvoiceDraftSnapshot(
       issueDate: formData.issueDate,
       dueDate: formData.dueDate,
       serviceDate: formData.serviceDate,
+      vatTreatment: formData.vatTreatment,
       status: formData.status,
       notes: formData.notes,
       globalDiscountType: formData.globalDiscountType,
@@ -608,6 +620,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
       issueDate: today,
       dueDate: invoiceDueDate(today, company.defaultPaymentDays),
       serviceDate: today,
+      vatTreatment: '',
       status: 'draft',
       notes: '',
       globalDiscountType: undefined,
@@ -615,6 +628,17 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
       globalDiscountAmount: undefined,
     };
   });
+  // Steuerfreie Bildungsträger: 0 % heißt dort steuerfrei, nicht Reverse Charge.
+  const [isEducationExempt, setIsEducationExempt] = useState(false);
+  const issueYear = Number(formData.issueDate.slice(0, 4));
+  useEffect(() => {
+    if (!Number.isInteger(issueYear) || issueYear < 2000 || issueYear > 2200) return;
+    let active = true;
+    financeApi.getProfile(issueYear)
+      .then(profile => { if (active) setIsEducationExempt(profile.vatStatus === 'education_exempt'); })
+      .catch(() => { if (active) setIsEducationExempt(false); });
+    return () => { active = false; };
+  }, [issueYear]);
   const [items, setItems] = useState<InvoiceItem[]>([]);
   const itemListRef = useRef<HTMLDivElement>(null);
   const { markEntering, settleEntering, isEntering } = useEnteringRows();
@@ -649,6 +673,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
         issueDate: new Date(invoice.issueDate).toISOString().split('T')[0],
         dueDate: new Date(invoice.dueDate).toISOString().split('T')[0],
         serviceDate: new Date(invoice.serviceDate || invoice.issueDate).toISOString().split('T')[0],
+        vatTreatment: invoice.vatTreatment || '',
         status: invoice.status,
         notes: invoice.notes || '',
         globalDiscountType: invoice.globalDiscountType,
@@ -990,6 +1015,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
       issueDate: new Date(formData.issueDate),
       dueDate: new Date(formData.dueDate),
       serviceDate: formData.serviceDate ? new Date(formData.serviceDate) : new Date(formData.issueDate),
+      vatTreatment: formData.vatTreatment || (isEducationExempt && calculation.hasOnlyZeroTax ? 'exempt' : null),
       items,
       subtotal: calculation.subtotal,
       taxAmount: calculation.taxAmount,
@@ -1307,14 +1333,14 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
             </div>
           </div>
 
-          <div className={`mb-2 hidden items-center gap-3 px-3 pb-1 table-head text-gray-500 lg:grid ${discountsEnabled ? 'lg:grid-cols-12' : 'lg:grid-cols-10'}`}>
-            <div className="col-span-3">Beschreibung</div>
+          <div className={`mb-2 hidden items-center gap-2 px-2 pb-1 table-head text-gray-500 lg:grid ${positionGridClass(discountsEnabled)}`}>
+            <div>Beschreibung</div>
             <div>Menge</div>
             <div>Preis</div>
             <div>MwSt.</div>
-            {discountsEnabled && <div className="col-span-2">Rabatt</div>}
-            <div className="col-span-2">Summe</div>
-            <div className="col-span-2">Aktionen</div>
+            {discountsEnabled && <div>Rabatt</div>}
+            <div>Summe</div>
+            <div>Aktionen</div>
           </div>
 
           <DndContext 
@@ -1507,16 +1533,43 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
               )}
               
               {/* Klausel für ausschließlich 0% MwSt. */}
-              {hasOnlyZeroTax && (
+              {hasOnlyZeroTax && company?.isSmallBusiness && (
                 <div className="border-t pt-3 mt-3">
                   <p className="text-sm font-bold text-gray-900 text-center">
-                    {company?.isSmallBusiness 
-                      ? 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung)'
-                      : 'Gemäß § 13b UStG geht die Steuerschuld auf den Leistungsempfänger über'
-                    }
+                    Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung)
                   </p>
                 </div>
               )}
+              {hasOnlyZeroTax && !company?.isSmallBusiness && (() => {
+                // SO-104: Ohne deutsche Umsatzsteuer entscheidet die Behandlung über Hinweis, E-Rechnung, UStVA und ZM.
+                const suggested = isEducationExempt ? 'exempt' : suggestInvoiceVatTreatment(selectedCustomer);
+                const effective = formData.vatTreatment || suggested;
+                const info = invoiceVatTreatmentInfo(effective);
+                const problems = invoiceVatTreatmentProblems(effective, { customer: selectedCustomer, company });
+                return (
+                  <div className="mt-3 space-y-2 border-t pt-3">
+                    <label htmlFor="invoice-vat-treatment" className="block text-sm font-medium text-gray-700">Steuerliche Behandlung</label>
+                    <select
+                      id="invoice-vat-treatment"
+                      className="form-input w-full"
+                      value={formData.vatTreatment}
+                      aria-describedby="invoice-vat-treatment-clause"
+                      onChange={event => setFormData(prev => ({ ...prev, vatTreatment: event.target.value as InvoiceVatTreatment | '' }))}
+                    >
+                      <option value="">Automatisch: {invoiceVatTreatmentInfo(suggested)?.label}</option>
+                      {INVOICE_VAT_TREATMENTS.map(treatment => (
+                        <option key={treatment} value={treatment}>{invoiceVatTreatmentInfo(treatment)?.label}</option>
+                      ))}
+                    </select>
+                    <p id="invoice-vat-treatment-clause" className="text-center text-sm font-bold text-gray-900">{info?.clause}</p>
+                    {problems.length > 0 && (
+                      <ul role="status" className="list-disc space-y-1 rounded-lg border border-amber-200 bg-amber-50 py-2 pl-7 pr-3 text-sm text-amber-900">
+                        {problems.map(problem => <li key={problem}>{problem}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}

@@ -202,7 +202,7 @@ export const begriffeArticles: HelpArticle[] = [
         type: 'list',
         items: [
           'Eigene Rechnungen erzeugen Sie als PDF mit eingebettetem ZUGFeRD-XML oder als XRechnung-XML. Die Anleitung dazu steht in der Kategorie Rechnungen.',
-          'Eingehende E-Rechnungen lesen Sie unter **Belege** auf der Registerkarte **E-Rechnungen** mit **XML übernehmen** ein.',
+          'Eingehende E-Rechnungen lesen Sie unter **Belege** auf der Registerkarte **E-Rechnungen** mit **E-Rechnung übernehmen** ein.',
         ],
       },
       { type: 'note', tone: 'warning', text: 'SoloOffice ersetzt keine Steuerberatung. Prüfen Sie Pflichten und Fristen für Ihren Betrieb eigenständig.' },

@@ -678,7 +678,7 @@ function EligibleRemindersTab({
               <SortableTableHeader label="Fällig" sortKey="dueDate" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-32 px-2 py-2" />
               <SortableTableHeader label="Rechnungsnr." sortKey="invoiceNumber" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-28 px-2 py-2" />
               <SortableTableHeader label={terminology.entity.singular} sortKey="customer" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="px-2 py-2" />
-              <SortableTableHeader label="Offen" sortKey="amount" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} align="right" className="w-24 px-2 py-2" />
+              <SortableTableHeader label="Offen" sortKey="amount" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} align="right" className="w-32 px-2 py-2" />
               <SortableTableHeader label="Status" sortKey="nextStage" activeKey={sortState.key} direction={sortState.direction} onSort={handleSort} className="w-36 px-2 py-2" />
               <th className="sticky right-0 z-20 w-14 bg-gray-50 px-2 py-2 text-left table-head text-gray-500">
                 <span className="sr-only">Aktionen</span>
@@ -711,7 +711,7 @@ function EligibleRemindersTab({
                 </td>
                 <td className="px-2 py-2 whitespace-nowrap text-right text-sm font-medium tabular-nums text-gray-900">
                   {formatCurrency(reminder.outstandingAmount ?? reminder.total, company?.locale || 'de-DE', company?.numberFormat, company?.currency)}
-                  <span className="block text-xs font-normal text-gray-600" title={claimTitle(reminder)}>Forderung {money(claimOf(reminder).total)}</span>
+                  <span className="block whitespace-normal text-xs font-normal text-gray-600" title={claimTitle(reminder)}>Forderung {money(claimOf(reminder).total)}</span>
                 </td>
                 <td className="px-2 py-2">
                   {getStatusBadgeForReminder(reminder.currentStatus)}

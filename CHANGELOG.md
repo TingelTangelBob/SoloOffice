@@ -6,12 +6,27 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.0 – Erstes stabiles Release (22. Dezember 2026)
+
+Die erste stabile Version für den eigenen Server. Das gehostete Angebot bleibt bis zu seinem Start eine geschlossene Beta. Vor dem Update bitte ein Backup erstellen; die Migrationen 077 bis 079 laufen beim Start automatisch.
+
+- ZUGFeRD: Die PDFs sind jetzt vollständiges PDF/A-3 mit eingebetteten Schriften, Farbprofil und Factur-X-Metadaten. Die CI prüft sie bei jeder Änderung mit dem Mustang-Validator, die XRechnung wie bisher mit KoSIT (je 15 Beispielfälle). Namen mit polnischen, tschechischen und anderen Sonderzeichen erscheinen in allen PDFs richtig.
+- Rechnungen mit 0 % Umsatzsteuer unterscheiden jetzt Ausfuhr, Steuerbefreiung (z. B. § 4 Nr. 21 UStG) und Nullsteuersatz (§ 12 Abs. 3 UStG). E-Rechnung und Voranmeldung (Kennzahlen 43, 48 und 87) richten sich danach. Wer im Steuerprofil die Bildungsbefreiung gewählt hat, bekommt sie vorgeschlagen.
+- Datum: Läuft der Server in einer Zeitzone östlich von UTC (z. B. `TZ=Europe/Berlin`), stehen Rechnungs- und Fälligkeitsdatum in Editor, CSV-Dateien und E-Rechnung nicht mehr einen Tag zu früh. Mit den Standardeinstellungen unter Docker trat der Fehler nicht auf.
+- E-Rechnung: Ohne eigene USt-IdNr. steht die Steuernummer in XRechnung und ZUGFeRD.
+- Darstellung: In der Rechnung sind Preis, MwSt. und Rabatt je Position ganz zu lesen, auch bei fünfstelligen Beträgen. Bei den Mahnungen überdeckt die Forderung nicht mehr die nächste Mahnstufe. Die Quellenhinweise zu den Steuerwerten sind verständlich formuliert.
+- Rechnungen ohne deutsche Umsatzsteuer erhalten eine steuerliche Behandlung: Reverse Charge im Inland, Dienstleistung oder Lieferung an EU-Unternehmen oder Leistung ins Drittland. Die Auswahl wird aus dem Kundenland vorgeschlagen und bestimmt den Pflichthinweis, die Steuerkategorie der E-Rechnung samt USt-IdNr. des Kunden und die Kennzahlen 21, 41, 45 und 60 der Voranmeldung.
+- Die Umsatzsteuer-Seite zeigt die Zusammenfassende Meldung je Quartal mit Abgabefrist und bietet eine CSV-Datei für den Import im BZSt-Portal an.
+- GbR und andere Personengesellschaften: In den Firmendaten lassen sich Gesellschafter mit Gewinnanteil eintragen. Die Steuerschätzung rechnet die Gewerbesteuer einmal für die Gesellschaft (mit Freibetrag 24.500 €), Einkommensteuer und Sozialbeiträge nur auf den eigenen Anteil, zeigt die Gewinnverteilung und weist auf die Feststellungserklärung hin.
+- EÜR starten: Stripe-Auszahlungen und -Abbuchungen im Kontoauszug werden als Geldtransit erkannt und mit einem Klick als erledigt markiert, ohne Buchung. Die Stripe-Umsätze kommen über den Stripe-Import und zählen so nur einmal. Der Stripe-Import warnt, wenn Stripe-Auszahlungen aus dem Kontoauszug schon als Einnahme gebucht sind (SO-105).
 - E-Rechnung: Rechnungen mit Rabatt weisen Zwischensumme, Rabatt und Gesamtbetrag in XRechnung und ZUGFeRD widerspruchsfrei aus (EN 16931, BR-CO-10 und BR-CO-13).
 - E-Rechnung: Gutschriften gehen als eigene Belegart mit positiven Beträgen und Bezug zur ursprünglichen Rechnung raus.
 - Rechnungen: Scheitert nach dem Anlegen nur das Neuladen der Liste, meldet die App keinen Fehler mehr. Erneutes Speichern legt die Rechnung nicht doppelt an.
 - Zahlungen: Auf eine voll bezahlte Rechnung lässt sich kein weiterer Cent buchen.
 - Umsatzsteuer-Voranmeldung: Bei Ist-Versteuerung weist ein Hinweis auf versendete Gutschriften hin, die in der Berechnung noch nicht berücksichtigt sind.
 - Auswertungen mit ungültiger Jahresangabe melden einen Eingabefehler statt eines Serverfehlers. Auftragsnummern und wiederkehrende Ausgaben richten sich nach dem Datum in Deutschland.
+- Unter „Belege → E-Rechnungen“ lassen sich ZUGFeRD- und Factur-X-PDFs einlesen. SoloOffice übernimmt die Daten aus der eingebetteten Rechnungs-XML und bewahrt das Original zum Herunterladen auf. Die Rechnungsnummer wird auch bei separaten CII-Dateien aus dem Rechnungskopf gelesen.
+- Tarif & Abrechnung: Ein Wechsel in einen kleineren Tarif gilt wie in den AGB (4.4) erst zum nächsten Abrechnungszeitraum. Bis dahin bleiben der bisherige Tarif und seine Nutzerzahl erhalten, die App zeigt den vorgemerkten Wechsel, und er lässt sich ohne Nachberechnung zurücknehmen (SO-98).
 
 ## v1.0.0-beta.1.15 – Rechnungen, Abrechnung und Beta-Zugang (12. Dezember 2026)
 

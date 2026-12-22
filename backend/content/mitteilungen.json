@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.0",
+      "version": "1.0.0",
+      "title": "SoloOffice 1.0 ist da",
+      "body": "- SoloOffice 1.0 ist die erste stabile Version. Danke an alle, die in der Beta getestet und Fehler gemeldet haben.\n- E-Rechnungen: ZUGFeRD-PDFs entstehen als PDF/A-3 mit eingebetteten Schriften. Eingehende ZUGFeRD- und Factur-X-PDFs lassen sich unter „Belege → E-Rechnungen“ einlesen.\n- Rechnungen ohne deutsche Umsatzsteuer: Reverse Charge, EU-Kunden, Drittland, Ausfuhr, Steuerbefreiung und Nullsteuersatz sind wählbar und fließen in E-Rechnung und Voranmeldung ein. Bitte prüfen Sie den Vorschlag bei jeder solchen Rechnung.\n- Umsatzsteuer: Die Zusammenfassende Meldung gibt es je Quartal mit CSV-Datei für das BZSt-Portal.\n- GbR: Gesellschafter mit Gewinnanteil lassen sich in den Firmendaten eintragen.\n- EÜR starten: Stripe-Auszahlungen im Kontoauszug werden als Geldtransit erkannt.",
+      "released_at": "2026-12-22T20:00:00Z"
+    },
+    {
       "id": "release-1.0.0-beta.1.15",
       "version": "1.0.0-beta.1.15",
       "title": "Neu in Version 1.0.0-beta.1.15",

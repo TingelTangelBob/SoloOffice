@@ -3,6 +3,8 @@
 // ============================================================================
 
 export type UUID = string;
+export type { InvoiceVatTreatment } from '../../backend/shared/vat/treatment.js';
+import type { InvoiceVatTreatment } from '../../backend/shared/vat/treatment.js';
 export type ISODateString = string;
 export type TerminologyProfile = 'customers' | 'mandants' | 'patients' | 'students' | 'clients';
 export type TerminologyColorSource = 'appearance' | 'profile';
@@ -110,6 +112,8 @@ export interface Invoice extends Timestamps, GlobalDiscount {
   dueDate: Date;
   /** Leistungsdatum (§ 14 Abs. 4 Nr. 6 UStG); leer/null → entspricht Rechnungsdatum. */
   serviceDate?: Date | null;
+  /** Steuerliche Behandlung einer 0-%-Rechnung (SO-104); null = aus dem Kundenland vorgeschlagen. */
+  vatTreatment?: InvoiceVatTreatment | null;
   items: InvoiceItem[];
   subtotal: number;
   taxAmount: number;
@@ -209,6 +213,7 @@ export interface CreditNotePayload {
   issueDate: Date | string;
   dueDate?: Date | string;
   serviceDate?: Date | string | null;
+  vatTreatment?: InvoiceVatTreatment | null;
   items: InvoiceItemPayload[];
   notes?: string;
   status?: InvoiceStatus;
@@ -404,6 +409,16 @@ export type PaymentInformationMode = 'separate' | 'company';
 export type TaxBusinessType = 'freelance' | 'commercial' | 'agriculture' | 'nonprofit' | 'other';
 export type LegalForm = 'sole_proprietorship' | 'partnership' | 'gbr' | 'ug' | 'gmbh' | 'ag' | 'eg' | 'nonprofit' | 'other';
 
+/** Gesellschafter einer GbR oder Personengesellschaft (SO-107). */
+export interface Partner {
+  id: string;
+  name: string;
+  /** Gewinnanteil in Prozent, höchstens zwei Nachkommastellen. */
+  sharePercent: number | null;
+  /** Gesellschafter, für den die persönliche Steuer- und Sozialschätzung gilt. */
+  isSelf: boolean;
+}
+
 export interface PaymentInformation {
   accountHolder?: string;
   bankAccount?: string; // IBAN
@@ -448,6 +463,8 @@ export interface Company extends ReminderSettings, CompanyHeader {
   taxIdentificationNumber?: string; // Steuernummer
   taxBusinessType?: TaxBusinessType;
   legalForm?: LegalForm;
+  /** Nur bei GbR und Personengesellschaft; leer bei anderen Rechtsformen. */
+  partners?: Partner[];
   logo?: string | null;
   icon?: string | null;
   terminologyProfile?: TerminologyProfile;
@@ -1402,6 +1419,10 @@ export interface AccountSubscription {
   free?: boolean;
   freeUntil?: string | null;
   freeKind?: 'beta' | 'trial';
+  /** Vorgemerkter Wechsel in einen kleineren Tarif (AGB 4.4): gilt ab `scheduledPlanAt`, bis dahin `planId`. */
+  scheduledPlanId?: string | null;
+  scheduledPlanName?: string | null;
+  scheduledPlanAt?: string | null;
 }
 
 export interface AccountOverview {
