@@ -110,9 +110,12 @@ if [ "${#invoices[@]}" -eq 0 ]; then
   [ -x "$root/node_modules/.bin/vite" ] || tool_missing "Abhängigkeiten fehlen (node_modules/.bin/vite)." "im Repository-Wurzelverzeichnis npm ci ausführen."
   echo "Erzeuge Beispielrechnungen mit dem Anwendungsgenerator …"
   fixtures_dir="$work_dir/fixtures"
-  rm -rf "$fixtures_dir" "$work_dir/generator"
-  (cd "$root" && node_modules/.bin/vite build --ssr scripts/generate-xrechnung-fixtures.ts --outDir "$work_dir/generator" --emptyOutDir --logLevel warn \
-    && node "$work_dir/generator/generate-xrechnung-fixtures.js" "$fixtures_dir") || { echo "Fixture-Erzeugung fehlgeschlagen." >&2; exit "$EXIT_FAILED"; }
+  # Der Generator lädt Pakete wie jspdf zur Laufzeit und muss deshalb im
+  # Repository liegen; außerhalb findet Node kein node_modules.
+  generator_dir="$root/.test-dist/xrechnung-generator"
+  rm -rf "$fixtures_dir" "$generator_dir"
+  (cd "$root" && node_modules/.bin/vite build --ssr scripts/generate-xrechnung-fixtures.ts --outDir "$generator_dir" --emptyOutDir --logLevel warn \
+    && node "$generator_dir/generate-xrechnung-fixtures.js" "$fixtures_dir") || { echo "Fixture-Erzeugung fehlgeschlagen." >&2; exit "$EXIT_FAILED"; }
   for file in "$fixtures_dir"/*.xml; do [ -e "$file" ] && invoices+=("$file"); done
   [ "${#invoices[@]}" -gt 0 ] || { echo "Der Generator hat keine Rechnungen erzeugt." >&2; exit "$EXIT_FAILED"; }
 fi
