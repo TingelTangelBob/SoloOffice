@@ -6,6 +6,12 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Stripe-Import: Die Knöpfe im Importdialog sehen wieder aus wie in den übrigen Dialogen.
+- EÜR starten: Auf dem Smartphone sind „Geldtransit (Stripe)“ und die Begründung dazu vollständig zu lesen.
+- Zusammenfassende Meldung: Auf dem Smartphone ist die Summe ohne seitliches Schieben zu sehen.
+- Rechnungen: Wer für einen Kunden im Ausland „Inland: Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)“ wählt, bekommt einen Hinweis.
+- Darstellung: Die Rollbalken sind im Dunkelmodus dunkel.
+
 ## v1.0.0 – Erstes stabiles Release (22. Dezember 2026)
 
 Die erste stabile Version für den eigenen Server. Das gehostete Angebot bleibt bis zu seinem Start eine geschlossene Beta. Vor dem Update bitte ein Backup erstellen; die Migrationen 077 bis 079 laufen beim Start automatisch.

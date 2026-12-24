@@ -162,6 +162,7 @@ export function invoiceVatTreatmentProblems(treatment, { customer, company } = {
     if (!splitVatId(company?.taxId)) problems.push('Auf der Rechnung muss deine eigene USt-IdNr. stehen. Bitte in den Firmendaten eintragen.');
   }
   if (treatment === 'domestic_reverse_charge' && !splitVatId(customer?.taxId)) problems.push('Für eine E-Rechnung mit Reverse Charge braucht der Kunde eine USt-IdNr. Ohne sie bitte als PDF versenden.');
+  if (treatment === 'domestic_reverse_charge' && code && code !== 'DE') problems.push('Der Kunde sitzt im Ausland. § 13b UStG im Inland passt nur, wenn die Leistung in Deutschland steuerbar ist, zum Beispiel bei Arbeiten an einem Grundstück in Deutschland.');
   if (treatment === 'export_goods' && !splitVatId(company?.taxId)) problems.push('Eine E-Rechnung über eine Ausfuhr braucht deine eigene USt-IdNr. Bitte in den Firmendaten eintragen.');
   if (['third_country', 'export_goods'].includes(treatment) && code && (code === 'DE' || isEuCountry(code))) problems.push('Der Kunde sitzt nicht außerhalb der EU.');
   return problems;
