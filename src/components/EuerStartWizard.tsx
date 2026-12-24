@@ -991,7 +991,7 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                         </div>
                       ) : (
                         <div className="col-span-2 min-w-0 max-w-xl space-y-1 sm:col-span-3 2xl:col-span-1 2xl:max-w-none">
-                          <div className="flex items-center gap-2">
+                          <div className={`flex items-center gap-2 ${transitSuggested ? 'flex-wrap sm:flex-nowrap' : ''}`}>
                             {alreadyInEuer ? (
                               <>
                                 <span className="flex min-w-0 flex-1 items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate" title="Schon in der EÜR gebucht">Schon gebucht</span></span>
@@ -999,12 +999,12 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                               </>
                             ) : transitSuggested && suggestion?.kind === 'transit' ? (
                               <>
-                                <span className="flex min-w-0 flex-1 items-center gap-2 text-sm text-gray-700"><ArrowLeftRight className="h-4 w-4 shrink-0 text-primary-custom" aria-hidden="true" /><span className="truncate" title={`Geldtransit (${PAYMENT_PROVIDER_LABELS[suggestion.provider]})`}>Geldtransit ({PAYMENT_PROVIDER_LABELS[suggestion.provider]})</span></span>
+                                <span className="flex min-w-0 flex-1 basis-[60%] items-center gap-2 text-sm text-gray-700 sm:basis-0"><ArrowLeftRight className="h-4 w-4 shrink-0 text-primary-custom" aria-hidden="true" /><span className="truncate" title={`Geldtransit (${PAYMENT_PROVIDER_LABELS[suggestion.provider]})`}>Geldtransit ({PAYMENT_PROVIDER_LABELS[suggestion.provider]})</span></span>
                                 {canWrite && <button type="button" onClick={() => setChoices(current => ({ ...current, [transaction.id]: '' }))} disabled={rowBusy || bulkBusy} className="shrink-0 text-xs text-primary-custom underline disabled:cursor-not-allowed disabled:opacity-40" title="Einer Rechnung oder einem Beleg zuordnen oder anders buchen">Ändern</button>}
                               </>
                             ) : rowSelect(transaction)}
                             {transitSuggested ? (
-                              <button type="button" onClick={() => void bookOne(transaction)} disabled={!canBook} className="action-button !min-h-8 shrink-0 !px-2.5 !py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40" aria-label={`${rowName} als Geldtransit markieren`}>
+                              <button type="button" onClick={() => void bookOne(transaction)} disabled={!canBook} className="action-button !min-h-8 w-full shrink-0 justify-center !px-2.5 !py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto" aria-label={`${rowName} als Geldtransit markieren`}>
                                 {rowBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}Als Geldtransit markieren
                               </button>
                             ) : (
@@ -1030,7 +1030,7 @@ export function EuerStartWizard({ onNavigate, initialAction }: EuerStartWizardPr
                           )}
                           {duplicates.length > 0 && <p className="text-xs text-amber-700">Möglicherweise bereits gebucht: {duplicates.slice(0, 3).map(entry => entry.description).join(', ')}{duplicates.length > 3 ? ` und ${duplicates.length - 3} weitere` : ''}. Bitte prüfen.</p>}
                           {label && suggestion?.kind === 'transit' && value !== 'transit' && <p className="text-xs text-amber-700">{label.text}</p>}
-                          {label && value !== 'manual' && suggestion?.kind !== 'booked' && !(suggestion?.kind === 'transit' && value !== 'transit') && <p className={`truncate text-xs ${label.tone}`} title={label.text}>{label.text}</p>}
+                          {label && value !== 'manual' && suggestion?.kind !== 'booked' && !(suggestion?.kind === 'transit' && value !== 'transit') && <p className={`text-xs ${suggestion?.kind === 'transit' ? 'sm:truncate' : 'truncate'} ${label.tone}`} title={label.text}>{label.text}</p>}
                         </div>
                       )}
                     </li>

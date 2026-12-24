@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { AlertTriangle, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Eye, Upload } from 'lucide-react';
 import { apiService } from '../services/api';
 import { parseImportFile, type ParsedImportFile } from '../utils/importParser';
+import { DialogActions } from './DialogActions';
 import { DialogShell } from './DialogShell';
 
 type Preview = Awaited<ReturnType<typeof apiService.importPaymentProvider>>;
@@ -41,10 +42,19 @@ export function PaymentProviderImportDialog({ onClose, onImported }: { onClose: 
     finally { setBusy(false); }
   };
   const shown = result || preview;
-  return <DialogShell title="Zahlungsdienstleister importieren" titleId="payment-import-title" icon={Upload} onClose={close} size="wide" footer={<>
-    <button type="button" className="btn-secondary" disabled={busy} onClick={close}>Schließen</button>
-    {!result && <button type="button" className="btn-primary" disabled={busy || !file || !accountKey.trim() || incomeTaxRate === '' || feeTaxRate === '' || Boolean(preview && (!preview.summary.valid || preview.summary.errors))} onClick={() => void run(!preview)}>{busy ? 'Wird geprüft …' : preview ? 'Geprüfte Buchungen übernehmen' : 'Vorschau prüfen'}</button>}
-  </>}>
+  return <DialogShell title="Zahlungsdienstleister importieren" titleId="payment-import-title" icon={Upload} onClose={close} size="wide" footer={
+    <DialogActions
+      onCancel={close}
+      cancelLabel="Schließen"
+      cancelDisabled={busy}
+      primaryType="button"
+      onPrimary={() => void run(!preview)}
+      primaryIcon={preview ? Check : Eye}
+      primaryLabel={busy ? 'Wird geprüft …' : preview ? 'Geprüfte Buchungen übernehmen' : 'Vorschau prüfen'}
+      primaryDisabled={busy || !file || !accountKey.trim() || incomeTaxRate === '' || feeTaxRate === '' || Boolean(preview && (!preview.summary.valid || preview.summary.errors))}
+      hidePrimary={Boolean(result)}
+    />
+  }>
     <div className="space-y-4 text-sm">
       <p>Unterstützt wird der Stripe-Export der Zahlungen als CSV. Einnahmen und Gebühren werden getrennt erfasst. Erstattungen und nicht eindeutig verarbeitbare Vorgänge benötigen eine gesonderte Prüfung.</p>
       <p className="text-gray-600">Das Exportdatum ist das Stripe-Erstellungsdatum in UTC. Bitte prüfe das Buchungsdatum und die Steuerangaben fachlich. Bereits anderweitig erfasste Rechnungszahlungen müssen vor der Übernahme abgeglichen werden. Auszahlungen auf das Bankkonto erkennt der Kontoauszug-Assistent (EÜR starten) als Geldtransit; sie werden dort nicht noch einmal gebucht.</p>

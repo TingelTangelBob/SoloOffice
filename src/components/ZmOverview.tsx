@@ -71,13 +71,16 @@ export function ZmOverview({ year, workspaceId }: { year: number; workspaceId: s
               {quarter.rows.length > 0 && (
                 <div className="mt-2 overflow-x-auto">
                   <table className="w-full text-left text-sm">
-                    <thead className="table-head text-gray-500"><tr><th className="py-2 pr-3">USt-IdNr.</th><th className="py-2 pr-3">Kunde</th><th className="py-2 pr-3">Art</th><th className="py-2 text-right">Summe</th></tr></thead>
+                    <thead className="table-head text-gray-500"><tr><th className="py-2 pr-3">USt-IdNr.</th><th className="py-2 pr-3">Kunde</th><th className="hidden py-2 pr-3 sm:table-cell">Art</th><th className="py-2 text-right">Summe</th></tr></thead>
                     <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                       {quarter.rows.map(row => (
                         <tr key={`${row.vatId}-${row.type}`}>
                           <td className="whitespace-nowrap py-2 pr-3 font-medium">{row.vatId}</td>
-                          <td className="py-2 pr-3">{row.customerName || '–'}<span className="block text-xs text-gray-500">{row.invoiceNumbers.join(', ')}</span></td>
-                          <td className="py-2 pr-3">{TYPE_LABEL[row.type] ?? row.type}</td>
+                          <td className="py-2 pr-3">{row.customerName || '–'}
+                            {/* Auf schmalen Fenstern steht die Art beim Kunden, damit die Summe ohne Schieben sichtbar bleibt. */}
+                            <span className="block text-xs text-gray-600 sm:hidden">{TYPE_LABEL[row.type] ?? row.type}</span>
+                            <span className="block text-xs text-gray-500">{row.invoiceNumbers.join(', ')}</span></td>
+                          <td className="hidden py-2 pr-3 sm:table-cell">{TYPE_LABEL[row.type] ?? row.type}</td>
                           <td className="whitespace-nowrap py-2 text-right font-medium" title={`Genau: ${vatAmountLabel(row.amountExact)}`}>{euro(row.amount)}</td>
                         </tr>
                       ))}

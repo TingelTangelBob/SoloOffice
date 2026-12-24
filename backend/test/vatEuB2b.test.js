@@ -138,6 +138,11 @@ test('Ist-Versteuerung: Ausfuhr, steuerfrei und Nullsteuersatz zählen erst mit 
 
 test('meldet fehlende Angaben für Reverse Charge im Inland und Ausfuhr', () => {
   assert.equal(invoiceVatTreatmentProblems('domestic_reverse_charge', { customer: { country: 'Deutschland' }, company: {} }).length, 1);
+  assert.deepEqual(invoiceVatTreatmentProblems('domestic_reverse_charge', { customer: { taxId: 'DE123456789' }, company: {} }), [], 'ohne Land kein Hinweis');
+  assert.deepEqual(invoiceVatTreatmentProblems('domestic_reverse_charge', { customer: { country: 'Deutschland', taxId: 'DE123456789' }, company: {} }), []);
+  const abroad = invoiceVatTreatmentProblems('domestic_reverse_charge', { customer: at, company: { taxId: 'DE123456789' } });
+  assert.equal(abroad.length, 1);
+  assert.match(abroad[0], /Der Kunde sitzt im Ausland/);
   assert.equal(invoiceVatTreatmentProblems('export_goods', { customer: { country: 'Österreich' }, company: {} }).length, 2);
   assert.deepEqual(invoiceVatTreatmentProblems('exempt', { customer: {}, company: {} }), []);
 });
