@@ -42,6 +42,10 @@ import workspaceSetupRouter from './routes/workspaceSetup.js';
 import takeoverRouter from './routes/takeover.js';
 import extensionsRouter from './routes/extensions.js';
 import coursesRouter from './routes/courses.js';
+import shopRouter from './routes/shop.js';
+import shopApiRouter from './routes/shopApi.js';
+import numberSeriesRouter from './routes/numberSeries.js';
+import { SHOP_INTERVAL_MS, runShopMaintenance } from './services/shopMail.js';
 import directDebitsRouter, { settlementRouter } from './routes/directDebits.js';
 import taxProfilesRouter from './routes/taxProfiles.js';
 import recurringExpensesRouter from './routes/recurringExpenses.js';
@@ -103,6 +107,9 @@ app.use('/api/signup/beta-request', betaRequestRouter);
 
 // Meldungen von Stripe: eigene Signaturprüfung über den Rohtext, deshalb vor CSRF und JSON-Parsern.
 app.use('/api/stripe/webhook', stripeWebhookRouter);
+
+// Offene Schnittstelle für Shops (SO-113): eigener Schlüssel oder Signatur statt Sitzung, keine Cookies.
+app.use('/api/shop/v1', shopApiRouter);
 
 // Middleware
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:8080,http://localhost:5173')
@@ -213,6 +220,8 @@ app.use('/api/levy-payments', levyPaymentsRouter);
 app.use('/api/forecast', forecastRouter);
 app.use('/api/vat', vatRouter);
 app.use('/api/courses', coursesRouter);
+app.use('/api/shop', shopRouter);
+app.use('/api/number-series', numberSeriesRouter);
 // Eingereichte Lastschriften abschließen und Mandate widerrufen geht auch ohne gebuchte Erweiterung.
 app.use('/api/direct-debits', settlementRouter);
 app.use('/api/direct-debits', directDebitsRouter);
@@ -305,6 +314,11 @@ async function startServer() {
     }, DIGEST_INTERVAL_MS);
     digestInterval.unref?.();
     app.locals.digestInterval = digestInterval;
+    const shopInterval = setInterval(() => {
+      runShopMaintenance().catch(error => logger.warn('Shop-Lauf fehlgeschlagen', { error: error.message }));
+    }, SHOP_INTERVAL_MS);
+    shopInterval.unref?.();
+    app.locals.shopInterval = shopInterval;
     
     const httpServer = app.listen(PORT, '0.0.0.0', () => {
       logger.info(`Server started`, { port: PORT, environment: process.env.NODE_ENV || 'development' });
@@ -318,6 +332,7 @@ async function startServer() {
       clearMaintenance: () => {
         if (app.locals.maintenanceInterval) clearInterval(app.locals.maintenanceInterval);
         if (app.locals.digestInterval) clearInterval(app.locals.digestInterval);
+        if (app.locals.shopInterval) clearInterval(app.locals.shopInterval);
         app.locals.bpDashboardServer?.close();
         app.locals.bpDashboardServer?.closeAllConnections?.();
       },

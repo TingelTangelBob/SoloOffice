@@ -1,5 +1,6 @@
 import express from 'express';
 import { query } from '../database.js';
+import { nextCustomerNumber } from '../services/customerNumbers.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
@@ -25,6 +26,7 @@ function mapCustomerRow(row) {
     phone: row.phone,
     notes: row.notes || undefined,
     isActive: row.is_active,
+    ...(row.origin === 'shop' ? { origin: 'shop' } : {}),
     createdAt: row.created_at,
   };
 }
@@ -51,6 +53,7 @@ router.get('/', async (req, res) => {
         c.customer_type,
         c.notes,
         c.is_active,
+        c.origin,
         c.created_at,
         -- Additional emails (JSON aggregation)
         COALESCE(
@@ -116,7 +119,7 @@ router.get('/', async (req, res) => {
       WHERE ${includeArchived ? 'TRUE' : 'c.is_active = TRUE'}
       GROUP BY 
         c.id, c.customer_number, c.name, c.email, c.address, c.address_supplement, c.city, 
-        c.postal_code, c.country, c.tax_id, c.leitweg_id, c.phone, c.customer_type, c.notes, c.is_active, c.created_at
+        c.postal_code, c.country, c.tax_id, c.leitweg_id, c.phone, c.customer_type, c.notes, c.is_active, c.origin, c.created_at
       ORDER BY c.created_at DESC
     `);
     
@@ -169,6 +172,7 @@ router.get('/:id', async (req, res) => {
         c.customer_type,
         c.notes,
         c.is_active,
+        c.origin,
         c.created_at,
         -- Additional emails (JSON aggregation)
         COALESCE(
@@ -236,7 +240,7 @@ router.get('/:id', async (req, res) => {
       WHERE c.id = $1
       GROUP BY 
         c.id, c.customer_number, c.name, c.email, c.address, c.address_supplement, c.city, 
-        c.postal_code, c.country, c.tax_id, c.leitweg_id, c.phone, c.customer_type, c.notes, c.is_active, c.created_at
+        c.postal_code, c.country, c.tax_id, c.leitweg_id, c.phone, c.customer_type, c.notes, c.is_active, c.origin, c.created_at
     `, [id]);
     
     if (result.rows.length === 0) {
@@ -337,29 +341,7 @@ router.post('/', async (req, res) => {
       notes,
     } = req.body;
 
-    // Generate customer number - find highest existing number and increment
-    // Always format as 4-digit number with leading zeros (e.g., 0001, 0002, etc.)
-    // Importierte Nummern können Buchstaben enthalten („K-1001“); sie dürfen die
-    // Berechnung nicht abbrechen und werden deshalb übergangen.
-    const maxNumberResult = await query(`
-      SELECT customer_number FROM customers
-      WHERE customer_number ~ '^[0-9]{1,15}$'
-      ORDER BY customer_number::bigint DESC
-      LIMIT 1
-    `);
-    let customerNumber;
-    if (maxNumberResult.rows.length === 0) {
-      // No customers exist, start with 0001
-      customerNumber = '0001';
-    } else {
-      const lastNumber = parseInt(maxNumberResult.rows[0].customer_number);
-      if (isNaN(lastNumber)) {
-        // Fallback if parsing fails
-        customerNumber = '0001';
-      } else {
-        customerNumber = String(lastNumber + 1).padStart(4, '0');
-      }
-    }
+    const customerNumber = await nextCustomerNumber(query);
 
     const result = await query(`
       INSERT INTO customers (customer_number, name, customer_type, email, address, address_supplement, city, postal_code, country, tax_id, leitweg_id, phone, notes)

@@ -1,4 +1,4 @@
-import { pool, query } from '../database.js';
+import { query } from '../database.js';
 import { calendarToday } from '../shared/calendarToday.js';
 import {
   COURSE_ID, collectionDateError, collectionNotice, contributionInvoices, enrolledOn, enrollmentProblem, groupSessions, isDay,
@@ -6,7 +6,10 @@ import {
   validateEnrollment, validateGroup, validateParticipant, validateSession,
 } from '../shared/courses/index.js';
 import { invoiceError } from '../utils/invoicePolicy.js';
+import { inTransaction } from '../utils/transaction.js';
 import { createInvoice } from './invoiceService.js';
+
+export { inTransaction };
 
 const fail = (message, statusCode = 400) => { throw invoiceError(message, statusCode); };
 const checked = result => result.error ? fail(result.error) : result.data;
@@ -17,20 +20,6 @@ export async function companyToday(run = query) {
   return calendarToday(result.rows[0]?.time_zone);
 }
 
-export async function inTransaction(work) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
-}
 
 const GROUP_COLUMNS = {
   name: 'name', location: 'location', startsOn: 'starts_on', endsOn: 'ends_on', weekday: 'weekday', startTime: 'start_time', endTime: 'end_time',

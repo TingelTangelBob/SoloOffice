@@ -1,6 +1,7 @@
 // Gemeinsame, FK-sichere Löschreihenfolge für Workspace-Fachdaten.
 // Workspace-Identität und Mitgliedschaften stehen bewusst nicht in dieser Liste.
 export const WORKSPACE_BUSINESS_DATA_DELETE_ORDER = [
+  'shop_refunds', 'shop_orders', 'shop_connections',
   'direct_debit_items', 'direct_debit_batches', 'sepa_mandates', 'course_charges', 'course_attendance', 'course_sessions', 'course_enrollments', 'course_participants', 'course_groups',
   'vat_payments', 'levy_payments', 'recurring_expense_runs', 'recurring_expenses', 'euer_forecasts', 'euer_allowance_series', 'income_tax_items', 'tax_profiles', 'workspace_extensions',
   'import_run_items',
@@ -27,6 +28,7 @@ export const WORKSPACE_BUSINESS_DATA_DELETE_ORDER = [
   'invoice_history',
   'invoice_items',
   'invoices',
+  'number_series',
   'quotes',
   'calendar_events',
   'work_location_days',

@@ -43,6 +43,8 @@ export interface Customer extends Timestamps {
   phone?: string;
   notes?: string;
   isActive?: boolean;
+  /** Von der Shop-Anbindung angelegt; bleibt bei von Hand angelegten Kunden leer. */
+  origin?: 'shop';
   additionalEmails?: CustomerEmail[];
   hourlyRates?: HourlyRate[];
   materials?: MaterialTemplate[];
@@ -116,6 +118,10 @@ export interface Invoice extends Timestamps, GlobalDiscount {
   vatTreatment?: InvoiceVatTreatment | null;
   /** Vereinbarter Endpreis (brutto) aus dem Beitragslauf; gleicht höchstens einen Cent aus. */
   agreedTotal?: number | null;
+  /** Eigener Nummernkreis; null = Standardkreis. */
+  numberSeriesId?: UUID | null;
+  /** Im Shop bereits bezahlt (Kalendertag). Der Beleg fordert dann nichts mehr ein. */
+  prepaidOn?: string | null;
   items: InvoiceItem[];
   subtotal: number;
   taxAmount: number;

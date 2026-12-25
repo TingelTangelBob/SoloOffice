@@ -87,6 +87,7 @@ import * as migration078 from './078_company_partners.js';
 import * as migration079 from './079_workspace_billing_scheduled_downgrade.js';
 import * as migration080 from './080_workspace_extension_entitlements.js';
 import * as migration081 from './081_courses.js';
+import * as migration082 from './082_shop_connections.js';
 
 // List of all migrations in execution order
 export const migrations = [
@@ -171,6 +172,7 @@ export const migrations = [
   migration079,
   migration080,
   migration081,
+  migration082,
 ];
 
 /**

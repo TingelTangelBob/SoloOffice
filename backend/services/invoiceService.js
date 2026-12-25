@@ -43,7 +43,8 @@ export async function validateCompanyForInvoice(client) {
   return company;
 }
 
-export async function generateInvoiceNumber(issueDate, documentType = 'invoice', clientOverride = null) {
+/** Nächste Nummer. Mit `numberSeriesId` zählt der eigene Nummernkreis, sonst der Standardkreis (SO-113). */
+export async function generateInvoiceNumber(issueDate, documentType = 'invoice', clientOverride = null, numberSeriesId = null) {
   const client = clientOverride || await pool.connect();
   try {
     // Use the year from the issue date instead of current system year
@@ -73,7 +74,11 @@ export async function generateInvoiceNumber(issueDate, documentType = 'invoice',
     const companyStartNumber = companyStartResult.rows[0]?.invoice_start_number || 1;
     const yearStartNumber = yearlyStartResult.rows.length > 0 ? yearlyStartResult.rows[0].start_number : companyStartNumber;
     const defaultPattern = documentType === 'credit_note' ? 'GS-{YYYY}-{NNN}' : 'RE-{YYYY}-{NNN}';
-    const configuredPattern = documentType === 'credit_note'
+    const series = numberSeriesId
+      ? (await client.query('SELECT invoice_pattern, credit_note_pattern, start_number FROM number_series WHERE id = $1', [numberSeriesId])).rows[0]
+      : null;
+    if (numberSeriesId && !series) throw invoiceError('Der Nummernkreis wurde nicht gefunden.');
+    const configuredPattern = series ? (documentType === 'credit_note' ? series.credit_note_pattern : series.invoice_pattern) : documentType === 'credit_note'
       ? companyStartResult.rows[0]?.credit_note_number_pattern
       : companyStartResult.rows[0]?.invoice_number_pattern;
     const pattern = numberPatternError(configuredPattern) ? defaultPattern : configuredPattern.trim();
@@ -81,12 +86,12 @@ export async function generateInvoiceNumber(issueDate, documentType = 'invoice',
     // Auch gelöschte Entwürfe bleiben durch die Historie reserviert. Dadurch
     // wird eine einmal vergebene Nummer nicht später erneut verwendet.
     const reservedResult = await client.query(`
-      SELECT invoice_number
+      SELECT invoice_number, number_series_id::text AS series_id
       FROM invoices
       WHERE EXTRACT(YEAR FROM issue_date) = $1
         AND COALESCE(document_type, 'invoice') = $2
       UNION
-      SELECT invoice_number
+      SELECT invoice_number, COALESCE(new_data->>'number_series_id', old_data->>'number_series_id') AS series_id
       FROM invoice_history
       WHERE record_type = 'invoice'
         AND COALESCE(new_data->>'issue_date', old_data->>'issue_date', '') LIKE $3
@@ -94,8 +99,10 @@ export async function generateInvoiceNumber(issueDate, documentType = 'invoice',
     `, [invoiceYear, documentType, `${invoiceYear}-%`]);
     const reserved = new Set(reservedResult.rows.map(row => String(row.invoice_number || '')).filter(Boolean));
     const matcher = counterMatcher(pattern, date);
-    let highestCounter = Number(yearStartNumber) - 1;
-    for (const number of reserved) {
+    let highestCounter = Number(series ? series.start_number : yearStartNumber) - 1;
+    // Jeder Nummernkreis zählt für sich. `reserved` gilt trotzdem für alle, weil eine Nummer nur einmal vorkommen darf.
+    const ownNumbers = new Set(reservedResult.rows.filter(row => (row.series_id || null) === numberSeriesId).map(row => String(row.invoice_number || '')).filter(Boolean));
+    for (const number of ownNumbers) {
       const currentPatternMatch = number.match(matcher);
       if (currentPatternMatch) {
         highestCounter = Math.max(highestCounter, Number(currentPatternMatch[1]));
@@ -173,6 +180,8 @@ export async function createInvoice(data, transactionHook) {
     sourceJobIds = [],
     vatTreatment: requestedVatTreatment = null,
     agreedTotal = null,
+    numberSeriesId = null,
+    prepaidOn = null,
   } = data;
 
   if (!['invoice', 'credit_note'].includes(documentType)) {
@@ -188,6 +197,7 @@ export async function createInvoice(data, transactionHook) {
   }
   if (documentType === 'credit_note') validateCreditNoteStatus(status);
   if (!Array.isArray(attachments)) throw invoiceError('Anhänge müssen als Liste übergeben werden.');
+  if (numberSeriesId && !UUID_PATTERN.test(String(numberSeriesId))) throw invoiceError('Der Nummernkreis ist ungültig.');
 
   if (!Array.isArray(sourceJobIds) || sourceJobIds.some(id => !UUID_PATTERN.test(String(id)))) {
     const err = new Error('Ungültige Auftragsreferenz.');
@@ -346,7 +356,7 @@ export async function createInvoice(data, transactionHook) {
         throw invoiceError(`Die Rechnungsnummer „${invoiceNumber}“ ist in diesem Workspace bereits vergeben.`, 409);
       }
     } else {
-      invoiceNumber = await generateInvoiceNumber(issueDate, documentType, client);
+      invoiceNumber = await generateInvoiceNumber(issueDate, documentType, client, numberSeriesId);
     }
 
     const { items: processedItems, subtotal, taxAmount, total, globalDiscountType, globalDiscountValue, globalDiscountAmount: globalDiscAmount } = money;
@@ -355,10 +365,10 @@ export async function createInvoice(data, transactionHook) {
 
     // Insert invoice
     const invoiceResult = await client.query(`
-      INSERT INTO invoices (invoice_number, document_type, reference_invoice_id, credit_note_reason, recurring_invoice_id, source_quote_id, customer_id, customer_name, issue_date, due_date, service_date, subtotal, tax_amount, total, status, notes, global_discount_type, global_discount_value, global_discount_amount, document_snapshot, vat_treatment, agreed_total)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+      INSERT INTO invoices (invoice_number, document_type, reference_invoice_id, credit_note_reason, recurring_invoice_id, source_quote_id, customer_id, customer_name, issue_date, due_date, service_date, subtotal, tax_amount, total, status, notes, global_discount_type, global_discount_value, global_discount_amount, document_snapshot, vat_treatment, agreed_total, number_series_id, prepaid_on)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
       RETURNING *
-    `, [invoiceNumber, documentType, referenceInvoiceId, creditNoteReason, recurringInvoiceId, sourceQuoteId, customerId, documentSnapshot.customer.name, issueDate, dueDate, serviceDate || null, subtotal, taxAmount, total, 'draft', notes, globalDiscountType, globalDiscountValue, globalDiscAmount, JSON.stringify(documentSnapshot), vatTreatment, agreedTotal]);
+    `, [invoiceNumber, documentType, referenceInvoiceId, creditNoteReason, recurringInvoiceId, sourceQuoteId, customerId, documentSnapshot.customer.name, issueDate, dueDate, serviceDate || null, subtotal, taxAmount, total, 'draft', notes, globalDiscountType, globalDiscountValue, globalDiscAmount, JSON.stringify(documentSnapshot), vatTreatment, agreedTotal, numberSeriesId, prepaidOn]);
 
     const invoiceId = invoiceResult.rows[0].id;
 

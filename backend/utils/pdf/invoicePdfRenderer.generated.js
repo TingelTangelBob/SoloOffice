@@ -1,6 +1,6 @@
 // @generated – nicht von Hand ändern.
 // Quelle: src/utils/pdf/serverInvoicePdf.ts, erzeugt mit `node scripts/build-server-pdf.mjs`.
-// Quellen-Prüfsumme: d23e53959d2653fc2b65292b4f91ceaec71fdb90da0b885823d825cef5ad1052
+// Quellen-Prüfsumme: 52788d2891b4566ddc7a6d79a7453b71f8a7a3ba478817a53f1711c42a580818
 /* eslint-disable */
 import { jsPDF } from "jspdf";
 import { calculateDocumentMoney } from "../documentMoney.js";
@@ -1872,7 +1872,8 @@ function prepareInvoiceDocument(invoice, options, isLegacyReprint = false) {
 	} else totalLines.push(...taxLines(calculateTaxBreakdown(invoice.items, invoice), invoice.taxAmount, format.money));
 	const paymentInfo = getEffectivePaymentInformation(company);
 	const paymentTerms = template.paymentTerms || paymentInfo.paymentTerms;
-	const payment = template.showPaymentInformation && paymentInfo.bankAccount ? {
+	const prepaid = invoice.prepaidOn ? `Der Betrag ist bereits bezahlt (${format.date(`${invoice.prepaidOn}T12:00:00`)}). Bitte nicht überweisen.` : "";
+	const payment = !prepaid && template.showPaymentInformation && paymentInfo.bankAccount ? {
 		heading: "Zahlungsinformationen",
 		emphasis: isImmediatePayment ? company.immediatePaymentClause : void 0,
 		intro: paymentTerms || "Bitte überweisen Sie den Betrag auf folgendes Konto:",
@@ -1921,10 +1922,10 @@ function prepareInvoiceDocument(invoice, options, isLegacyReprint = false) {
 					label: serviceDate.label.replace(/:\s*$/, ""),
 					value: serviceDate.value
 				},
-				{
+				...prepaid ? [] : [{
 					label: "Fällig am",
 					value: isImmediatePayment ? "sofort" : format.date(invoice.dueDate)
-				},
+				}],
 				...customerMetaFields(company, customer)
 			],
 			recipient: customer,
@@ -1950,7 +1951,7 @@ function prepareInvoiceDocument(invoice, options, isLegacyReprint = false) {
 				text: documentNotes
 			} : void 0,
 			payment,
-			texts: [template.showPaymentInformation && !payment ? paymentTerms || "" : "", template.closingText || ""]
+			texts: [prepaid || (template.showPaymentInformation && !payment ? paymentTerms || "" : ""), template.closingText || ""]
 		},
 		template,
 		company

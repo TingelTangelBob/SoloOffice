@@ -26,10 +26,11 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
   const quantityTag = isCreditNote ? 'CreditedQuantity' : 'InvoicedQuantity';
   const isSmallBusiness = options.company.isSmallBusiness === true;
   const buyerReference = options.customer.leitwegId || options.customer.customerNumber || 'KUNDE';
-  const bankAccount = paymentInfo?.bankAccount || options.company.bankAccount || '';
+  const prepaid = Boolean(invoice.prepaidOn) && !isCreditNote;
+  const bankAccount = prepaid ? '' : paymentInfo?.bankAccount || options.company.bankAccount || '';
   const accountHolder = paymentInfo?.accountHolder || options.company.name || '';
   const bic = paymentInfo?.bic || options.company.bic || '';
-  const paymentTerms = paymentInfo?.paymentTerms
+  const paymentTerms = prepaid ? 'Der Betrag ist bereits bezahlt.' : paymentInfo?.paymentTerms
     || (options.company.defaultPaymentDays !== undefined ? `Zahlbar innerhalb von ${options.company.defaultPaymentDays} Tagen.` : '');
   // BG-16 is mandatory in XRechnung even if no bank account is configured.
   // Code 1 (instrument not defined) carries no account data requirements.
@@ -126,7 +127,7 @@ export function generateXRechnungXML(invoice: Invoice, options: PDFOptions): Pro
     <cbc:TaxExclusiveAmount currencyID="${currency}">${money(amounts.taxableTotal)}</cbc:TaxExclusiveAmount>
     <cbc:TaxInclusiveAmount currencyID="${currency}">${money(invoice.total)}</cbc:TaxInclusiveAmount>
     <cbc:AllowanceTotalAmount currencyID="${currency}">${money(amounts.allowanceTotal)}</cbc:AllowanceTotalAmount>
-    <cbc:ChargeTotalAmount currencyID="${currency}">0.00</cbc:ChargeTotalAmount><cbc:PrepaidAmount currencyID="${currency}">0.00</cbc:PrepaidAmount><cbc:PayableAmount currencyID="${currency}">${money(invoice.total)}</cbc:PayableAmount>
+    <cbc:ChargeTotalAmount currencyID="${currency}">0.00</cbc:ChargeTotalAmount><cbc:PrepaidAmount currencyID="${currency}">${money(prepaid ? invoice.total : 0)}</cbc:PrepaidAmount><cbc:PayableAmount currencyID="${currency}">${money(prepaid ? 0 : invoice.total)}</cbc:PayableAmount>
   </cac:LegalMonetaryTotal>
   ${invoice.items.map((item, index) => {
     const category = taxCategoryCode(item.taxRate, isSmallBusiness, treatment);

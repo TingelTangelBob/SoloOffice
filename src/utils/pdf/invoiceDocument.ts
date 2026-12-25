@@ -265,7 +265,8 @@ export function prepareInvoiceDocument(invoice: Invoice, options: PDFOptions, is
   // === ZAHLUNG ===
   const paymentInfo = getEffectivePaymentInformation(company);
   const paymentTerms = template.paymentTerms || paymentInfo.paymentTerms;
-  const payment: PdfDocumentModel['payment'] = template.showPaymentInformation && paymentInfo.bankAccount
+  const prepaid = invoice.prepaidOn ? `Der Betrag ist bereits bezahlt (${format.date(`${invoice.prepaidOn}T12:00:00`)}). Bitte nicht überweisen.` : '';
+  const payment: PdfDocumentModel['payment'] = !prepaid && template.showPaymentInformation && paymentInfo.bankAccount
     ? {
         heading: 'Zahlungsinformationen',
         emphasis: isImmediatePayment ? company.immediatePaymentClause : undefined,
@@ -293,7 +294,7 @@ export function prepareInvoiceDocument(invoice: Invoice, options: PDFOptions, is
       { label: isCreditNote ? 'Gutschrift-Nr.' : 'Rechnungs-Nr.', value: invoice.invoiceNumber },
       { label: 'Datum', value: format.date(invoice.issueDate) },
       { label: serviceDate.label.replace(/:\s*$/, ''), value: serviceDate.value },
-      { label: 'Fällig am', value: isImmediatePayment ? 'sofort' : format.date(invoice.dueDate) },
+      ...(prepaid ? [] : [{ label: 'Fällig am', value: isImmediatePayment ? 'sofort' : format.date(invoice.dueDate) }]),
       ...customerMetaFields(company, customer),
     ],
     recipient: customer,
@@ -309,7 +310,7 @@ export function prepareInvoiceDocument(invoice: Invoice, options: PDFOptions, is
     notes: documentNotes ? { heading: 'Anmerkungen', text: documentNotes } : undefined,
     payment,
     // Ohne Bankverbindung stehen die Zahlungsbedingungen als eigener Absatz.
-    texts: [template.showPaymentInformation && !payment ? paymentTerms || '' : '', template.closingText || ''],
+    texts: [prepaid || (template.showPaymentInformation && !payment ? paymentTerms || '' : ''), template.closingText || ''],
   };
 
   return { model, template, company };
