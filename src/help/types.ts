@@ -47,5 +47,5 @@ export interface HelpArticle {
   /** Ids verwandter Artikel. */
   related?: string[];
   /** Nur zeigen, wenn das Modul aktiv ist. */
-  requires?: 'jobs' | 'quotes' | 'vat' | 'courses';
+  requires?: 'jobs' | 'quotes' | 'vat' | 'courses' | 'shop';
 }

@@ -5,6 +5,7 @@ import { ersteSchritteArticles } from './articles/erste-schritte.js';
 import { kundenAngeboteArticles } from './articles/kunden-angebote.js';
 import { auftraegeKalenderArticles } from './articles/auftraege-kalender.js';
 import { kurseArticles } from './articles/kurse.js';
+import { shopArticles } from './articles/shop.js';
 import { rechnungenArticles } from './articles/rechnungen.js';
 import { mahnungenZahlungenArticles } from './articles/mahnungen-zahlungen.js';
 import { belegeAusgabenArticles } from './articles/belege-ausgaben.js';
@@ -21,6 +22,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   ...kundenAngeboteArticles,
   ...auftraegeKalenderArticles,
   ...kurseArticles,
+  ...shopArticles,
   ...rechnungenArticles,
   ...mahnungenZahlungenArticles,
   ...belegeAusgabenArticles,

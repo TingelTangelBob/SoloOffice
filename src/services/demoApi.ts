@@ -12,6 +12,8 @@ import type { ImportPlan, PlannerContext, PlannerResource } from '../../backend/
 import type { MoneyItem } from '../../backend/utils/documentMoney.js';
 import { normalizeDashboardPreferences } from '../utils/dashboardPreferences';
 import { handleDemoCourses, type DemoCourses } from './demoCourses';
+import { handleDemoNumberSeries, handleDemoShop, type DemoShop } from './demoShop';
+import type { NumberSeries } from './shopApi';
 import { demoDefaultTaxProfile, demoExtensionId, demoExtensionList, demoSeedTaxProfile, demoTaxesEnabled } from './demoFinance';
 import { addDays, canAccessDemoFinance, demoExpenseDueDates, demoLevyFromRun, demoRunRecord, validateDemoExpense, validateDemoLevy, validateDemoTaxProfile, validateDemoVatPayment } from '../../backend/shared/financeDemo.js';
 import { isRecurringExpenseDue, nextScheduleDate, occurrenceOnOrAfter } from '../../backend/shared/recurrence.js';
@@ -80,6 +82,9 @@ interface DemoState {
   vatPayments?: DemoRecord[];
   /** „Kurse & Unterricht“; entsteht mit Beispielen beim ersten Öffnen. */
   courses?: DemoCourses;
+  /** „Shop-Anbindung“; entsteht mit Beispielen beim ersten Öffnen. */
+  shop?: DemoShop;
+  numberSeries?: NumberSeries[];
   /** Importläufe mit den angelegten bzw. geänderten Datensätzen (für „Rückgängig“). */
   importRuns?: DemoRecord[];
   /** Originaldokumente übernommener Rechnungen, je Rechnungs-ID. */
@@ -2010,12 +2015,13 @@ function syncDemoInvoicePaymentStatus(state: DemoState, invoiceId: unknown): voi
   invoice.updatedAt = isoDate();
 }
 
-function nextDemoInvoiceNumber(state: DemoState, issueDate: unknown, documentType: 'invoice' | 'credit_note' = 'invoice'): string {
+function nextDemoInvoiceNumber(state: DemoState, issueDate: unknown, documentType: 'invoice' | 'credit_note' = 'invoice', seriesId?: unknown): string {
+  const series = state.numberSeries?.find(item => item.id === seriesId);
   const canonicalDate = dateOnly(issueDate || isoDate());
   const [year, month, day] = canonicalDate.split('-').map(Number);
-  const patternValue = String(documentType === 'credit_note' ? state.company.creditNoteNumberPattern || 'GS-{YYYY}-{NNN}' : state.company.invoiceNumberPattern || 'RE-{YYYY}-{NNN}');
+  const patternValue = String(series ? (documentType === 'credit_note' ? series.creditNotePattern : series.invoicePattern) : documentType === 'credit_note' ? state.company.creditNoteNumberPattern || 'GS-{YYYY}-{NNN}' : state.company.invoiceNumberPattern || 'RE-{YYYY}-{NNN}');
   const pattern = validateInvoiceNumberPattern(patternValue) ? (documentType === 'credit_note' ? 'GS-{YYYY}-{NNN}' : 'RE-{YYYY}-{NNN}') : patternValue;
-  const startNumber = Number(state.yearlyInvoiceStartNumbers.find(item => Number(item.year) === year)?.start_number || state.company.invoiceStartNumber || 1);
+  const startNumber = Number(series?.startNumber || state.yearlyInvoiceStartNumbers.find(item => Number(item.year) === year)?.start_number || state.company.invoiceStartNumber || 1);
   const reserved = new Set([
     ...state.invoices.map(invoice => String(invoice.invoiceNumber || '')),
     ...state.invoiceHistory.map(entry => String(entry.invoiceNumber || '')),
@@ -2034,11 +2040,12 @@ function resolveDemoInvoiceNumber(
   requestedValue: unknown,
   issueDate: unknown,
   documentType: 'invoice' | 'credit_note' = 'invoice',
+  seriesId?: unknown,
 ): string {
   const requested = requestedValue === undefined || requestedValue === null ? '' : String(requestedValue).trim();
   if (requested.length > 50) throw new Error('Die Rechnungsnummer darf höchstens 50 Zeichen enthalten.');
   if (/[\r\n]/.test(requested)) throw new Error('Die Rechnungsnummer darf keine Zeilenumbrüche enthalten.');
-  if (!requested) return nextDemoInvoiceNumber(state, issueDate, documentType);
+  if (!requested) return nextDemoInvoiceNumber(state, issueDate, documentType, seriesId);
 
   const reserved = new Set([
     ...state.invoices.map(invoice => String(invoice.invoiceNumber || '')),
@@ -2376,6 +2383,51 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       },
       bookFee: (cents, day, invoiceNumber) => {
         addEntry({ entryType: 'expense', entryDate: day, description: `Gebühr Rücklastschrift ${invoiceNumber}`, category: 'bank_fees', amount: cents / 100, taxRate: 0, sourceType: 'manual' } as unknown as DemoRecord);
+      },
+    }, method, parts, queryParams, data);
+    saveState(state);
+    return response as T;
+  }
+
+  const demoFail = (message: string, status = 400): never => { throw new DemoApiError(message, status, ''); };
+  if (resource === 'number-series') {
+    const response = handleDemoNumberSeries({ series: state.numberSeries ?? [], company: state.company, invoices: state.invoices, store: next => { state.numberSeries = next; }, fail: demoFail }, method, id, data);
+    saveState(state);
+    return response as T;
+  }
+  if (resource === 'shop') {
+    financeState();
+    const response = handleDemoShop({
+      shop: state.shop, today: demoDocumentDay(state), invoices: state.invoices, company: state.company, fail: demoFail,
+      enabled: state.extensions!.some(extension => extension.id === 'shop' && extension.enabled),
+      store: next => { state.shop = next; },
+      createCustomer: values => {
+        const last = Math.max(0, ...state.customers.map(item => Number(item.customerNumber)).filter(Number.isFinite));
+        const customer: DemoRecord = { ...values, id: generateUUID(), customerNumber: String(last + 1).padStart(4, '0'), isActive: true, additionalEmails: [], hourlyRates: [], materials: [], createdAt: isoDate(), updatedAt: isoDate() };
+        state.customers.push(customer);
+        return customer;
+      },
+      createDocument: (documentType, values) => {
+        const dates = demoInvoiceDates(state, values);
+        const sign = documentType === 'credit_note' ? -1 : 1;
+        const items = (values.items as DemoRecord[]).map(item => ({ ...item, id: generateUUID(), unitPrice: sign * Number(item.unitPrice) }));
+        const record: DemoRecord = {
+          ...values, ...calculateItems(items, documentType, { ...values, agreedTotal: sign * Number(values.agreedTotal) } as unknown as DemoRecord), ...dates, id: generateUUID(), documentType,
+          invoiceNumber: nextDemoInvoiceNumber(state, dates.issueDate, documentType, values.numberSeriesId), createdAt: isoDate(), updatedAt: isoDate(),
+        };
+        captureDemoInvoice(state, record);
+        state.invoices.push(record);
+        recordInvoiceHistory(state, record, 'created', null, record);
+        return record;
+      },
+      pay: (invoice, amountCents, day) => {
+        const net = Number(invoice.total) - Number(invoice.taxAmount || 0);
+        const entry = {
+          id: generateUUID(), status: 'active', createdAt: isoDate(), updatedAt: isoDate(), entryType: 'income', entryDate: day, description: `Zahlung Rechnung ${invoice.invoiceNumber}`, category: 'operating_income',
+          amount: amountCents / 100, taxRate: net > 0 ? Number(invoice.taxAmount || 0) / net * 100 : 0, notes: 'Aus dem Shop', sourceType: 'invoice_payment', sourceId: invoice.id,
+        } as unknown as DemoRecord;
+        state.euerEntries.push(entry);
+        syncDemoInvoicePaymentStatus(state, invoice.id as string);
       },
     }, method, parts, queryParams, data);
     saveState(state);
@@ -4223,7 +4275,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     }
   }
 
-  type DemoCollectionKey = Exclude<keyof DemoState, 'company' | 'workspaceSetup' | 'seedProfile' | 'seedVersion' | 'seededAt' | 'touched' | 'financeSeedVersion' | 'importRuns' | 'invoiceOriginals' | 'extensions' | 'taxProfiles' | 'recurringExpenses' | 'recurringExpenseRuns' | 'levyPayments' | 'vatPayments' | 'courses' | 'euerForecasts' | 'euerAllowanceSeries' | 'incomeTaxItems'>;
+  type DemoCollectionKey = Exclude<keyof DemoState, 'company' | 'workspaceSetup' | 'seedProfile' | 'seedVersion' | 'seededAt' | 'touched' | 'financeSeedVersion' | 'importRuns' | 'invoiceOriginals' | 'extensions' | 'taxProfiles' | 'recurringExpenses' | 'recurringExpenseRuns' | 'levyPayments' | 'vatPayments' | 'courses' | 'shop' | 'numberSeries' | 'euerForecasts' | 'euerAllowanceSeries' | 'incomeTaxItems'>;
   const resourceMap: Record<string, DemoCollectionKey> = {
     customers: 'customers', invoices: 'invoices', quotes: 'quotes', jobs: 'jobs',
     'material-templates': 'materialTemplates', 'hourly-rates': 'hourlyRates',
@@ -4315,7 +4367,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       if (sourceQuote && sourceQuote.customerId !== data.customerId) throw new Error('Das Angebot gehört zu einem anderen Kunden.');
       const dates = demoInvoiceDates(state, data);
       Object.assign(record, dates);
-      record.invoiceNumber = resolveDemoInvoiceNumber(state, data.invoiceNumber, dates.issueDate);
+      record.invoiceNumber = resolveDemoInvoiceNumber(state, data.invoiceNumber, dates.issueDate, 'invoice', data.numberSeriesId);
       record.documentType = 'invoice';
       captureDemoInvoice(state, record);
       if (sourceQuote) {
