@@ -117,6 +117,10 @@ export {
 
 export { leseKennzahlen } from './bpKennzahlen.js';
 
+// ---------------------------------------------------------------- Löschliste nach Vertragsende (SO-116)
+
+export { listeLoeschungen, loescheWorkspace } from './contractDeletion.js';
+
 // ---------------------------------------------------------------- Workspace anlegen (Vertrag Abschnitt 4)
 
 export class AnlageFehler extends Error {

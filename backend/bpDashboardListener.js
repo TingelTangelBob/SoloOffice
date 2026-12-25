@@ -113,6 +113,14 @@ export function pruefeWorkspaceAnlage(body) {
   return { accountId: body.accountId.toLowerCase(), reason, akteur: body.akteur.trim(), vorgangId: body.vorgangId ? body.vorgangId.toLowerCase() : null };
 }
 
+export function pruefeLoeschung(body) {
+  if (!nurSchluessel(body, ['vorgangId', 'name', 'akteur'])) return null;
+  if (!isUuid(body.vorgangId) || !akteurGueltig(body.akteur) || typeof body.name !== 'string') return null;
+  const name = body.name.trim();
+  if (!name || name.length > 255) return null;
+  return { vorgangId: body.vorgangId.toLowerCase(), name, akteur: body.akteur.trim() };
+}
+
 /**
  * @param {{ leseHash: Buffer, adminHash?: Buffer | null, dienst?: typeof standardDienst, limit?: number }} optionen
  */
@@ -243,6 +251,25 @@ export function createBpDashboardApp({ leseHash, adminHash = null, dienst = stan
         return res.json(await dienst.listeWorkspaces());
       } catch (error) {
         return next(error);
+      }
+    });
+
+    // Löschliste nach Vertragsende (SO-116). Gelöscht wird nur einzeln und mit Namen.
+    router.get('/loeschungen', administration, async (_req, res, next) => {
+      try {
+        return res.json(await dienst.listeLoeschungen());
+      } catch (error) {
+        return next(error);
+      }
+    });
+
+    router.post('/loeschungen/:id', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      const eingabe = pruefeLoeschung(req.body);
+      if (!isUuid(req.params.id) || !eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.loescheWorkspace({ workspaceId: req.params.id.toLowerCase(), ...eingabe }));
+      } catch (error) {
+        return dienstFehler(res, error, next);
       }
     });
 

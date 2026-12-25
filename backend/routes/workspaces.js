@@ -17,15 +17,11 @@ import { systemMails } from '../services/emailTemplates.js';
 import logger from '../utils/logger.js';
 import { clearWorkspaceBusinessData } from '../services/workspaceData.js';
 import { BillingError, createBillingService } from '../services/billing.js';
-import { deleteWorkspaceData } from '../services/workspaceDeletion.js';
+import { deleteWorkspaceData, removeWorkspaceBackupFiles } from '../services/workspaceDeletion.js';
 import { assertWorkspaceCapacity, getWorkspaceCapacity, WorkspaceLimitError, WorkspaceSelfServiceError, workspaceSelfServiceAllowed } from '../services/workspaceQuota.js';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const router = express.Router();
 const billing = createBillingService();
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 router.get('/limits', async (req, res) => {
   const capacity = await getWorkspaceCapacity(pool);
@@ -45,21 +41,6 @@ async function verifyDestructiveAction(req, res) {
     return false;
   }
   return true;
-}
-
-async function removeWorkspaceBackupFiles(workspaceId) {
-  const backupDir = path.join(__dirname, '../../backups');
-  let filenames;
-  try {
-    filenames = await fs.readdir(backupDir);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  const prefixes = [`backup_${workspaceId}_`, `vollbackup_${workspaceId}_`];
-  await Promise.all(filenames
-    .filter(filename => prefixes.some(prefix => filename.startsWith(prefix)))
-    .map(filename => fs.unlink(path.join(backupDir, filename))));
 }
 
 function publicAppUrl(req) {

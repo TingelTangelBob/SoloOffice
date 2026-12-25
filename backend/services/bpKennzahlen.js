@@ -1,5 +1,7 @@
 import { pool } from '../database.js';
+import { EXPORT_DAYS } from '../utils/billingConfig.js';
 import logger from '../utils/logger.js';
+import { RUNNING } from './billingRules.js';
 import { withOperatorScope } from './supportTickets.js';
 
 /**
@@ -124,6 +126,15 @@ export const ABSCHNITTE = [
       MIN(created_at) FILTER (WHERE status='offen') AS offen_seit
       FROM beta_requests`,
   },
+  {
+    key: 'loeschungen',
+    bereich: 'Löschliste',
+    params: now => [ago(now, EXPORT_DAYS * DAY_MS), [...RUNNING]],
+    sql: `SELECT COUNT(*)::int AS faellig, MIN(GREATEST(b.locked_at, w.suspended_at)) + INTERVAL '30 days' AS faellig_seit
+      FROM workspace_billing b JOIN workspaces w ON w.id = b.workspace_id
+      WHERE b.locked_at <= $1 AND w.suspended_at <= $1 AND b.checkout_session_id IS NULL
+        AND (b.status IS NULL OR NOT (b.status = ANY($2::text[])))`,
+  },
 ];
 
 /**
@@ -184,6 +195,12 @@ export function assembleKennzahlen({ data, failed, umgebung, version, now }) {
   if (beta && toInt(beta.offen) > 0) {
     const n = toInt(beta.offen);
     warnungen.push(warnung('beta_anfragen_offen', 'info', `${anzahl(n, 'Beta-Anfrage ist', 'Beta-Anfragen sind')} noch nicht entschieden.`, { seit: beta.offen_seit }));
+  }
+
+  const loeschungen = row('loeschungen');
+  if (loeschungen && toInt(loeschungen.faellig) > 0) {
+    const n = toInt(loeschungen.faellig);
+    warnungen.push(warnung('loeschung_faellig', 'warnung', `${anzahl(n, 'Arbeitsbereich ist', 'Arbeitsbereiche sind')} nach Vertragsende zu löschen.`, { seit: loeschungen.faellig_seit }));
   }
 
   warnungen.sort((a, b) => STUFEN[a.stufe] - STUFEN[b.stufe]);

@@ -31,6 +31,9 @@ export const BILLING_LOCK_REASON = 'Abrechnung: kein bezahltes Abo';
 export const TRIAL_DAYS = 30;
 /** AGB 4.5: Lesemodus frühestens 14 Tage nach Fälligkeit. */
 export const GRACE_DAYS = 14;
+/** AGB 9.4: nach Vertragsende 30 Tage Lesemodus, danach Löschung innerhalb von weiteren 30 Tagen. */
+export const EXPORT_DAYS = 30;
+export const DELETION_DAYS = 30;
 
 const PLANS = [
   { id: 'solo', name: 'Solo', description: 'Für eine Person.', priceCents: 600, maxMembers: 1, priceVariable: 'STRIPE_PRICE_SOLO' },
