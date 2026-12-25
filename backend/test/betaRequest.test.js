@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import express from 'express';
 import { createBetaRequestRouter, validateBetaRequestInput } from '../routes/betaRequest.js';
 import {
@@ -177,5 +178,8 @@ test('Schlüssel der Mengenbegrenzung enthält keine IP-Adresse', async () => {
   assert.match(key, /^[0-9a-f]{32}$/);
   assert.equal(key, anonymousIpKey('203.0.113.9'));
   assert.notEqual(key, anonymousIpKey('203.0.113.10'));
-  assert.ok(!key.includes('203'));
+  // Das Hex-Format oben schließt die IP im Klartext aus. Einzelne Ziffernfolgen wie
+  // „203“ kommen im zufälligen Schlüssel zufällig vor und taugen nicht als Prüfung.
+  // Ein Hash ohne Geheimnis ließe sich durch Ausprobieren aller IPs zurückrechnen.
+  assert.notEqual(key, createHash('sha256').update('203.0.113.9').digest('hex').slice(0, 32));
 });
