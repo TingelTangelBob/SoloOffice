@@ -59,16 +59,22 @@ export function freeReminderStage({ until, beta }, now = new Date()) {
   return freeReminderDays(beta).filter(days => daysLeft <= days).length;
 }
 
+/** Neben dem Tarif können Zusatzfunktionen im Abo stehen, die Reihenfolge ist nicht zugesichert. */
+export function planItem(subscription, plans) {
+  const items = subscription.items?.data || [];
+  return items.find(item => plans.some(plan => plan.stripePriceId === idOf(item.price))) || items[0];
+}
+
 /** Maßgebliches Abo: das laufende, sonst das zuletzt beendete. Nie bezahlte Versuche zählen nicht. */
 export function pickSubscription(subscriptions, plans) {
   const prices = new Set(plans.map(plan => plan.stripePriceId));
-  const own = subscriptions.filter(item => (RUNNING.has(item.status) || item.status === 'canceled') && prices.has(idOf(item.items?.data?.[0]?.price)));
+  const own = subscriptions.filter(item => (RUNNING.has(item.status) || item.status === 'canceled') && prices.has(idOf(planItem(item, plans)?.price)));
   own.sort((left, right) => Number(RUNNING.has(right.status)) - Number(RUNNING.has(left.status)) || Number(right.created) - Number(left.created));
   return own[0] || null;
 }
 
 export function subscriptionState(subscription, plans) {
-  const item = subscription.items.data[0];
+  const item = planItem(subscription, plans);
   const invoice = typeof subscription.latest_invoice === 'object' ? subscription.latest_invoice : null;
   const coupon = (subscription.discount || subscription.discounts?.find?.(entry => typeof entry === 'object'))?.coupon;
   const due = fromUnix(invoice?.due_date) || fromUnix(invoice?.created) || fromUnix(subscription.current_period_start);

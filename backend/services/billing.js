@@ -4,7 +4,7 @@ import { pool } from '../database.js';
 import { BETA_DISCOUNT_PERCENT, BILLING_LOCK_REASON, GRACE_DAYS, billingConfiguration } from '../utils/billingConfig.js';
 import logger from '../utils/logger.js';
 import { publicAppBaseUrl } from '../utils/publicAppUrl.js';
-import { RUNNING, UNPAID, accessFor, betaDiscountOpen, freeReminderStage, freeUntil, fromUnix, idOf, isBetaCoupon, pendingDowngrade, pickSubscription, subscriptionState } from './billingRules.js';
+import { RUNNING, UNPAID, accessFor, betaDiscountOpen, freeReminderStage, freeUntil, fromUnix, idOf, isBetaCoupon, pendingDowngrade, pickSubscription, planItem, subscriptionState } from './billingRules.js';
 import { sendAccountEmail } from './emailService.js';
 import { systemMails } from './emailTemplates.js';
 import { StripeError, createStripeClient } from './stripeClient.js';
@@ -64,8 +64,8 @@ const audit = (client, workspaceId, operation, previous, next, reason) => client
   [operation, workspaceId, previous, next, reason],
 );
 
-export function createBillingService({ env = process.env, db = pool, send = sendAccountEmail, client: injected, now = () => new Date() } = {}) {
-  const config = billingConfiguration(env);
+export function createBillingService({ env = process.env, db = pool, send = sendAccountEmail, client: injected, now = () => new Date(), catalog = undefined } = {}) {
+  const config = billingConfiguration(env, catalog);
   const stripe = injected || (config.enabled ? createStripeClient(config) : null);
   const planById = id => config.plans.find(plan => plan.id === id) || null;
   const betaUntil = freeUntil({ joinedBeforeStart: true, startsAt: config.startsAt });
@@ -77,6 +77,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
     if (row.livemode === config.livemode) return row;
     if (row.livemode) throw new BillingError(503, 'BILLING_MODE_MISMATCH', 'Die Live-Abrechnung ist derzeit nicht verfügbar. Bitte wenden Sie sich an den Support.');
     await releaseLock(client, workspaceId, 'Wechsel zwischen Test- und Livebetrieb');
+    await client.query("DELETE FROM workspace_extension_entitlements WHERE workspace_id = $1 AND source = 'stripe'", [workspaceId]);
     return (await client.query(`
       UPDATE workspace_billing SET livemode = $2, free_reminder_stage = 0, stripe_customer_id = NULL, stripe_subscription_id = NULL, checkout_session_id = NULL, plan_id = NULL,
         status = NULL, ended_unpaid = FALSE, ended_at = NULL, current_period_end = NULL, cancel_at_period_end = FALSE, discount_percent = 0, discount_forfeited_at = NULL,
@@ -178,7 +179,31 @@ export function createBillingService({ env = process.env, db = pool, send = send
       WHERE workspace_id = $1 RETURNING *`, [row.workspace_id, state.subscriptionId, state.planId, state.status, state.endedUnpaid, state.currentPeriodEnd,
       state.cancelAtPeriodEnd, state.discountPercent, graceUntil, state.status === 'canceled' && discounted, state.endedAt,
       pending?.fromPlanId ?? null, pending?.effectiveAt ?? null])).rows[0];
+    await syncAddons(client, row.workspace_id, subscription, state);
     return applyAccess(client, next, mails, { paymentFailed: unpaid && !sameFailure ? graceUntil : null });
+  }
+
+  /**
+   * Zusatzfunktionen aus dem Abo übernehmen. Steht eine nicht mehr darin, gilt sie bis
+   * zum Ende des bezahlten Zeitraums, mit dem Abo endet sie sofort. Ist der Preis einer
+   * Zusatzfunktion nicht hinterlegt, bleibt ihr Stand unverändert.
+   */
+  async function syncAddons(client, workspaceId, subscription, state) {
+    const known = config.addons.map(addon => addon.id);
+    if (!known.length) return;
+    const running = RUNNING.has(state.status);
+    const prices = new Set(running ? subscription.items.data.map(item => idOf(item.price)) : []);
+    const booked = config.addons.filter(addon => prices.has(addon.stripePriceId)).map(addon => addon.id);
+    if (booked.length) {
+      await client.query(`
+        INSERT INTO workspace_extension_entitlements (workspace_id, extension_id, source) SELECT $1, id, 'stripe' FROM UNNEST($2::text[]) AS id
+        ON CONFLICT (workspace_id, extension_id, source) DO UPDATE SET ends_at = NULL, updated_at = NOW() WHERE workspace_extension_entitlements.ends_at IS NOT NULL`, [workspaceId, booked]);
+    }
+    const end = running ? state.currentPeriodEnd : state.endedAt || now();
+    await client.query(`
+      UPDATE workspace_extension_entitlements SET ends_at = $4, updated_at = NOW()
+      WHERE workspace_id = $1 AND source = 'stripe' AND extension_id = ANY($2::text[]) AND NOT (extension_id = ANY($3::text[]))
+        AND (ends_at IS NULL OR ends_at > $4)`, [workspaceId, known, booked, end]);
   }
 
   /**
@@ -267,13 +292,13 @@ export function createBillingService({ env = process.env, db = pool, send = send
     }
   }
 
-  /** Der Preis bei Stripe muss dem angezeigten entsprechen, sonst wird nicht gebucht. */
+  /** Der Preis bei Stripe (Tarif oder Zusatzfunktion) muss dem angezeigten entsprechen, sonst wird nicht gebucht. */
   async function assertPrice(plan) {
     const price = await stripe.get(`/prices/${encodeURIComponent(plan.stripePriceId)}`);
     if (price.active !== true || price.unit_amount !== plan.priceCents || price.currency !== 'eur' || price.recurring?.interval !== 'month' || price.recurring?.interval_count !== 1
       || price.tax_behavior === 'inclusive') {
       logger.error('Stripe-Preis passt nicht zum Tarif', { planId: plan.id });
-      throw new BillingError(503, 'PLAN_UNAVAILABLE', 'Dieser Tarif ist gerade nicht buchbar. Bitte wenden Sie sich an den Support.');
+      throw new BillingError(503, 'PLAN_UNAVAILABLE', `${plan.name} ist gerade nicht buchbar. Bitte wenden Sie sich an den Support.`);
     }
   }
 
@@ -283,9 +308,77 @@ export function createBillingService({ env = process.env, db = pool, send = send
     return plan;
   };
 
+  const requireAddon = extensionId => {
+    const addon = config.addons.find(entry => entry.id === extensionId);
+    if (!addon) throw new BillingError(404, 'ADDON_UNAVAILABLE', 'Diese Zusatzfunktion ist derzeit nicht buchbar.');
+    return addon;
+  };
+
   return {
     config,
     syncWorkspace,
+
+    /** Abostand für die Freischaltung von Zusatzfunktionen; liest nur, ohne Stripe zu fragen. */
+    async addonState(workspaceId) {
+      if (!config.enabled) return { billingEnabled: false };
+      const row = (await db.query('SELECT * FROM workspace_billing WHERE workspace_id = $1 AND livemode = $2', [workspaceId, config.livemode])).rows[0] || { workspace_id: workspaceId };
+      const running = RUNNING.has(row.status);
+      const free = running ? null : await freePeriod(db, workspaceId);
+      return {
+        billingEnabled: true,
+        free: !running && accessOf(row, free) === 'active',
+        freeUntil: free?.until || null,
+        canBook: row.status === 'active' && !row.cancel_at_period_end,
+        bookableIds: config.addons.map(addon => addon.id),
+        discountPercent: running ? row.discount_percent : (await discountOpen(db, row)) ? BETA_DISCOUNT_PERCENT : 0,
+      };
+    },
+
+    /**
+     * Zusatzfunktion zum laufenden Abo buchen: sofort nutzbar, der angebrochene Monat wird
+     * anteilig berechnet. Ist sie gekündigt, aber noch bezahlt, läuft sie ohne neue Zahlung weiter.
+     */
+    async bookAddon(workspaceId, extensionId) {
+      const addon = requireAddon(extensionId);
+      await assertPrice(addon);
+      const outcome = await withRow(workspaceId, async (client, current, mails) => {
+        const row = await syncLocked(client, current, mails);
+        if (row.status !== 'active' || row.cancel_at_period_end) return { error: [409, 'ADDON_NEEDS_PLAN', 'Zusatzfunktionen lassen sich zu einem laufenden, bezahlten Tarif buchen. Den Tarif wählen Sie unter Tarif & Abrechnung.'] };
+        const path = `/subscriptions/${row.stripe_subscription_id}`;
+        const subscription = await stripe.get(path);
+        if (subscription.items.data.some(item => idOf(item.price) === addon.stripePriceId)) return {};
+        const paidUntil = (await client.query("SELECT ends_at FROM workspace_extension_entitlements WHERE workspace_id = $1 AND extension_id = $2 AND source = 'stripe' AND ends_at > $3", [workspaceId, addon.id, now()])).rows[0];
+        // Mit `pending_if_incomplete` nimmt Stripe keinen Steuersatz je Position an. Er steht
+        // deshalb am Abo und gilt für jede Position ohne eigenen Satz.
+        if (!config.automaticTax && !(subscription.default_tax_rates || []).some(rate => idOf(rate) === config.taxRate)) {
+          await stripe.post(path, { default_tax_rates: [config.taxRate] });
+        }
+        const updated = await stripe.post(path, {
+          items: [{ price: addon.stripePriceId }],
+          ...(paidUntil ? { proration_behavior: 'none' } : { proration_behavior: 'always_invoice', payment_behavior: 'pending_if_incomplete' }),
+        });
+        if (updated.pending_update) return { error: [402, 'ADDON_UNPAID', 'Die Zahlung hat nicht geklappt, es wurde nichts gebucht. Bitte prüfen Sie Ihre Zahlungsart unter Tarif & Abrechnung.'] };
+        await syncLocked(client, row, mails);
+        return {};
+      });
+      if (outcome.error) throw new BillingError(...outcome.error);
+      return { extensionId: addon.id };
+    },
+
+    /** Kündigung zum Ende des bezahlten Zeitraums, ohne Erstattung. */
+    async cancelAddon(workspaceId, extensionId) {
+      const addon = requireAddon(extensionId);
+      return withRow(workspaceId, async (client, row, mails) => {
+        if (!row.stripe_subscription_id) throw new BillingError(409, 'ADDON_NOT_BOOKED', 'Diese Zusatzfunktion ist nicht gebucht.');
+        const path = `/subscriptions/${row.stripe_subscription_id}`;
+        const item = (await stripe.get(path)).items.data.find(entry => idOf(entry.price) === addon.stripePriceId);
+        if (item) await stripe.post(path, { items: [{ id: item.id, deleted: true }], proration_behavior: 'none' });
+        await syncLocked(client, row, mails);
+        const entitlement = (await client.query("SELECT ends_at FROM workspace_extension_entitlements WHERE workspace_id = $1 AND extension_id = $2 AND source = 'stripe'", [workspaceId, addon.id])).rows[0];
+        if (!entitlement) throw new BillingError(409, 'ADDON_NOT_BOOKED', 'Diese Zusatzfunktion ist nicht gebucht.');
+        return { extensionId: addon.id, endsAt: entitlement.ends_at };
+      });
+    },
 
     async overview(workspaceId, user = {}) {
       return withRow(workspaceId, async (client, current, mails) => {
@@ -415,7 +508,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
         const paid = paidPlanOf(row);
         if (row.plan_id === plan.id) return pending ? { effectiveAt: pending.effectiveAt } : {};
         const subscription = await stripe.get(`/subscriptions/${row.stripe_subscription_id}`);
-        const item = { id: subscription.items.data[0].id, price: plan.stripePriceId };
+        const item = { id: planItem(subscription, config.plans).id, price: plan.stripePriceId };
         const remember = (from, at) => client.query(
           'UPDATE workspace_billing SET downgrade_from_plan_id = $2, downgrade_effective_at = $3, updated_at = NOW() WHERE workspace_id = $1 RETURNING *', [workspaceId, from, at],
         ).then(result => result.rows[0]);
@@ -451,7 +544,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
       return {
         payments: (invoices.data || []).filter(invoice => !['draft', 'void'].includes(invoice.status)).map(invoice => ({
           id: invoice.number || invoice.id,
-          planName: config.plans.find(plan => invoice.lines?.data?.some(line => idOf(line.price) === plan.stripePriceId))?.name || null,
+          planName: [...config.plans, ...config.addons].find(plan => invoice.lines?.data?.some(line => idOf(line.price) === plan.stripePriceId))?.name || null,
           amountCents: invoice.total,
           currency: invoice.currency,
           status: invoice.status,

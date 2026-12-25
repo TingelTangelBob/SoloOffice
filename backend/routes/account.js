@@ -192,6 +192,19 @@ export function createAccountRouter({
     }
   });
 
+  // Zusatzfunktionen buchen und kündigen (SO-110), nur bei Abrechnung in der Fachapp.
+  const changeAddon = action => async (req, res, next) => {
+    if (!PLAN_ID_PATTERN.test(req.params.id)) return res.status(400).json({ error: 'Bitte eine Zusatzfunktion auswählen.', code: 'ADDON_INVALID' });
+    if (!req.localBilling) return res.status(409).json({ error: 'Zusatzfunktionen sind für dieses Konto noch nicht buchbar. Bitte wenden Sie sich an den Support.', code: 'ADDON_NOT_AVAILABLE' });
+    try {
+      return res.json(await billing[action](req.auth.workspaceId, req.params.id));
+    } catch (error) {
+      return handleError(res, error, next);
+    }
+  };
+  router.post('/extensions/:id', changeAddon('bookAddon'));
+  router.delete('/extensions/:id', changeAddon('cancelAddon'));
+
   router.post('/portal', async (req, res, next) => {
     try {
       const redirect = mapRedirectResponse(await call('billing/portal', req), env);

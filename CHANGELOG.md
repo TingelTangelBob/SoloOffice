@@ -6,6 +6,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Erweiterungen: Neue Erweiterungen lassen sich jetzt als eigene Bausteine ergänzen, mit Menüpunkt, Seite und Schalter. Im gehosteten Angebot können Zusatzfunktionen künftig einzeln zum Tarif gebucht und zum Monatsende gekündigt werden, auf dem eigenen Server sind sie ohne Buchung nutzbar. Noch gibt es keine kostenpflichtige Zusatzfunktion. Migration 080 läuft beim Start automatisch (SO-110).
 - Stripe-Import: Die Knöpfe im Importdialog sehen wieder aus wie in den übrigen Dialogen.
 - EÜR starten: Auf dem Smartphone sind „Geldtransit (Stripe)“ und die Begründung dazu vollständig zu lesen.
 - Zusammenfassende Meldung: Auf dem Smartphone ist die Summe ohne seitliches Schieben zu sehen.

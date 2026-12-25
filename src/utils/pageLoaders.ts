@@ -1,3 +1,5 @@
+import { extensionPageLoaders } from '../extensions/registry';
+
 /**
  * Jede Seite wird über ihren Lader geholt. Dieselben Lader dienen dem Vorladen:
  * Nach dem Start holt der Browser im Leerlauf alle Seitenpakete, beim Zeigen
@@ -25,7 +27,6 @@ export const pageLoaders = {
   TaxOverview: () => import('../components/TaxOverview').then(({ TaxOverview: page }) => ({ default: page })),
   EuerManagement: () => import('../components/EuerManagement').then(({ EuerManagement: page }) => ({ default: page })),
   EuerStartWizard: () => import('../components/EuerStartWizard').then(({ EuerStartWizard: page }) => ({ default: page })),
-  VatOverview: () => import('../components/VatOverview').then(({ VatOverview: page }) => ({ default: page })),
   RecurringExpensesManagement: () => import('../components/RecurringExpensesManagement').then(({ RecurringExpensesManagement: page }) => ({ default: page })),
   FixedAssetManagement: () => import('../components/FixedAssetManagement').then(({ FixedAssetManagement: page }) => ({ default: page })),
   DocumentsManagement: () => import('../components/DocumentsManagement').then(({ DocumentsManagement: page }) => ({ default: page })),
@@ -47,7 +48,6 @@ const pageToLoader: Record<string, keyof typeof pageLoaders> = {
   'tax-overview': 'TaxOverview',
   euer: 'EuerManagement',
   'euer-start': 'EuerStartWizard',
-  vat: 'VatOverview',
   'fixed-costs': 'RecurringExpensesManagement',
   'fixed-assets': 'FixedAssetManagement',
   documents: 'DocumentsManagement',
@@ -74,18 +74,19 @@ const skipIdlePreload = new Set<keyof typeof pageLoaders>(['TemplatesManagement'
 // Ein Lader läuft nur einmal; danach liegt das Modul im Browser-Cache.
 const started = new Set<string>();
 
-function run(name: keyof typeof pageLoaders) {
+function run(name: string, load: () => Promise<unknown>) {
   if (started.has(name)) return;
   started.add(name);
   // Vorladen ist reine Optimierung: Scheitert es (etwa offline), holt der
   // spätere Seitenwechsel das Paket selbst und zeigt dort den Fehler.
-  void pageLoaders[name]().catch(() => started.delete(name));
+  void load().catch(() => started.delete(name));
 }
 
 /** Holt das Paket einer Seite, sobald der Nutzer sie anzielt (Hover, Fokus, Tippen). */
 export function preloadPage(page: string): void {
   const name = pageToLoader[page];
-  if (name) run(name);
+  if (name) run(name, pageLoaders[name]);
+  else if (Object.hasOwn(extensionPageLoaders, page)) run(`extension:${page}`, extensionPageLoaders[page]);
 }
 
 /**
@@ -96,7 +97,10 @@ export function preloadPage(page: string): void {
 export function preloadAllPages(): () => void {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   if (connection?.saveData) return () => {};
-  const queue = (Object.keys(pageLoaders) as Array<keyof typeof pageLoaders>).filter(name => !started.has(name) && !skipIdlePreload.has(name));
+  const queue: Array<[string, () => Promise<unknown>]> = [
+    ...(Object.keys(pageLoaders) as Array<keyof typeof pageLoaders>).filter(name => !skipIdlePreload.has(name)).map((name): [string, () => Promise<unknown>] => [name, pageLoaders[name]]),
+    ...Object.entries(extensionPageLoaders).map(([page, load]): [string, () => Promise<unknown>] => [`extension:${page}`, load]),
+  ].filter(([name]) => !started.has(name));
   let cancelled = false;
   let handle: number | undefined;
   const schedule = typeof window.requestIdleCallback === 'function'
@@ -104,9 +108,9 @@ export function preloadAllPages(): () => void {
     : (cb: () => void) => window.setTimeout(cb, 200);
   const next = () => {
     if (cancelled) return;
-    const name = queue.shift();
-    if (!name) return;
-    run(name);
+    const entry = queue.shift();
+    if (!entry) return;
+    run(...entry);
     handle = schedule(next) as number;
   };
   handle = schedule(next) as number;

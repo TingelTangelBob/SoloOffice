@@ -332,7 +332,7 @@ export function Settings({ initialTab = 'general', settingsTab, section, embedde
           ) : (
             <div className="settings-area-body">
               {activeArea === 'system' && <SystemArea isDemoMode={isDemoMode} onNavigate={navigateTo} />}
-              {activeArea === 'extensions' && <ExtensionsSettings />}
+              {activeArea === 'extensions' && <ExtensionsSettings onNavigate={navigateTo} />}
               {activeArea === 'taxes' && <TaxProfileSettings onNavigate={onNavigate} />}
               {activeArea === 'taxes' && <IncomeSourcesSettings />}
               {activeArea === 'account' && <ProfileManagement embedded />}

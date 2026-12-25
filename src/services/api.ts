@@ -285,6 +285,16 @@ class ApiService {
     return this.request<{ planId: string; effectiveAt?: string | null }>('/account/plan', { method: 'POST', body: JSON.stringify({ planId }) });
   }
 
+  /** Zusatzfunktion zum laufenden Tarif buchen. */
+  async bookExtension(id: string): Promise<{ extensionId: string }> {
+    return this.request<{ extensionId: string }>(`/account/extensions/${encodeURIComponent(id)}`, { method: 'POST', body: '{}' });
+  }
+
+  /** Kündigung zum Ende des bezahlten Zeitraums (`endsAt`). */
+  async cancelExtension(id: string): Promise<{ extensionId: string; endsAt: string | null }> {
+    return this.request<{ extensionId: string; endsAt: string | null }>(`/account/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
   async createReferralLink(): Promise<{ url: string; createdAt: string | null }> {
     return this.request<{ url: string; createdAt: string | null }>('/account/referrals', { method: 'POST', body: '{}' });
   }
