@@ -12,6 +12,7 @@ weiter „Abrechnung folgt“. Ein Abo gehört zu genau einem Workspace.
 | Höherer Tarif | sofort, anteilige Abbuchung. Schlägt sie fehl, bleibt der alte Tarif |
 | Niedrigerer Tarif | zum Ende des bezahlten Zeitraums, nur bei passender Nutzerzahl (SO-98). Bei Stripe steht sofort der neue Preis für die nächste Rechnung, in der App gelten Name und Grenzen des bisherigen Tarifs bis dahin weiter (`downgrade_from_plan_id`, `downgrade_effective_at`). Bis dahin lässt sich der Wechsel ohne Nachberechnung zurücknehmen, neue Mitglieder über die Grenze des kleineren Tarifs sind gesperrt. Bewusst kein Zeitplan (Subscription Schedule) bei Stripe: Der würde die Kündigung im Kundenportal sperren |
 | Ohne Abo | Vor `HOSTED_START_AT` unbegrenzt kostenlos. Danach: Beta-Teilnehmer bis drei Monate nach dem Start (Ende des Rabattfensters), neue Workspaces 30 Tage ab Anlage. Erinnerung 21 und 7 Tage (Beta) bzw. 7 und 1 Tag (Testphase) vorher, danach Lesemodus mit Mail. Eine Buchung gibt sofort frei |
+| Zusatzfunktionen | einzeln zum laufenden Tarif, sofort nutzbar, angebrochener Monat anteilig. Kündigung zum Ende des bezahlten Zeitraums, danach nur noch Ansehen. Der Beta-Rabatt hängt am Abo und gilt auch für sie. In der kostenlosen Zeit frei. Siehe [`erweiterungen.md`](erweiterungen.md) |
 | Zahlungsausfall | Mail an den Kunden, 14 Tage nach Fälligkeit Lesemodus, nach Zahlung automatisch frei |
 | Kündigung | im Kundenportal zum Monatsende. Danach gilt die kostenlose Zeit wie ohne Abo, ist sie vorbei, der Lesemodus |
 | Löschen | erst nach bestätigter Kündigung. Die App schließt offene Checkout-Links und blockiert die Löschung bei noch ungeklärter Zahlung |
@@ -69,6 +70,9 @@ liegt im landingpage-Repo auf dem Branch `start/so-92-testphase`.
 
 ## Offen
 
+- Vor der ersten Zusatzfunktion: AGB um Buchung, Preis und Kündigung ergänzen, den Beta-Rabatt
+  auf Zusatzfunktionen entscheiden und den Ablauf einmal gegen die Stripe-Sandbox prüfen.
+  Bisher läuft er nur gegen das Stripe-Doppel der Tests.
 - Ein Abo deckt genau einen Workspace ab. Beim Zusammenführen der Website zum Start
   die Angaben für Team, die Rabattbedingungen und die Freischaltung abgleichen.
 - Der Starttermin steuert die Fristen. Bei vollständiger Live-Konfiguration sind

@@ -20,6 +20,7 @@ import { quoteStatusAfterJobConversion, quoteToJobData, quoteToJobProblem } from
 import { toJobDayValue } from '../utils/invoicePeriod';
 import { calendarToday } from '../../backend/shared/calendarToday.js';
 import { invoiceDueDate, quoteValidUntil } from '../../backend/shared/documentDates.js';
+import { getExtensionDefinition } from '../../backend/shared/extensions.js';
 import type { ForecastResult, LevyPayment, RecurringExpense, RecurringExpenseRun, TaxProfile, WorkspaceExtension } from '../types/finance';
 import { buildForecast } from '../../backend/shared/forecast/index.js';
 import { euerAttributionYear, paymentDueDate, vatPeriodKeyFor } from '../../backend/shared/vat/periods.js';
@@ -2332,16 +2333,18 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
   if (resource === 'extensions') {
     financeState();
     if (method === 'GET' && !id) {
-      const taxExtension = state.extensions!.find(extension => extension.id === 'taxes');
-      const legacyExtensions = demoExtensionList({
-        taxesAcceptedAt: taxExtension?.acceptedAt,
+      const stored = new Map(state.extensions!.map(extension => [extension.id, extension]));
+      const catalog = demoExtensionList({
+        taxesAcceptedAt: stored.get('taxes')?.acceptedAt,
         jobTrackingEnabled: state.company.jobTrackingEnabled,
         quotesEnabled: state.company.quotesEnabled,
         reportingEnabled: state.company.reportingEnabled,
       });
-      state.extensions = legacyExtensions.map(extension => extension.id === 'taxes' && taxExtension
-        ? { ...extension, enabled: taxExtension.enabled, acceptedAt: taxExtension.acceptedAt }
-        : extension);
+      // Bisherige Module folgen den Firmendaten, alle anderen dem gemerkten Schalter.
+      state.extensions = catalog.map(extension => {
+        const previous = extension.legacyCompanyField ? undefined : stored.get(extension.id);
+        return previous ? { ...extension, enabled: previous.enabled, acceptedAt: previous.acceptedAt } : extension;
+      });
       return state.extensions as unknown as T;
     }
     if (method === 'PUT' && id) {
@@ -2352,13 +2355,14 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
       }
       const current = state.extensions!.find(extension => extension.id === extensionId);
       if (!current) throw new Error('Erweiterung nicht gefunden.');
-      if (extensionId === 'taxes' && data.enabled && !current.acceptedAt && data.acceptDisclaimer !== true) {
-        throw new Error('Bitte bestätigen Sie zuerst den Hinweis zur Steuerschätzung.');
+      const requiresConsent = getExtensionDefinition(extensionId)?.requiresConsent === true;
+      if (requiresConsent && data.enabled && !current.acceptedAt && data.acceptDisclaimer !== true) {
+        throw new Error('Bitte bestätigen Sie zuerst den Hinweis zu dieser Erweiterung.');
       }
-      const acceptedAt = extensionId === 'taxes' && data.enabled && !current.acceptedAt ? new Date().toISOString() : current.acceptedAt;
+      const acceptedAt = requiresConsent && data.enabled && !current.acceptedAt ? new Date().toISOString() : current.acceptedAt;
       const updated = { ...current, enabled: data.enabled && current.available, acceptedAt };
       state.extensions = state.extensions!.map(extension => extension.id === extensionId ? updated : extension);
-      if (extensionId !== 'taxes' && current.legacyCompanyField) {
+      if (current.legacyCompanyField) {
         const field = current.legacyCompanyField === 'job_tracking_enabled' ? 'jobTrackingEnabled'
           : current.legacyCompanyField === 'quotes_enabled' ? 'quotesEnabled' : 'reportingEnabled';
         state.company[field] = data.enabled;

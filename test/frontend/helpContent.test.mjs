@@ -49,7 +49,9 @@ test('Link-Ziele: Seiten und Einstellungsbereiche', () => {
 test('Liste der Link-Seiten deckt den Router ab', () => {
   const source = readFileSync(new URL('../../src/utils/pageLoaders.ts', import.meta.url), 'utf8');
   const block = source.slice(source.indexOf('const pageToLoader'), source.indexOf('};', source.indexOf('const pageToLoader')));
-  const pages = [...block.matchAll(/^\s*'?([a-z-]+)'?:\s*'/gm)].map(m => m[1]);
+  const registry = readFileSync(new URL('../../src/extensions/registry.ts', import.meta.url), 'utf8');
+  const extensionPages = [...registry.matchAll(/'?([a-z-]+)'?: \(\) => import\(/g)].map(m => m[1]);
+  const pages = [...block.matchAll(/^\s*'?([a-z-]+)'?:\s*'/gm)].map(m => m[1]).concat(extensionPages);
   assert.ok(pages.length > 20);
   for (const page of pages) {
     assert.ok(HELP_LINKABLE_PAGES.includes(page) || HELP_NON_LINKABLE_PAGES.includes(page), `Seite ${page} fehlt in validate.ts`);

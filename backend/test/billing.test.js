@@ -4,6 +4,7 @@ import { accessFor, betaDiscountOpen, freeReminderStage, freeUntil, isBetaCoupon
 import { readEnv, setupStripe, writeEnv } from '../scripts/stripeSetup.js';
 import { encodeForm, verifyStripeSignature } from '../services/stripeClient.js';
 import { billingConfiguration, hostedStart } from '../utils/billingConfig.js';
+import { createExtensionCatalog } from '../shared/extensions.js';
 import { STRIPE_TEST_ENV, createStripeDouble } from './helpers/stripeDouble.js';
 
 const plans = billingConfiguration(STRIPE_TEST_ENV).plans;
@@ -104,6 +105,9 @@ test('Maßgebliches Abo: laufend vor beendet, fremde Preise und unbezahlte Versu
   assert.equal(pickSubscription([subscription('a', 'canceled', 1), subscription('b', 'canceled', 2)], plans).id, 'b');
   assert.equal(pickSubscription([subscription('a', 'incomplete', 3), subscription('b', 'active', 2, 'price_roomverse')], plans), null);
   assert.equal(subscriptionState({ ...subscription('a', 'active', 1, 'price_team'), current_period_end: 1_800_000_000 }, plans).planId, 'team');
+  const withAddon = { ...subscription('a', 'active', 1), items: { data: [{ price: { id: 'price_kurse' } }, { price: { id: 'price_team' } }] } };
+  assert.equal(pickSubscription([withAddon], plans)?.id, 'a', 'Zusatzfunktion darf vor dem Tarif stehen');
+  assert.equal(subscriptionState({ ...withAddon, current_period_end: 1_800_000_000 }, plans).planId, 'team');
 });
 
 test('Signatur: gültig, gefälscht, abgelaufen, Schlüsselwechsel', () => {
@@ -143,6 +147,9 @@ test('Einrichtung: legt Fehlendes einmal an, erkennt falsche Preise und hält Ge
   assert.doesNotMatch(first.log.join(), /whsec/);
   const second = await setupStripe(stripe, first.result, { webhookUrl: 'https://app.example/api/stripe/webhook' });
   assert.deepEqual(second.log, []);
+  const withAddon = await setupStripe(stripe, first.result, { catalog: createExtensionCatalog([{ id: 'kurse', name: 'Kurse', description: 'Test', billing: 'addon', priceCents: 1000 }]) });
+  assert.match(withAddon.result.STRIPE_ADDON_PRICES, /^kurse=prices_\d+$/);
+  assert.equal(store.prices.at(-1).lookup_key, 'solooffice_addon_kurse_monat');
   store.prices[0].unit_amount = 900;
   await assert.rejects(setupStripe(stripe, first.result), /6 € netto/);
   const text = writeEnv('# Test\nSTRIPE_SECRET_KEY="sk_test_a"\nSTRIPE_PRICE_SOLO=\n', { STRIPE_PRICE_SOLO: 'price_$&1', STRIPE_TAX_RATE: 'txr' });

@@ -1,6 +1,6 @@
 import { defaultTaxProfile } from '../../backend/shared/financeDefaults.js';
 import { EXTENSION_CATALOG, workspaceExtension } from '../../backend/shared/extensions.js';
-import type { ExtensionId } from '../../backend/shared/extensions.js';
+import type { ExtensionAccess, ExtensionDefinition, ExtensionId } from '../../backend/shared/extensions.js';
 import type { TaxProfile, TaxProfilePayload, WorkspaceExtension as FinanceWorkspaceExtension } from '../types/finance';
 
 export function demoDefaultTaxProfile(year: number): TaxProfile {
@@ -23,6 +23,11 @@ export function demoProfilePayload(profile: TaxProfile): TaxProfilePayload {
   return Object.fromEntries(Object.entries(profile).filter(([key]) => !serverFields.has(key))) as TaxProfilePayload;
 }
 
+/** In der Demo sind Zusatzfunktionen frei, gebucht werden kann dort nichts. */
+function demoExtensionAccess(definition: ExtensionDefinition): ExtensionAccess {
+  return { allowed: true, reason: definition.billing === 'addon' ? 'trial' : 'included', until: null };
+}
+
 export function demoExtensionList(state: {
   taxesAcceptedAt?: string | null;
   jobTrackingEnabled?: unknown;
@@ -37,8 +42,7 @@ export function demoExtensionList(state: {
   return EXTENSION_CATALOG.map(definition => workspaceExtension(definition, {
     enabled: definition.id === 'taxes' ? Boolean(state.taxesAcceptedAt) : legacy[definition.legacyCompanyField || ''],
     accepted_at: definition.id === 'taxes' ? state.taxesAcceptedAt || null : null,
-    plan: 'free',
-  })).map(extension => ({ ...extension, updatedAt: now }));
+  }, demoExtensionAccess(definition))).map(extension => ({ ...extension, updatedAt: now }));
 }
 
 export function demoExtensionId(value: string): ExtensionId | null {

@@ -1,5 +1,6 @@
 import { hostedInstance } from './signupConfig.js';
 import { DEFAULT_TIME_ZONE } from '../shared/calendarToday.js';
+import { EXTENSION_CATALOG } from '../shared/extensions.js';
 
 /**
  * Konfiguration der Stripe-Abrechnung in der Fachapp (SO-92). Ohne
@@ -9,6 +10,8 @@ import { DEFAULT_TIME_ZONE } from '../shared/calendarToday.js';
  *                                gelten nur zusammen mit STRIPE_LIVE_ENABLED=true.
  * - STRIPE_WEBHOOK_SECRET        Signaturgeheimnis des Webhooks (whsec_).
  * - STRIPE_PRICE_SOLO / _TEAM    Monatspreise, netto.
+ * - STRIPE_ADDON_PRICES          Monatspreise der Zusatzfunktionen als `id=price_…`, mit Komma
+ *                                getrennt. Ohne Eintrag ist eine Zusatzfunktion nicht buchbar.
  * - STRIPE_BETA_COUPON           dauerhafter Gutschein über 30 %.
  * - STRIPE_PORTAL_CONFIGURATION  Kundenportal ohne Tarifwechsel (den macht die App).
  * - STRIPE_AUTOMATIC_TAX=true    Stripe Tax, oder STRIPE_TAX_RATE mit festem Satz;
@@ -56,9 +59,14 @@ export function hostedStart(env = process.env) {
   return billingMidnight(value(env, 'HOSTED_START_AT'));
 }
 
-export function billingConfiguration(env = process.env) {
+/** `kurse=price_1,handwerk=price_2` als Zuordnung. */
+export function parseAddonPrices(text) {
+  return new Map(String(text || '').split(',').map(entry => entry.trim().split('=')).filter(([id, price]) => id && /^[A-Za-z0-9_]+$/.test(price || '')));
+}
+
+export function billingConfiguration(env = process.env, catalog = EXTENSION_CATALOG) {
   const secretKey = value(env, 'STRIPE_SECRET_KEY');
-  const off = reason => ({ enabled: false, reason, plans: [] });
+  const off = reason => ({ enabled: false, reason, plans: [], addons: [] });
   if (!secretKey || !hostedInstance(env)) return off('not_configured');
   const mode = stripeKeyMode(secretKey);
   if (!mode) return off('key_invalid');
@@ -68,6 +76,7 @@ export function billingConfiguration(env = process.env) {
   if (!automaticTax) required.push('STRIPE_TAX_RATE');
   const missing = required.filter(key => !value(env, key));
   if (missing.length) return { ...off('incomplete'), missing };
+  const addonPrices = parseAddonPrices(env.STRIPE_ADDON_PRICES);
   return {
     enabled: true,
     livemode: mode === 'live',
@@ -81,5 +90,7 @@ export function billingConfiguration(env = process.env) {
     // Nur für Tests gegen ein Stripe-Doppel, nie mit echtem Schlüssel.
     apiBase: (mode === 'test' && value(env, 'STRIPE_API_BASE')) || 'https://api.stripe.com',
     plans: PLANS.map(({ priceVariable, ...plan }) => ({ ...plan, currency: 'EUR', interval: 'month', maxWorkspaces: 1, stripePriceId: value(env, priceVariable) })),
+    addons: catalog.filter(definition => definition.billing === 'addon' && addonPrices.has(definition.id))
+      .map(({ id, name, priceCents }) => ({ id, name, priceCents, stripePriceId: addonPrices.get(id) })),
   };
 }

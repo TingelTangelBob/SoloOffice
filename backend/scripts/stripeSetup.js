@@ -10,9 +10,10 @@
  */
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { EXTENSION_CATALOG } from '../shared/extensions.js';
 import { isBetaCoupon } from '../services/billingRules.js';
 import { STRIPE_API_VERSION, createStripeClient } from '../services/stripeClient.js';
-import { stripeKeyMode } from '../utils/billingConfig.js';
+import { parseAddonPrices, stripeKeyMode } from '../utils/billingConfig.js';
 
 export const WEBHOOK_EVENTS = [
   'checkout.session.completed', 'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted',
@@ -22,12 +23,11 @@ const COUPON_ID = 'solooffice-beta-30-forever';
 const PLANS = [['STRIPE_PRICE_SOLO', 'solo', 'SoloOffice Solo', 600], ['STRIPE_PRICE_TEAM', 'team', 'SoloOffice Team', 1200]];
 const PURPOSE = { app: 'solooffice' };
 
-export async function setupStripe(stripe, values, { webhookUrl } = {}) {
+export async function setupStripe(stripe, values, { webhookUrl, catalog = EXTENSION_CATALOG } = {}) {
   const result = {};
   const log = [];
-  for (const [variable, plan, name, cents] of PLANS) {
-    const lookupKey = `solooffice_${plan}_monat`;
-    let price = values[variable] ? await stripe.get(`/prices/${values[variable]}`) : (await stripe.get('/prices', { lookup_keys: [lookupKey], active: true })).data[0];
+  const ensurePrice = async (known, lookupKey, name, cents) => {
+    let price = known ? await stripe.get(`/prices/${known}`) : (await stripe.get('/prices', { lookup_keys: [lookupKey], active: true })).data[0];
     if (!price) {
       price = await stripe.post('/prices', {
         currency: 'eur', unit_amount: cents, recurring: { interval: 'month' }, tax_behavior: 'exclusive', lookup_key: lookupKey, product_data: { name, metadata: PURPOSE },
@@ -37,8 +37,15 @@ export async function setupStripe(stripe, values, { webhookUrl } = {}) {
     if (!price.active || price.unit_amount !== cents || price.currency !== 'eur' || price.recurring?.interval !== 'month' || price.tax_behavior === 'inclusive') {
       throw new Error(`${name}: Der Preis bei Stripe entspricht nicht ${cents / 100} € netto im Monat.`);
     }
-    result[variable] = price.id;
-  }
+    return price.id;
+  };
+  for (const [variable, plan, name, cents] of PLANS) result[variable] = await ensurePrice(values[variable], `solooffice_${plan}_monat`, name, cents);
+
+  // Zusatzfunktionen kommen aus dem Katalog der Erweiterungen (docs/erweiterungen.md).
+  const addons = catalog.filter(definition => definition.billing === 'addon');
+  const known = parseAddonPrices(values.STRIPE_ADDON_PRICES);
+  for (const { id, name, priceCents } of addons) known.set(id, await ensurePrice(known.get(id), `solooffice_addon_${id}_monat`, `SoloOffice ${name}`, priceCents));
+  if (addons.length) result.STRIPE_ADDON_PRICES = [...known].map(entry => entry.join('=')).join(',');
 
   const couponId = values.STRIPE_BETA_COUPON || COUPON_ID;
   let coupon;

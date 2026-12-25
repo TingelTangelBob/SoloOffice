@@ -80,8 +80,7 @@ export interface ForecastResult {
   fixedCostsMonthly: number; fixedCostsAnnual: number; calculationSteps: { label: string; amount: number }[];
   monthly: ForecastMonth[];
 }
-export interface ExtensionDefinition { id: string; label: string; description: string; requiredPlan: 'free' | 'pro'; legacyCompanyField?: string }
-export interface WorkspaceExtension extends ExtensionDefinition { enabled: boolean; available: boolean; acceptedAt: string | null }
+export type { WorkspaceExtension } from '../../backend/shared/extensions.js';
 
 /** Zeitanteilige Jahrespauschale; Monatsanteile entstehen als EÜR-Buchungen. */
 export interface EuerAllowanceSeries {

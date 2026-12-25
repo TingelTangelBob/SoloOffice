@@ -24,6 +24,7 @@ function navigationGuardScope(from: { page: string; filter?: string }, to: { pag
   return guardScopeForNavigation(from, to) ?? (from.page !== 'settings' ? 'all' : null);
 }
 import { normalizeSettingsArea } from './utils/settingsNavigation';
+import { extensionPageLoaders } from './extensions/registry';
 import { pageLoaders, preloadAllPages } from './utils/pageLoaders';
 
 const Dashboard = lazy(pageLoaders.Dashboard);
@@ -46,12 +47,13 @@ const CreditNoteManagement = lazy(pageLoaders.CreditNoteManagement);
 const TaxOverview = lazy(pageLoaders.TaxOverview);
 const EuerManagement = lazy(pageLoaders.EuerManagement);
 const EuerStartWizard = lazy(pageLoaders.EuerStartWizard);
-const VatOverview = lazy(pageLoaders.VatOverview);
 const RecurringExpensesManagement = lazy(pageLoaders.RecurringExpensesManagement);
 const FixedAssetManagement = lazy(pageLoaders.FixedAssetManagement);
 const DocumentsManagement = lazy(pageLoaders.DocumentsManagement);
 const SupportManagement = lazy(pageLoaders.SupportManagement);
 const HelpCenter = lazy(pageLoaders.HelpCenter);
+// Seiten der Erweiterungen kommen aus deren Eintrag in extensions/registry.ts.
+const extensionPages = new Map(Object.entries(extensionPageLoaders).map(([page, loader]) => [page, lazy(loader)]));
 
 interface AppContentProps {
   currentPageState: PageState;
@@ -163,8 +165,6 @@ function AppContent({ currentPageState, onPageChange }: AppContentProps) {
         return <EuerManagement onNavigate={onPageChange} initialAction={currentPageState.filter} />;
       case 'euer-start':
         return <EuerStartWizard onNavigate={onPageChange} initialAction={currentPageState.filter} />;
-      case 'vat':
-        return <VatOverview onNavigate={onPageChange} />;
       case 'fixed-costs':
         return <RecurringExpensesManagement onNavigate={onPageChange} />;
       case 'fixed-assets':
@@ -216,8 +216,12 @@ function AppContent({ currentPageState, onPageChange }: AppContentProps) {
         return <PositionTemplatesManagement />;
       case 'data-import':
         return <DataImportCenter onNavigate={onPageChange} />;
-      default:
-        return <Dashboard onNavigate={onPageChange} />;
+      default: {
+        const ExtensionPage = extensionPages.get(currentPageState.page);
+        return ExtensionPage
+          ? <ExtensionPage onNavigate={onPageChange} initialAction={currentPageState.filter} />
+          : <Dashboard onNavigate={onPageChange} />;
+      }
     }
   };
 

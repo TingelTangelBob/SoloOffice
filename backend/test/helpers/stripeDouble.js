@@ -36,7 +36,7 @@ function parseForm(text) {
 export function createStripeDouble({ now = () => Math.floor(Date.now() / 1000) } = {}) {
   const price = (id, cents) => ({ id, object: 'price', active: true, unit_amount: cents, currency: 'eur', tax_behavior: 'exclusive', recurring: { interval: 'month', interval_count: 1 } });
   const state = {
-    prices: { price_solo: price('price_solo', 600), price_team: price('price_team', 1200) },
+    prices: { price_solo: price('price_solo', 600), price_team: price('price_team', 1200), price_kurse: price('price_kurse', 1000) },
     coupons: { 'solooffice-beta-30': { id: 'solooffice-beta-30', valid: true, duration: 'forever', percent_off: 30, amount_off: null, redeem_by: null, max_redemptions: null } },
     customers: {}, sessions: {}, subscriptions: {}, invoices: {}, requests: [], failUpgrade: false, offline: false,
   };
@@ -81,9 +81,21 @@ export function createStripeDouble({ now = () => Math.floor(Date.now() / 1000) }
       if (!subscription) return missing;
       if (method === 'POST') {
         if (params.payment_behavior === 'pending_if_incomplete' && state.failUpgrade) return [200, { ...subscription, pending_update: { expires_at: now() + DAY } }];
-        const previous = subscription.items.data[0].price.unit_amount;
-        subscription.items.data[0].price = state.prices[params.items[0].price];
-        if (params.proration_behavior === 'always_invoice') addInvoice(subscription, { paid: true, cents: Math.round((subscription.items.data[0].price.unit_amount - previous) / 2) });
+        // Wie Stripe: Steuersätze gehören nicht in eine ausstehende Aktualisierung.
+        if (params.payment_behavior === 'pending_if_incomplete' && (params.default_tax_rates || Object.values(params.items || {}).some(item => item.tax_rates))) {
+          return [400, { error: { code: 'parameter_invalid', message: 'tax_rates not supported with pending_if_incomplete' } }];
+        }
+        if (params.default_tax_rates) subscription.default_tax_rates = Object.values(params.default_tax_rates).map(rate => ({ id: rate }));
+        const total = () => subscription.items.data.reduce((sum, item) => sum + item.price.unit_amount, 0);
+        const previous = total();
+        for (const change of Object.values(params.items || {})) {
+          const item = subscription.items.data.find(entry => entry.id === change.id);
+          if (change.deleted === 'true') subscription.items.data = subscription.items.data.filter(entry => entry !== item);
+          else if (item) item.price = state.prices[change.price];
+          // Vorn einfügen: Der Tarif darf nicht über die Reihenfolge gefunden werden.
+          else subscription.items.data.unshift({ id: id('si'), price: state.prices[change.price] });
+        }
+        if (params.proration_behavior === 'always_invoice') addInvoice(subscription, { paid: true, cents: Math.round((total() - previous) / 2) });
       }
       return [200, subscription];
     }

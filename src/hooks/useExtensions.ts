@@ -77,10 +77,14 @@ export function useExtensions() {
     }
   }, [workspaceId]);
 
+  /** Eingeschaltet, auch wenn die Buchung ausgelaufen ist: Menü und Daten bleiben sichtbar. */
+  const isActive = useCallback((id: ExtensionId) => extensions.some(item => item.id === id && item.enabled), [extensions]);
+
+  /** Eingeschaltet und nutzbar, also auch zum Bearbeiten. */
   const isEnabled = useCallback((id: ExtensionId) => {
     const extension = extensions.find(item => item.id === id);
     return extension?.enabled === true && extension.available;
   }, [extensions]);
 
-  return { extensions, loading, error, isEnabled, refresh, setEnabled };
+  return { extensions, loading, error, isActive, isEnabled, refresh, setEnabled };
 }
