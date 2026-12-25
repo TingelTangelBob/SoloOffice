@@ -43,6 +43,7 @@ function mapInvoice(row, itemRows) {
     globalDiscountType: row.global_discount_type,
     globalDiscountValue: row.global_discount_value == null ? null : Number(row.global_discount_value),
     globalDiscountAmount: row.global_discount_amount == null ? null : Number(row.global_discount_amount),
+    agreedTotal: row.agreed_total == null ? null : Number(row.agreed_total),
   };
 }
 
@@ -91,7 +92,7 @@ async function loadVatData(year, queryFn) {
   const [profile, invoiceResult, paymentEntryResult, entryResult, paymentsResult] = await Promise.all([
     getTaxProfile(year, queryFn),
     queryFn(`SELECT i.id,i.invoice_number,i.document_type,i.status,i.issue_date,i.service_date,i.total,i.tax_amount,
-        i.global_discount_type,i.global_discount_value,i.global_discount_amount,i.vat_treatment,
+        i.global_discount_type,i.global_discount_value,i.global_discount_amount,i.agreed_total,i.vat_treatment,
         i.document_snapshot->'customer' AS customer_snapshot,c.name AS current_customer_name,c.country AS current_customer_country,c.tax_id AS current_customer_tax_id
       FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id
       WHERE i.status <> 'draft' AND COALESCE(i.document_type,'invoice') IN ('invoice','credit_note')

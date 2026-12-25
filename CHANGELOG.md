@@ -6,7 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
-- Erweiterungen: Neue Erweiterungen lassen sich jetzt als eigene Bausteine ergänzen, mit Menüpunkt, Seite und Schalter. Im gehosteten Angebot können Zusatzfunktionen künftig einzeln zum Tarif gebucht und zum Monatsende gekündigt werden, auf dem eigenen Server sind sie ohne Buchung nutzbar. Noch gibt es keine kostenpflichtige Zusatzfunktion. Migration 080 läuft beim Start automatisch (SO-110).
+- Kurse & Unterricht: Neue Zusatzfunktion für Musiklehrer, Nachhilfe, Trainer und Kursleiter. Sie führt Gruppen mit Teilnehmern, Warteliste, Terminen und Anwesenheit, erstellt die Monatsbeiträge in einem Lauf als Rechnungsentwürfe (eine Rechnung je Zahler) und erzeugt SEPA-Lastschriftdateien (pain.008.001.08) mit Mandaten und Rücklastschriften. Die Bankdatei ist noch nicht mit einer echten Bank erprobt. Für Mandate braucht der Server einen `ENCRYPTION_KEY`. Migration 081 läuft beim Start automatisch (SO-111).
+- Erweiterungen: Neue Erweiterungen lassen sich jetzt als eigene Bausteine ergänzen, mit Menüpunkt, Seite und Schalter. Im gehosteten Angebot können Zusatzfunktionen künftig einzeln zum Tarif gebucht und zum Monatsende gekündigt werden, auf dem eigenen Server sind sie ohne Buchung nutzbar. Migration 080 läuft beim Start automatisch (SO-110).
 - Stripe-Import: Die Knöpfe im Importdialog sehen wieder aus wie in den übrigen Dialogen.
 - EÜR starten: Auf dem Smartphone sind „Geldtransit (Stripe)“ und die Begründung dazu vollständig zu lesen.
 - Zusammenfassende Meldung: Auf dem Smartphone ist die Summe ohne seitliches Schieben zu sehen.

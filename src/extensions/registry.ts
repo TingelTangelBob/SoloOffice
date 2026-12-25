@@ -1,4 +1,4 @@
-import { BarChart3, Briefcase, Calculator, FileCheck, type LucideIcon } from 'lucide-react';
+import { BarChart3, Briefcase, Calculator, FileCheck, GraduationCap, type LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { ExtensionId } from '../../backend/shared/extensions.js';
 import { TAX_TEXTS } from '../../backend/shared/taxTexts.js';
@@ -40,6 +40,11 @@ export const EXTENSION_UI: Record<ExtensionId, ExtensionUi> = {
     consent: { title: TAX_TEXTS.activationTitle, badge: TAX_TEXTS.badge, body: TAX_TEXTS.activationBody, checkbox: TAX_TEXTS.activationCheckbox },
     navChildren: [{ id: 'vat', label: 'Umsatzsteuer', parent: 'taxes', after: 'euer' }],
     pages: { vat: () => import('../components/VatOverview').then(({ VatOverview: page }) => ({ default: page })) },
+  },
+  courses: {
+    icon: GraduationCap,
+    navItems: [{ id: 'courses', label: 'Kurse', icon: GraduationCap, section: 'arbeit' }],
+    pages: { courses: () => import('../components/courses/CoursesPage').then(({ CoursesPage: page }) => ({ default: page })) },
   },
 };
 

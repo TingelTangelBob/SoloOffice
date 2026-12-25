@@ -377,6 +377,41 @@ stateDiagram-v2
 
 - Bestätigte und übersprungene Fälligkeiten sind endgültig; ein Datenbank-Trigger sperrt jede weitere Änderung.
 
+### Lastschrift (`directDebitItem`)
+
+- Art: Ablauf mit Übergängen
+- Speicherort: `direct_debit_items.status` · Typ `DirectDebitItemStatus`
+- Startzustand: Eingereicht (`submitted`)
+
+| Wert | Anzeige | Farbton | Endzustand |
+|---|---|---|---|
+| `submitted` | Eingereicht | progress | – |
+| `paid` | Eingezogen | success | – |
+| `returned` | Zurückgebucht | danger | ja |
+| `cancelled` | Verworfen | neutral | ja |
+
+```mermaid
+stateDiagram-v2
+  state "Eingereicht" as submitted
+  state "Eingezogen" as paid
+  state "Zurückgebucht" as returned
+  state "Verworfen" as cancelled
+  [*] --> submitted
+  submitted --> paid: Aktion
+  submitted --> returned: Aktion
+  paid --> returned: Aktion
+  submitted --> cancelled: Aktion
+```
+
+| Von | Nach | Auslöser | Wodurch | Bedingung |
+|---|---|---|---|---|
+| `submitted` | `paid` | Aktion | Eingang der Sammelgutschrift bestätigen | – |
+| `submitted` | `returned` | Aktion | Rücklastschrift erfassen | – |
+| `paid` | `returned` | Aktion | Rücklastschrift erfassen | – |
+| `submitted` | `cancelled` | Aktion | Datei verwerfen | Datei wurde nicht bei der Bank eingereicht |
+
+- Eine Rechnung steht in höchstens einer eingereichten Lastschrift. Bezahlt ist sie erst nach der Bestätigung.
+
 ### Importlauf (`importRun`)
 
 - Art: Ablauf mit Übergängen

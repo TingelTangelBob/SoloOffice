@@ -42,6 +42,7 @@ import { trackTelemetry } from '../services/telemetry';
 import { getCalendarJobTitle, hasCalendarJobTitle } from '../utils/calendarJobTitle';
 import { getWorkLocationDayLabel } from '../utils/workLocationDays';
 import { useAuth } from '../context/AuthContext';
+import { useCourseCalendarEvents } from '../hooks/useCourseCalendarEvents';
 import { statusLabel } from '../utils/statusDisplay';
 
 interface CalendarProps {
@@ -258,6 +259,7 @@ export function Calendar({ onNavigate }: CalendarProps = {}) {
     monday.setDate(today.getDate() - mondayOffset);
     return monday;
   });
+  const courseEvents = useCourseCalendarEvents(toDateKey(viewMode === 'week' || viewMode === 'workweek' ? currentWeekStart : viewMode === 'day' ? selectedDate : currentDate).slice(0, 7));
 
   // Modal states
   const [confirmModal, setConfirmModal] = useState<{
@@ -329,15 +331,16 @@ export function Calendar({ onNavigate }: CalendarProps = {}) {
 
   const filteredCalendarEvents = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase(locale);
-    if (!query) return calendarEvents;
+    const events = [...calendarEvents, ...courseEvents];
+    if (!query) return events;
 
-    return calendarEvents.filter(event => [
+    return events.filter(event => [
       event.title,
       event.notes,
       event.startDate,
       event.endDate,
     ].some(value => value?.toLocaleLowerCase(locale).includes(query)));
-  }, [calendarEvents, locale, searchQuery]);
+  }, [calendarEvents, courseEvents, locale, searchQuery]);
 
   // Die Tagesvorschau ist an eine Zelle geheftet und muss sich schließen,
   // sobald sich deren Position ändern kann.
@@ -1529,19 +1532,19 @@ export function Calendar({ onNavigate }: CalendarProps = {}) {
                                 type="button"
                                 onClick={(clickEvent) => openDayPreview(date, clickEvent)}
                                 className={`-mx-2 h-2 w-full bg-purple-400 ${isEventStart ? 'rounded-l-full' : ''} ${isEventEnd ? 'rounded-r-full' : ''}`}
-                                title={`${calendarEvent.title} · ${calendarEvent.startDate} bis ${calendarEvent.endDate}`}
+                                title={calendarEvent.eventType === 'course' ? calendarEvent.title : `${calendarEvent.title} · ${calendarEvent.startDate} bis ${calendarEvent.endDate}`}
                                 aria-label={`Einträge am ${formatDate(date, locale, company?.dateFormat)} anzeigen`}
                               />
                             ) : (
                               <div
                                 key={calendarEvent.id}
                                 className="calendar-event-enter flex items-center justify-between gap-1 rounded border border-purple-200 bg-purple-100 px-1.5 py-1 text-xs text-purple-800"
-                                title={`${calendarEvent.title} · ${calendarEvent.startDate} bis ${calendarEvent.endDate}`}
+                                title={calendarEvent.eventType === 'course' ? calendarEvent.title : `${calendarEvent.title} · ${calendarEvent.startDate} bis ${calendarEvent.endDate}`}
                               >
                                 <div className="flex min-w-0 items-center gap-1">
                                   <span className="truncate font-medium">{calendarEvent.title}</span>
                                 </div>
-                                <button
+                                {calendarEvent.eventType === 'vacation' && <button
                                   type="button"
                                   onClick={(event) => {
                                     event.stopPropagation();
@@ -1551,7 +1554,7 @@ export function Calendar({ onNavigate }: CalendarProps = {}) {
                                   title="Urlaub entfernen"
                                 >
                                   <Trash2 className="h-3 w-3" />
-                                </button>
+                                </button>}
                               </div>
                             );
                           })}
@@ -1785,8 +1788,8 @@ export function Calendar({ onNavigate }: CalendarProps = {}) {
                           <div
                             key={calendarEvent.id}
                             className="calendar-event-enter absolute left-1 right-1 z-10 flex h-7 items-center gap-1 overflow-hidden rounded border border-purple-200 bg-purple-100 px-1.5 text-xs text-purple-800"
-                            style={{ top: `${4 + eventIndex * 30}px` }}
-                            title={`${calendarEvent.title} · ${calendarEvent.startDate} bis ${calendarEvent.endDate}`}
+                            style={{ top: `${calendarEvent.startTime ? Math.max(0, (Number(calendarEvent.startTime.slice(0, 2)) * 60 + Number(calendarEvent.startTime.slice(3, 5)) - dayStartMinutes) / 60) * CALENDAR_HOUR_HEIGHT : 4 + eventIndex * 30}px` }}
+                            title={calendarEvent.eventType === 'course' ? calendarEvent.title : `${calendarEvent.title} · ${calendarEvent.startDate} bis ${calendarEvent.endDate}`}
                           >
                             <span className="truncate font-medium">{calendarEvent.title}</span>
                           </div>
@@ -1902,14 +1905,14 @@ export function Calendar({ onNavigate }: CalendarProps = {}) {
                       <div className="flex min-w-0 items-center gap-2">
                         <span className="truncate font-medium">{calendarEvent.title}</span>
                       </div>
-                      <button
+                      {calendarEvent.eventType === 'vacation' && <button
                         type="button"
                         onClick={() => handleDeleteCalendarEvent(calendarEvent)}
                         className="shrink-0 rounded p-1 text-purple-700 hover:bg-purple-200"
                         title="Urlaub entfernen"
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </button>}
                     </div>
                   ))}
                   {dayJobs.length === 0 && dayEvents.length === 0 ? (
@@ -2095,7 +2098,7 @@ export function Calendar({ onNavigate }: CalendarProps = {}) {
                     <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-purple-400" aria-hidden="true" />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-purple-900">{calendarEvent.title}</p>
-                      <p className="text-xs text-purple-700">Abwesenheit</p>
+                      <p className="text-xs text-purple-700">{calendarEvent.eventType === 'course' ? ['Kurs', calendarEvent.notes].filter(Boolean).join(' · ') : 'Abwesenheit'}</p>
                     </div>
                   </div>
                 ))}

@@ -2,6 +2,7 @@ export type StateMachineName =
   | 'invoice' | 'creditNote' | 'quote' | 'job'
   | 'recurringInvoice' | 'recurringInvoiceRun'
   | 'recurringExpense' | 'recurringExpenseRun'
+  | 'directDebitItem'
   | 'importRun' | 'migrationSession' | 'migrationCategory'
   | 'receiptOcr' | 'euerEntry' | 'fixedAsset' | 'incomingEInvoice'
   | 'emailLog' | 'supportTicket';

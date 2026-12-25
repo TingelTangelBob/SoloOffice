@@ -1,4 +1,5 @@
 import { createExtensionCatalog } from './extensions/catalog.js';
+import courses from './extensions/definitions/courses.js';
 import jobTracking from './extensions/definitions/jobTracking.js';
 import quotes from './extensions/definitions/quotes.js';
 import reporting from './extensions/definitions/reporting.js';
@@ -8,7 +9,7 @@ export { createExtensionCatalog } from './extensions/catalog.js';
 export { extensionAccess } from './extensions/access.js';
 
 /** Alle Erweiterungen. Anleitung für neue: docs/erweiterungen.md */
-export const EXTENSION_CATALOG = createExtensionCatalog([jobTracking, quotes, reporting, taxes]);
+export const EXTENSION_CATALOG = createExtensionCatalog([jobTracking, quotes, reporting, taxes, courses]);
 
 export function getExtensionDefinition(id, catalog = EXTENSION_CATALOG) {
   return catalog.find(definition => definition.id === id) || null;

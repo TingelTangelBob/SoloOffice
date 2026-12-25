@@ -41,6 +41,11 @@ router.post('/', async (req, res) => {
       if (reference.customerId !== customerId) return res.status(400).json({ error: 'Reference invoice belongs to another customer' });
       // Eine Gutschrift korrigiert die Rechnung und übernimmt deren steuerliche Behandlung (SO-104).
       if (data.vatTreatment === undefined && reference.vatTreatment) data.vatTreatment = reference.vatTreatment;
+      // Eine vollständige Gutschrift trifft damit denselben Endbetrag wie die Rechnung.
+      if (reference.agreedTotal) data.agreedTotal = reference.agreedTotal;
+      else delete data.agreedTotal;
+    } else {
+      delete data.agreedTotal;
     }
 
     const creditNote = await createInvoice({ ...data, customerId, referenceInvoiceId, creditNoteReason, documentType: 'credit_note' });

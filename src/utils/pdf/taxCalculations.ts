@@ -24,6 +24,7 @@ export function calculateTaxBreakdown(items: Invoice['items'], invoice?: Partial
     globalDiscountType: invoice?.globalDiscountType,
     globalDiscountValue: invoice?.globalDiscountValue,
     globalDiscountAmount: invoice?.globalDiscountAmount,
+    agreedTotal: invoice?.agreedTotal,
   }, {
     documentType: invoice?.documentType === 'credit_note' ? 'credit_note' : 'invoice',
   });
@@ -56,6 +57,7 @@ export function calculateEInvoiceAmounts(invoice: Invoice): EInvoiceAmounts {
     globalDiscountType: invoice.globalDiscountType,
     globalDiscountValue: invoice.globalDiscountValue,
     globalDiscountAmount: invoice.globalDiscountAmount,
+    agreedTotal: invoice.agreedTotal,
   }, { documentType: invoice.documentType === 'credit_note' ? 'credit_note' : 'invoice' });
   const cents = (value: number) => Math.round(value * 100);
   const lines = money.items.map((item: { quantity: number; unitPrice: number; discountAmount: number; total: number }) => ({

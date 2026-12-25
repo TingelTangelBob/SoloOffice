@@ -11,6 +11,7 @@ import { IMPORT_RESOURCES, MAX_IMPORT_ROWS, isApplicable, planImport, planInvoic
 import type { ImportPlan, PlannerContext, PlannerResource } from '../../backend/utils/importPlanner.js';
 import type { MoneyItem } from '../../backend/utils/documentMoney.js';
 import { normalizeDashboardPreferences } from '../utils/dashboardPreferences';
+import { handleDemoCourses, type DemoCourses } from './demoCourses';
 import { demoDefaultTaxProfile, demoExtensionId, demoExtensionList, demoSeedTaxProfile, demoTaxesEnabled } from './demoFinance';
 import { addDays, canAccessDemoFinance, demoExpenseDueDates, demoLevyFromRun, demoRunRecord, validateDemoExpense, validateDemoLevy, validateDemoTaxProfile, validateDemoVatPayment } from '../../backend/shared/financeDemo.js';
 import { isRecurringExpenseDue, nextScheduleDate, occurrenceOnOrAfter } from '../../backend/shared/recurrence.js';
@@ -77,6 +78,8 @@ interface DemoState {
   recurringExpenseRuns?: (RecurringExpenseRun & { snapshot?: Record<string, unknown> })[];
   levyPayments?: LevyPayment[];
   vatPayments?: DemoRecord[];
+  /** „Kurse & Unterricht“; entsteht mit Beispielen beim ersten Öffnen. */
+  courses?: DemoCourses;
   /** Importläufe mit den angelegten bzw. geänderten Datensätzen (für „Rückgängig“). */
   importRuns?: DemoRecord[];
   /** Originaldokumente übernommener Rechnungen, je Rechnungs-ID. */
@@ -306,7 +309,7 @@ function seedDemoFinance(state: DemoState): void {
     jobTrackingEnabled: state.company.jobTrackingEnabled,
     quotesEnabled: state.company.quotesEnabled,
     reportingEnabled: state.company.reportingEnabled,
-  });
+  }).map(extension => extension.id === 'courses' && state.seedProfile === 'students' ? { ...extension, enabled: true } : extension);
   const profile = demoSeedTaxProfile(year, year);
   profile.disclaimerAcceptedAt = acceptedAt;
   profile.churchTaxLiable = null;
@@ -2330,23 +2333,71 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     return visible;
   };
 
+  if (resource === 'courses' || resource === 'direct-debits') {
+    financeState();
+    const entryById = (entryId: string) => state.euerEntries.find(entry => entry.id === entryId);
+    const addEntry = (values: DemoRecord): string => {
+      const entry: DemoRecord = { ...values, id: generateUUID(), status: 'active', createdAt: isoDate(), updatedAt: isoDate() };
+      state.euerEntries.push(entry);
+      state.euerEntryHistory.push({ id: generateUUID(), euerEntryId: entry.id, action: 'created', reason: '', oldData: null, newData: { ...entry }, changedAt: isoDate() });
+      return entry.id;
+    };
+    const response = handleDemoCourses({
+      courses: state.courses, today: demoDocumentDay(state), customers: state.customers, invoices: state.invoices, company: state.company,
+      enabled: state.extensions!.some(extension => extension.id === 'courses' && extension.enabled),
+      store: next => { state.courses = next; },
+      fail: (message, status = 400) => { throw new DemoApiError(message, status, ''); },
+      createInvoice: values => {
+        const dates = demoInvoiceDates(state, values);
+        const record: DemoRecord = {
+          ...values, ...calculateItems(values.items as DemoRecord[], 'invoice', values as DemoRecord), ...dates, id: generateUUID(), status: 'draft', documentType: 'invoice',
+          invoiceNumber: nextDemoInvoiceNumber(state, dates.issueDate), createdAt: isoDate(), updatedAt: isoDate(),
+        };
+        captureDemoInvoice(state, record);
+        state.invoices.push(record);
+        recordInvoiceHistory(state, record, 'created', null, record);
+        return record;
+      },
+      openCents: invoice => invoice.status === 'paid' ? 0 : Math.max(0, Math.round(Number(invoice.total) * 100) - Math.round(demoPaidAmount(state, invoice as DemoRecord) * 100)),
+      pay: (invoice, amountCents, day) => {
+        const net = Number(invoice.total) - Number(invoice.taxAmount || 0);
+        const entryId = addEntry({
+          entryType: 'income', entryDate: day, description: `Zahlung Rechnung ${invoice.invoiceNumber}`, category: 'operating_income', amount: amountCents / 100,
+          taxRate: net > 0 ? Number(invoice.taxAmount || 0) / net * 100 : 0, notes: 'SEPA-Lastschrift', sourceType: 'invoice_payment', sourceId: invoice.id,
+        } as unknown as DemoRecord);
+        syncDemoInvoicePaymentStatus(state, invoice.id);
+        return entryId;
+      },
+      voidPayment: (entryId, reason) => {
+        const entry = entryById(entryId);
+        if (!entry) return;
+        Object.assign(entry, { status: 'voided', correctionReason: reason, updatedAt: isoDate() });
+        syncDemoInvoicePaymentStatus(state, entry.sourceId);
+      },
+      bookFee: (cents, day, invoiceNumber) => {
+        addEntry({ entryType: 'expense', entryDate: day, description: `Gebühr Rücklastschrift ${invoiceNumber}`, category: 'bank_fees', amount: cents / 100, taxRate: 0, sourceType: 'manual' } as unknown as DemoRecord);
+      },
+    }, method, parts, queryParams, data);
+    saveState(state);
+    return response as T;
+  }
+
   if (resource === 'extensions') {
     financeState();
-    if (method === 'GET' && !id) {
-      const stored = new Map(state.extensions!.map(extension => [extension.id, extension]));
-      const catalog = demoExtensionList({
-        taxesAcceptedAt: stored.get('taxes')?.acceptedAt,
-        jobTrackingEnabled: state.company.jobTrackingEnabled,
-        quotesEnabled: state.company.quotesEnabled,
-        reportingEnabled: state.company.reportingEnabled,
-      });
-      // Bisherige Module folgen den Firmendaten, alle anderen dem gemerkten Schalter.
-      state.extensions = catalog.map(extension => {
-        const previous = extension.legacyCompanyField ? undefined : stored.get(extension.id);
-        return previous ? { ...extension, enabled: previous.enabled, acceptedAt: previous.acceptedAt } : extension;
-      });
-      return state.extensions as unknown as T;
-    }
+    // Auch vor dem Umschalten abgleichen: Ein älterer Demo-Stand kennt neue Erweiterungen noch nicht.
+    const stored = new Map(state.extensions!.map(extension => [extension.id, extension]));
+    const catalog = demoExtensionList({
+      taxesAcceptedAt: stored.get('taxes')?.acceptedAt,
+      jobTrackingEnabled: state.company.jobTrackingEnabled,
+      quotesEnabled: state.company.quotesEnabled,
+      reportingEnabled: state.company.reportingEnabled,
+    });
+    // Bisherige Module folgen den Firmendaten, alle anderen dem gemerkten Schalter.
+    state.extensions = catalog.map(extension => {
+      const previous = extension.legacyCompanyField ? undefined : stored.get(extension.id);
+      return previous ? { ...extension, enabled: previous.enabled, acceptedAt: previous.acceptedAt } : extension;
+    });
+    if (method === 'GET' && !id) return state.extensions as unknown as T;
     if (method === 'PUT' && id) {
       const extensionId = demoExtensionId(id);
       if (!extensionId || Object.keys(data).some(key => !['enabled', 'acceptDisclaimer'].includes(key))
@@ -4172,7 +4223,7 @@ export async function demoRequest<T>(endpoint: string, options: RequestInit = {}
     }
   }
 
-  type DemoCollectionKey = Exclude<keyof DemoState, 'company' | 'workspaceSetup' | 'seedProfile' | 'seedVersion' | 'seededAt' | 'touched' | 'financeSeedVersion' | 'importRuns' | 'invoiceOriginals' | 'extensions' | 'taxProfiles' | 'recurringExpenses' | 'recurringExpenseRuns' | 'levyPayments' | 'vatPayments' | 'euerForecasts' | 'euerAllowanceSeries' | 'incomeTaxItems'>;
+  type DemoCollectionKey = Exclude<keyof DemoState, 'company' | 'workspaceSetup' | 'seedProfile' | 'seedVersion' | 'seededAt' | 'touched' | 'financeSeedVersion' | 'importRuns' | 'invoiceOriginals' | 'extensions' | 'taxProfiles' | 'recurringExpenses' | 'recurringExpenseRuns' | 'levyPayments' | 'vatPayments' | 'courses' | 'euerForecasts' | 'euerAllowanceSeries' | 'incomeTaxItems'>;
   const resourceMap: Record<string, DemoCollectionKey> = {
     customers: 'customers', invoices: 'invoices', quotes: 'quotes', jobs: 'jobs',
     'material-templates': 'materialTemplates', 'hourly-rates': 'hourlyRates',
