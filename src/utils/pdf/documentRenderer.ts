@@ -12,7 +12,7 @@
 
 import type { Company, Customer, DocumentDesignId, DocumentFontFamily } from '../../types';
 import { hexToRgb, type RgbColor } from './colorUtils';
-import { loadPdfImage } from './imageHelpers';
+import { loadPdfImage, type PdfImage } from './imageHelpers';
 import logger from '../logger';
 import { getEffectivePaymentInformation } from '../paymentInformation';
 
@@ -86,6 +86,19 @@ export interface PdfRenderSettings {
   showFooter: boolean;
   /** Bankverbindung zusätzlich im Fuß, wenn Zahlungsinformationen aktiv sind. */
   showBankDetails: boolean;
+}
+
+/** Liefert ein Bild in einer von jsPDF lesbaren Form samt Pixelmaßen. */
+export type PdfImageLoader = (source: string) => Promise<PdfImage>;
+
+export interface PdfRenderOptions {
+  /** Standard ist der Browser-Weg über Canvas. Der Server reicht seinen eigenen Leser herein. */
+  loadImage?: PdfImageLoader;
+  /**
+   * Ein Bild, das nicht gelesen werden kann, bricht das Dokument ab, statt
+   * still ohne Logo weiterzumachen. Für Dokumente, die niemand vorher ansieht.
+   */
+  strictImages?: boolean;
 }
 
 type FontStyle = 'normal' | 'bold' | 'italic';
@@ -164,6 +177,7 @@ class DocumentWriter {
   readonly model: PdfDocumentModel;
   readonly settings: PdfRenderSettings;
   readonly company: Company;
+  readonly options: PdfRenderOptions;
   readonly config: DesignConfig;
   readonly accent: RgbColor;
   readonly footerLayout: FooterLayout | null;
@@ -172,11 +186,12 @@ class DocumentWriter {
   y = 0;
   pageCount = 1;
 
-  constructor(pdf: PdfSurface, model: PdfDocumentModel, settings: PdfRenderSettings, company: Company) {
+  constructor(pdf: PdfSurface, model: PdfDocumentModel, settings: PdfRenderSettings, company: Company, options: PdfRenderOptions = {}) {
     this.pdf = pdf;
     this.model = model;
     this.settings = settings;
     this.company = company;
+    this.options = options;
     this.config = designs[settings.design] || designs.classic;
     this.accent = hexToRgb(settings.accentColor);
     this.footerLayout = this.layoutFooter();
@@ -283,7 +298,7 @@ class DocumentWriter {
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
         const image = await Promise.race([
-          loadPdfImage(logo),
+          (this.options.loadImage || loadPdfImage)(logo),
           new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('Logo loading timeout')), 5000); }),
         ]);
         const ratio = image.width / image.height;
@@ -294,6 +309,7 @@ class DocumentWriter {
         this.pdf.addImage(image.source, image.format, startX, y + (maxHeight - height) / 2, width, height, undefined, 'FAST');
         return;
       } catch (error) {
+        if (this.options.strictImages) throw error;
         logger.warn('Logo konnte nicht geladen werden:', { error: String(error) });
       } finally {
         if (timeout !== undefined) clearTimeout(timeout);
@@ -802,6 +818,7 @@ class DocumentWriter {
       this.pdf.rect(LEFT, this.y, 80, 25);
       this.y += 29;
     } catch (error) {
+      if (this.options.strictImages) throw error;
       logger.warn('Could not add signature image to PDF:', { error });
       this.paragraph('[Unterschrift vorhanden, konnte nicht geladen werden]', { size: 9, color: MUTED });
     }
@@ -982,6 +999,7 @@ export async function renderBusinessDocument(
   model: PdfDocumentModel,
   settings: PdfRenderSettings,
   company: Company,
+  options: PdfRenderOptions = {},
 ): Promise<void> {
-  await new DocumentWriter(pdf, model, settings, company).render();
+  await new DocumentWriter(pdf, model, settings, company, options).render();
 }
