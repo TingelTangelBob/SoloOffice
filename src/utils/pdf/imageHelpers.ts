@@ -31,7 +31,7 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 
 export interface PdfImage {
   source: string;
-  format: 'PNG';
+  format: 'PNG' | 'JPEG';
   width: number;
   height: number;
 }

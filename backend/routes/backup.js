@@ -34,7 +34,9 @@ export const JSONB_COLUMNS = {
   'euer_entry_history': ['old_data', 'new_data'],
   'invoice_history': ['old_data', 'new_data'],
   'incoming_e_invoices': ['extracted_data'],
-  'direct_debit_batches': ['creditor']
+  'direct_debit_batches': ['creditor'],
+  'shop_orders': ['data'],
+  'shop_refunds': ['data']
 };
 
 export const BACKUP_TABLES = [
@@ -72,7 +74,8 @@ export const BACKUP_TABLES = [
   'customer_specific_hourly_rates',
   'customer_specific_materials',
   'incoming_e_invoices',
-  'course_groups', 'course_participants', 'course_enrollments', 'course_sessions', 'course_attendance', 'course_charges', 'sepa_mandates', 'direct_debit_batches', 'direct_debit_items'
+  'course_groups', 'course_participants', 'course_enrollments', 'course_sessions', 'course_attendance', 'course_charges', 'sepa_mandates', 'direct_debit_batches', 'direct_debit_items',
+  'number_series', 'shop_connections', 'shop_orders', 'shop_refunds'
 ];
 
 // Änderungshistorien stehen bewusst nicht in dieser Liste. Sie sind per
@@ -81,6 +84,7 @@ export const BACKUP_TABLES = [
 // Nachweis, wer wann was geändert hat, darf durch das Einspielen einer
 // Sicherung nicht verschwinden. Die Sätze aus der Sicherung kommen hinzu.
 const RESTORE_CLEAR_TABLES = [
+  'shop_refunds', 'shop_orders', 'shop_connections',
   'direct_debit_items', 'direct_debit_batches', 'sepa_mandates', 'course_charges', 'course_attendance', 'course_sessions', 'course_enrollments', 'course_participants', 'course_groups',
   'vat_payments', 'levy_payments', 'recurring_expense_runs', 'recurring_expenses', 'euer_forecasts', 'euer_allowance_series', 'income_tax_items', 'tax_profiles', 'workspace_extensions',
   'email_history', 'customer_emails', 'customer_hourly_rates',
@@ -88,7 +92,7 @@ const RESTORE_CLEAR_TABLES = [
   'recurring_invoice_runs', 'recurring_invoices',
   'job_time_entries', 'job_attachments',
   'quote_attachments', 'quote_items',
-  'invoice_attachments', 'invoice_original_documents', 'invoice_items', 'invoice_job_sources', 'calendar_events', 'work_location_days', 'job_entries', 'job_recurrences', 'invoices', 'quotes',
+  'invoice_attachments', 'invoice_original_documents', 'invoice_items', 'invoice_job_sources', 'calendar_events', 'work_location_days', 'job_entries', 'job_recurrences', 'invoices', 'number_series', 'quotes',
   'hourly_rates', 'material_templates', 'customers', 'company',
   'yearly_invoice_start_numbers', 'receipts', 'fixed_assets', 'euer_entries', 'income_sources', 'incoming_e_invoices'
 ];
@@ -110,6 +114,7 @@ const RESTORE_ORDER = [
   'recurring_invoices',
   'calendar_events',
   'work_location_days',
+  'number_series',
   'invoices',
   'receipts',
   'invoice_items',
@@ -130,7 +135,8 @@ const RESTORE_ORDER = [
   'incoming_e_invoices',
   'levy_payments',
   'vat_payments',
-  'course_groups', 'course_participants', 'course_enrollments', 'course_sessions', 'course_attendance', 'course_charges', 'sepa_mandates', 'direct_debit_batches', 'direct_debit_items'
+  'course_groups', 'course_participants', 'course_enrollments', 'course_sessions', 'course_attendance', 'course_charges', 'sepa_mandates', 'direct_debit_batches', 'direct_debit_items',
+  'shop_connections', 'shop_orders', 'shop_refunds'
 ];
 
 // Historische Sicherungen können die Migrationstabelle enthalten. Sie wird
@@ -159,9 +165,13 @@ const WORKSPACE_SCOPED_TABLES = new Set([
   'customer_specific_hourly_rates', 'customer_specific_materials', 'incoming_e_invoices',
   'invoice_history',
   'course_groups', 'course_participants', 'course_enrollments', 'course_sessions', 'course_attendance', 'course_charges', 'sepa_mandates', 'direct_debit_batches', 'direct_debit_items',
+  'number_series', 'shop_connections', 'shop_orders', 'shop_refunds',
 ]);
 
 function prepareBackupRecord(table, record) {
+  // Der Zugang zum Shop gehört nicht in eine Datei. Nach dem Einspielen ist die Verbindung
+  // gesperrt, bis ein neuer Schlüssel vergeben ist; sonst schrieben zwei Kopien Rechnungen.
+  if (table === 'shop_connections') return { ...record, key_hash: null, key_hint: null, secret_encrypted: null, status: 'locked' };
   if (table !== 'smtp_settings') return record;
   return { ...record, smtp_pass: null, smtp_pass_encrypted: null };
 }
@@ -381,7 +391,8 @@ async function restoreBackupTables(client, backupData, workspaceId, restoreCompa
     const columns = [...incomingColumns]
       .filter(column => schemaColumns.has(column))
       .filter(column => !(table === 'invoices' && deferredInvoiceColumns.has(column)))
-      .filter(column => column !== 'smtp_pass' && column !== 'smtp_pass_encrypted');
+      .filter(column => column !== 'smtp_pass' && column !== 'smtp_pass_encrypted')
+      .filter(column => !(table === 'shop_connections' && ['key_hash', 'key_hint', 'secret_encrypted'].includes(column)));
 
     if (WORKSPACE_SCOPED_TABLES.has(table)) {
       if (!schemaColumns.has('workspace_id')) throw new Error(`Restore-Tabelle ${table} hat keine Workspace-Spalte.`);
@@ -403,6 +414,9 @@ async function restoreBackupTables(client, backupData, workspaceId, restoreCompa
         const values = columns.map(column => {
           if (column === 'workspace_id') return workspaceId;
           if (table === 'company' && column === 'id') return restoreCompanyId;
+          if (table === 'shop_connections' && column === 'status') return 'locked';
+          // Ein offener Versand aus der Sicherung könnte längst erledigt sein.
+          if ((table === 'shop_orders' || table === 'shop_refunds') && column === 'mail_state' && ['pending', 'sending'].includes(restoredRecord[column])) return 'failed';
           if ((table === 'hourly_rates' || table === 'material_templates') && column === 'company_id') {
             return restoreCompanyId;
           }

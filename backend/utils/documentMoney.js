@@ -99,13 +99,19 @@ export function calculateDocumentMoney(data, { documentType = data?.documentType
     return { rate: bucket.rate, taxable, amount: roundedDivision(taxable * bucket.rate, 10_000n) };
   });
   // Vereinbarter Endpreis (brutto): 45,00 € lassen sich mit 19 % aus keinem ganzen Netto-Cent
-  // errechnen. Genau dieser eine Cent wird in der Steuer ausgeglichen. Weicht die Summe
-  // stärker ab, wurde die Rechnung inhaltlich geändert und die Angabe gilt nicht mehr.
+  // errechnen. Je Steuersatz kann ein Cent fehlen; er wird in der Steuer ausgeglichen, beim
+  // größten Betrag zuerst. Weicht die Summe stärker ab, wurde die Rechnung inhaltlich geändert
+  // und die Angabe gilt nicht mehr.
   const agreed = decimal(data.agreedTotal, 'Der vereinbarte Endbetrag', { optional: true, absolute: true, preview: true });
   const taxed = taxes.filter(entry => entry.rate > 0n && entry.amount > 0n);
-  if (agreed > 0n && taxed.length === 1) {
+  if (agreed > 0n && taxed.length > 0) {
     const difference = agreed - discountedSubtotal - taxes.reduce((sum, entry) => sum + entry.amount, 0n);
-    if (difference === 1n || difference === -1n) taxed[0].amount += difference;
+    const step = difference < 0n ? -1n : 1n;
+    const cents = Number(difference * step);
+    if (cents <= taxed.length) {
+      const largestFirst = [...taxed].sort((a, b) => Number(b.taxable - a.taxable) || Number(b.rate - a.rate));
+      for (const entry of largestFirst.slice(0, cents)) entry.amount += step;
+    }
   }
   let tax = 0n;
   const taxBreakdown = {};

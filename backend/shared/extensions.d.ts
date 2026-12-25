@@ -1,5 +1,5 @@
 /** Neue Erweiterungen hier ergänzen; die Oberfläche verlangt dann einen Eintrag in `src/extensions/registry.ts`. */
-export type ExtensionId = 'jobTracking' | 'quotes' | 'reporting' | 'taxes' | 'courses';
+export type ExtensionId = 'jobTracking' | 'quotes' | 'reporting' | 'taxes' | 'courses' | 'shop';
 
 export type ExtensionAccessReason = 'included' | 'selfhosted' | 'trial' | 'booked' | 'granted' | 'booking_required' | 'unknown';
 

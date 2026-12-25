@@ -78,9 +78,9 @@ router.post('/', async (req, res) => {
       globalDiscountValue,
       globalDiscountAmount,
       sourceQuoteId,
-      vatTreatment,
+      vatTreatment, numberSeriesId,
     } = req.body;
-    const invoice = await createInvoice({ invoiceNumber, customerId, items, notes, attachments, issueDate, dueDate, serviceDate, status, globalDiscountType, globalDiscountValue, globalDiscountAmount, sourceQuoteId, vatTreatment, documentType: 'invoice' });
+    const invoice = await createInvoice({ invoiceNumber, customerId, items, notes, attachments, issueDate, dueDate, serviceDate, status, globalDiscountType, globalDiscountValue, globalDiscountAmount, sourceQuoteId, vatTreatment, numberSeriesId, documentType: 'invoice' });
     res.status(201).json(invoice);
   } catch (error) {
     logger.error('Failed to create invoice', {

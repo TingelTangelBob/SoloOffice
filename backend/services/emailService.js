@@ -10,6 +10,7 @@ import { smtpTransportOptions } from '../utils/smtpSettings.js';
 import { describeInterest, normalizeReminderClaim } from '../shared/reminderClaim.js';
 import { hostedInstance } from '../utils/signupConfig.js';
 import { assertSmtpTarget } from '../utils/smtpTarget.js';
+import { escapeHtml } from './emailTemplates.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -829,6 +830,35 @@ export const sendInvoiceEmail = async (customerEmail, invoicePDF, invoiceData, f
     }
     
     throw new Error(`E-Mail-Versand fehlgeschlagen: ${error.message}`);
+  }
+};
+
+/** Rechnung oder Gutschrift zu einer Shop-Bestellung. Bezahltes wird nicht noch einmal eingefordert. */
+export const sendShopDocumentEmail = async (recipient, pdf, document, { creditNote = false, orderNumber = '' } = {}) => {
+  const transporter = await createTransporter();
+  const sender = await getSenderInfo();
+  const label = creditNote ? 'Gutschrift' : 'Rechnung';
+  const order = escapeHtml(orderNumber);
+  const subject = `${label} ${document.invoiceNumber} zu Ihrer Bestellung ${orderNumber}`;
+  const html = `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; line-height: 1.6; color: #333;">
+    <p>Guten Tag,</p>
+    <p>${creditNote ? `anbei erhalten Sie die Gutschrift ${document.invoiceNumber} zu Ihrer Bestellung ${order}.` : `vielen Dank für Ihre Bestellung ${order}. Anbei erhalten Sie die Rechnung ${document.invoiceNumber} als PDF.`}</p>
+    <p>Mit freundlichen Grüßen<br>${escapeHtml(sender.name || 'Ihr Team')}</p>
+  </div>`;
+  const history = {
+    sender_email: sender.email, sender_name: sender.name, recipient_email: recipient, subject, body_html: html,
+    attachments: [{ filename: `${label}_${document.invoiceNumber}.pdf`, size: pdf.length, contentType: 'application/pdf' }],
+    invoice_id: document.id, invoice_number: document.invoiceNumber, customer_id: document.customerId || null, customer_name: document.customerName || 'Unknown', email_type: 'invoice_zugferd',
+  };
+  try {
+    const result = await transporter.sendMail({
+      from: { name: sender.name, address: sender.email }, to: recipient, bcc: customerEmailCopy(sender.email, recipient), subject, html,
+      attachments: [{ filename: `${label}_${sanitizeFilename(document.invoiceNumber)}.pdf`, content: pdf, contentType: 'application/pdf' }],
+    });
+    await saveEmailToHistory({ ...history, message_id: result.messageId, smtp_response: result }, 'sent');
+  } catch (error) {
+    await saveEmailToHistory(history, 'failed', error.message);
+    throw error;
   }
 };
 

@@ -11,7 +11,7 @@ import {
 } from '../utils/auth.js';
 
 const writeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const settingsPrefixes = ['/company', '/hourly-rates', '/material-templates', '/email-management', '/backup', '/yearly-invoice-start-numbers', '/workspace-setup', '/takeover'];
+const settingsPrefixes = ['/company', '/hourly-rates', '/material-templates', '/email-management', '/backup', '/yearly-invoice-start-numbers', '/workspace-setup', '/takeover', '/number-series', '/shop/connections'];
 const sensitivePrefixes = ['/email-management', '/backup'];
 
 function getSessionToken(req) {

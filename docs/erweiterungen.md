@@ -11,7 +11,7 @@ ein- und ausschaltet. Es gibt zwei Arten:
 SoloOffice steht unter der AGPL. Bezahlt wird deshalb der Betrieb im gehosteten Angebot,
 nicht der Code.
 
-Die erste Zusatzfunktion ist [Kurse & Unterricht](kurse-unterricht.md).
+Bisherige Zusatzfunktionen: [Kurse & Unterricht](kurse-unterricht.md) und [Shop-Anbindung](shop-schnittstelle.md).
 
 ## Neue Erweiterung anlegen
 

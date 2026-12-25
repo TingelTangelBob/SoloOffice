@@ -21,6 +21,8 @@ function mapInvoice(row) {
     dueDate: row.due_date,
     serviceDate: row.service_date || null,
     vatTreatment: row.vat_treatment || null,
+    numberSeriesId: row.number_series_id || null,
+    prepaidOn: row.prepaid_on || null,
     agreedTotal: row.agreed_total == null ? null : parseFloat(row.agreed_total),
     items: row.items || [],
     attachments: row.attachments || [],

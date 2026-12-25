@@ -1,11 +1,11 @@
-import { BarChart3, Briefcase, Calculator, FileCheck, GraduationCap, type LucideIcon } from 'lucide-react';
+import { BarChart3, Briefcase, Calculator, FileCheck, GraduationCap, Store, type LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { ExtensionId } from '../../backend/shared/extensions.js';
 import { TAX_TEXTS } from '../../backend/shared/taxTexts.js';
 
 /** Seite einer Erweiterung. `initialAction` ist der erste Teil hinter dem Seitennamen in der Adresse. */
 export interface ExtensionPageProps {
-  onNavigate: (page: string, filter?: string) => void;
+  onNavigate: (page: string, filter?: string, searchTerm?: string, invoiceId?: string) => void;
   initialAction?: string;
 }
 
@@ -45,6 +45,11 @@ export const EXTENSION_UI: Record<ExtensionId, ExtensionUi> = {
     icon: GraduationCap,
     navItems: [{ id: 'courses', label: 'Kurse', icon: GraduationCap, section: 'arbeit' }],
     pages: { courses: () => import('../components/courses/CoursesPage').then(({ CoursesPage: page }) => ({ default: page })) },
+  },
+  shop: {
+    icon: Store,
+    navItems: [{ id: 'shop', label: 'Shop', icon: Store, section: 'arbeit' }],
+    pages: { shop: () => import('../components/shop/ShopPage').then(({ ShopPage: page }) => ({ default: page })) },
   },
 };
 

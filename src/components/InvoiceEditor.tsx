@@ -47,6 +47,7 @@ import { useAuth } from '../context/AuthContext';
 import { calendarToday } from '../../backend/shared/calendarToday.js';
 import { invoiceDueDate } from '../../backend/shared/documentDates.js';
 import { useDirtyCloseGuard } from '../hooks/useDirtyCloseGuard';
+import { numberSeriesApi, type NumberSeries } from '../services/shopApi';
 import { calculateDocumentMoney } from '../../backend/utils/documentMoney.js';
 
 /** Feste Breiten für Zahlenfelder, damit auch fünfstellige Preise ganz lesbar sind; die Beschreibung füllt den Rest. */
@@ -648,6 +649,15 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
   const savingRef = useRef(false);
   const [draftInitialized, setDraftInitialized] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [numberSeries, setNumberSeries] = useState<NumberSeries[]>([]);
+  const [numberSeriesId, setNumberSeriesId] = useState('');
+  useEffect(() => {
+    if (invoice) return;
+    let active = true;
+    // Ohne weitere Nummernkreise bleibt alles wie gewohnt, auch wenn das Laden scheitert.
+    numberSeriesApi.list().then(list => { if (active) setNumberSeries(list); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [invoice]);
 
   // Document Preview state
   const [documentPreview, setDocumentPreview] = useState<{
@@ -1035,7 +1045,7 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
       if (invoice) {
         await updateInvoice(invoice.id, invoiceData);
       } else {
-        await addInvoice(invoiceData);
+        await addInvoice(numberSeriesId ? { ...invoiceData, numberSeriesId } : invoiceData);
         // Die Rechnung ist angelegt. Scheitert nur das Nachladen, darf das nicht als Fehler gelten,
         // sonst legt ein zweites Speichern sie doppelt an. Der Provider protokolliert den Fehler.
         await refreshInvoices().catch(() => undefined);
@@ -1122,8 +1132,14 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
                     className={`form-input form-input-compact w-full ${invoice ? 'bg-gray-100 text-gray-500' : ''}`}
                   />
                   <p className="text-xs text-gray-600 mt-1">
-                    {invoice ? "Rechnungsnummern können nach der Erstellung nicht mehr geändert werden" : `Optional. Leer lassen für das Muster ${company.invoiceNumberPattern || 'RE-{YYYY}-{NNN}'}.`}
+                    {invoice ? "Rechnungsnummern können nach der Erstellung nicht mehr geändert werden" : `Optional. Leer lassen für das Muster ${numberSeries.find(item => item.id === numberSeriesId)?.invoicePattern || company.invoiceNumberPattern || 'RE-{YYYY}-{NNN}'}.`}
                   </p>
+                  {!invoice && numberSeries.length > 0 && (
+                    <select aria-label="Nummernkreis" value={numberSeriesId} onChange={event => setNumberSeriesId(event.target.value)} className="form-input form-input-compact mt-2 w-full">
+                      <option value="">Standard-Nummernkreis</option>
+                      {numberSeries.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  )}
                 </div>
                 <div className="min-w-0">
                   <label className="mb-1 block text-xs font-medium text-gray-700 sm:text-sm">

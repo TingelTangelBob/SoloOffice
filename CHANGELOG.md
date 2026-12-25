@@ -6,6 +6,10 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Shop-Anbindung: Neue Zusatzfunktion für Onlineshops. Bestellungen aus WooCommerce und Shopify werden ohne zusätzliche App zu Rechnungen, jeder andere Shop lässt sich über eine offene Schnittstelle anbinden (docs/shop-schnittstelle.md). Rechnungen entstehen beim Versand, bei Bezahlung oder auf Klick, Erstattungen werden zu Gutschriften, der Versand per E-Mail ist möglich. Mit echten Shops ist die Anbindung noch nicht erprobt. Für WooCommerce und Shopify braucht der Server einen `ENCRYPTION_KEY`. Migration 082 läuft beim Start automatisch (SO-113).
+- Nummernkreise: Neben dem Standard lassen sich weitere Nummernkreise anlegen, etwa für den Shop, und beim Schreiben einer Rechnung auswählen (SO-113).
+- Rechnungen, die im Shop schon bezahlt sind, weisen das in PDF, XRechnung und ZUGFeRD aus und nennen kein Konto zur Überweisung (SO-113).
+- Der Server erzeugt Rechnungs-PDFs jetzt selbst, mit eingebetteten Schriften (SO-93).
 - Kurse & Unterricht: Neue Zusatzfunktion für Musiklehrer, Nachhilfe, Trainer und Kursleiter. Sie führt Gruppen mit Teilnehmern, Warteliste, Terminen und Anwesenheit, erstellt die Monatsbeiträge in einem Lauf als Rechnungsentwürfe (eine Rechnung je Zahler) und erzeugt SEPA-Lastschriftdateien (pain.008.001.08) mit Mandaten und Rücklastschriften. Die Bankdatei ist noch nicht mit einer echten Bank erprobt. Für Mandate braucht der Server einen `ENCRYPTION_KEY`. Migration 081 läuft beim Start automatisch (SO-111).
 - Erweiterungen: Neue Erweiterungen lassen sich jetzt als eigene Bausteine ergänzen, mit Menüpunkt, Seite und Schalter. Im gehosteten Angebot können Zusatzfunktionen künftig einzeln zum Tarif gebucht und zum Monatsende gekündigt werden, auf dem eigenen Server sind sie ohne Buchung nutzbar. Migration 080 läuft beim Start automatisch (SO-110).
 - Stripe-Import: Die Knöpfe im Importdialog sehen wieder aus wie in den übrigen Dialogen.

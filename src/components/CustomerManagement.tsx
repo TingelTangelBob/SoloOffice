@@ -83,6 +83,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
   const [showDiscardModal, setShowDiscardModal] = useState(false);
   const [deleteCustomerId, setDeleteCustomerId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [origin, setOrigin] = useState<'all' | 'shop' | 'manual'>('all');
   const [showImport, setShowImport] = useState(false);
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
   const [sortState, setSortState] = useState<SortState>({ key: 'customerNumber', direction: 'asc' });
@@ -129,6 +130,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
     const filtered = customers.filter(customer => {
       const customerName = customer.name || '';
       const customerEmail = customer.email || '';
+      if (origin !== 'all' && (customer.origin === 'shop') !== (origin === 'shop')) return false;
       return (
         customerName.toLocaleLowerCase(company.locale || 'de-DE').includes(searchTermLower) ||
         customerEmail.toLocaleLowerCase(company.locale || 'de-DE').includes(searchTermLower) ||
@@ -144,7 +146,7 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
       if (key === 'address') return formatCustomerAddress(customer);
       return customer.customerNumber;
     }, company.locale || 'de-DE');
-  }, [company.locale, customers, searchTerm, sortState]);
+  }, [company.locale, customers, origin, searchTerm, sortState]);
 
   const handleOpenModal = useCallback((customer?: Customer) => {
     if (!canWrite) {
@@ -1001,6 +1003,11 @@ export function CustomerManagement({ initialFilter, initialCustomerId, onNavigat
             {filteredCustomers.length} {filteredCustomers.length === 1 ? terminology.entity.singular : terminology.entity.plural}
             {showArchived && <span className="ml-1">· Archiv inklusive</span>}
           </p>
+          {customers.some(customer => customer.origin === 'shop') && (
+            <select aria-label="Herkunft" value={origin} onChange={event => setOrigin(event.target.value as typeof origin)} className="form-input form-input-compact ml-auto w-auto">
+              <option value="all">Alle</option><option value="manual">Ohne Shop</option><option value="shop">Nur aus dem Shop</option>
+            </select>
+          )}
           <label className="inline-flex items-center gap-2 text-sm text-gray-600">
             <input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} className="h-4 w-4 rounded border-gray-300 text-primary-custom focus:ring-primary-custom" />
             Archivierte anzeigen

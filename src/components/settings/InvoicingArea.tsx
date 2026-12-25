@@ -8,6 +8,7 @@ import { parsePaymentMethods } from '../../utils/paymentInformation';
 import { SettingsCard, SettingsField, type SettingsSaveMessage } from './SettingsUi';
 import { choiceCardClass, DEFAULT_CREDIT_NOTE_NUMBER_PATTERN, DEFAULT_INVOICE_NUMBER_PATTERN } from './settingsStyles';
 import type { CompanySettingsAreaProps } from './settingsAreaProps';
+import { NumberSeriesList } from './NumberSeriesList';
 import { bicFormatError, ibanFormatError } from '../../../backend/shared/companyValidation.js';
 
 function YearlyStartNumbers() {
@@ -304,6 +305,9 @@ export function InvoicingArea({ formData, setFormData, terminology, onNavigate }
         </div>
         <div className="mt-4">
           <YearlyStartNumbers />
+        </div>
+        <div className="mt-4">
+          <NumberSeriesList />
         </div>
       </SettingsCard>
 
