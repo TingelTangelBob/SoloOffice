@@ -61,6 +61,7 @@ import { workspaceSuspensionGuard } from './middleware/workspaceSuspension.js';
 import { persistentRateLimit, pruneRateLimitBuckets } from './middleware/rateLimit.js';
 import { requestTracing } from './middleware/requestTracing.js';
 import { metricsMiddleware, getMetricsSnapshot, metricsAccessStatus } from './utils/metrics.js';
+import { runDataRetention } from './services/dataRetention.js';
 import { pruneSessions } from './services/sessionMaintenance.js';
 import { DIGEST_INTERVAL_MS, runNotificationDigest } from './services/notificationDigest.js';
 import eInvoicesRouter from './routes/eInvoices.js';
@@ -301,9 +302,12 @@ async function startServer() {
     if (billing.config.enabled) logger.info('Stripe-Abrechnung aktiv', { livemode: billing.config.livemode });
     else if (billing.config.reason !== 'not_configured') logger.warn('Stripe-Abrechnung bleibt aus', { reason: billing.config.reason, missing: billing.config.missing });
     await pruneSessions();
+    const retention = () => runDataRetention().catch(error => logger.warn('Löschlauf fehlgeschlagen', { error: error.message }));
+    void retention();
     const maintenanceInterval = setInterval(() => {
       pruneRateLimitBuckets().catch(error => logger.warn('Rate-Limit-Bereinigung fehlgeschlagen', { error: error.message }));
       pruneSessions().catch(error => logger.warn('Session-Bereinigung fehlgeschlagen', { error: error.message }));
+      void retention();
       billing.maintain().catch(error => logger.warn('Abgleich der Abrechnung fehlgeschlagen', { error: error.message }));
     }, 60 * 60 * 1000);
     app.locals.maintenanceInterval = maintenanceInterval;
