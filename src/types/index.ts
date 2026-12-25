@@ -114,6 +114,8 @@ export interface Invoice extends Timestamps, GlobalDiscount {
   serviceDate?: Date | null;
   /** Steuerliche Behandlung einer 0-%-Rechnung (SO-104); null = aus dem Kundenland vorgeschlagen. */
   vatTreatment?: InvoiceVatTreatment | null;
+  /** Vereinbarter Endpreis (brutto) aus dem Beitragslauf; gleicht höchstens einen Cent aus. */
+  agreedTotal?: number | null;
   items: InvoiceItem[];
   subtotal: number;
   taxAmount: number;
@@ -158,6 +160,7 @@ export type RecurringInvoiceFrequency = 'monthly' | 'quarterly' | 'semiannual' |
 export type RecurringInvoiceIntervalUnit = 'day' | 'week' | 'month' | 'year';
 export type RecurringInvoiceStatus = 'active' | 'paused' | 'ended';
 export type RecurringInvoiceRunStatus = 'success' | 'failure';
+export type DirectDebitItemStatus = 'submitted' | 'paid' | 'returned' | 'cancelled';
 
 export interface RecurringInvoice extends Timestamps, GlobalDiscount {
   id: UUID;
@@ -366,7 +369,8 @@ export interface JobEntry extends Timestamps {
   sourceQuoteNumber?: string;
 }
 
-export type CalendarEventType = 'vacation';
+/** `course` sind Termine der Erweiterung „Kurse & Unterricht“; sie werden nur angezeigt. */
+export type CalendarEventType = 'vacation' | 'course';
 
 export interface CalendarEvent extends Timestamps {
   id: UUID;
@@ -376,6 +380,7 @@ export interface CalendarEvent extends Timestamps {
   endDate: string;
   notes?: string;
   allDay?: boolean;
+  startTime?: string;
 }
 
 /** Ein selbst geprüfter Arbeitsort-Merkmal pro Person und Kalendertag. */

@@ -3,6 +3,7 @@ import { pool, query } from '../database.js';
 import { normalizeEuerVatFields } from '../utils/euerVatValidation.js';
 import { assertDateOnly } from '../shared/recurrence.js';
 import { EUER_ALLOWANCE_KINDS, getAllowanceDefinition } from '../shared/allowances.js';
+import { syncInvoicePaymentStatus } from '../services/invoicePayments.js';
 import { receiptGrossAmount, receiptPaidAmount, receiptPaymentCapError, syncReceiptLink } from '../utils/receiptPayments.js';
 
 // pg liefert DATE als lokale Mitternacht; String(Date) ergäbe kein ISO-Datum.
@@ -74,22 +75,6 @@ function toHistory(row) {
     newData: row.new_data || undefined,
     changedAt: row.changed_at,
   };
-}
-
-async function syncInvoicePaymentStatus(client, invoiceId) {
-  if (!invoiceId) return;
-  await client.query(`
-    UPDATE invoices i
-    SET status = CASE
-      WHEN COALESCE((SELECT SUM(ee.amount) FROM euer_entries ee
-        WHERE ee.source_type = 'invoice_payment' AND ee.source_id = i.id AND ee.status = 'active'), 0) >= i.total - 0.005
-        THEN 'paid'
-      WHEN i.status = 'paid' AND i.due_date < CURRENT_DATE THEN 'overdue'
-      WHEN i.status = 'paid' THEN 'sent'
-      ELSE i.status
-    END
-    WHERE i.id = $1 AND COALESCE(i.document_type, 'invoice') = 'invoice'
-  `, [invoiceId]);
 }
 
 const ALLOWANCE_DETAILS_MAX_LENGTH = 8000;

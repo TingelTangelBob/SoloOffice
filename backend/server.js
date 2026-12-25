@@ -41,6 +41,8 @@ import userPreferencesRouter from './routes/userPreferences.js';
 import workspaceSetupRouter from './routes/workspaceSetup.js';
 import takeoverRouter from './routes/takeover.js';
 import extensionsRouter from './routes/extensions.js';
+import coursesRouter from './routes/courses.js';
+import directDebitsRouter, { settlementRouter } from './routes/directDebits.js';
 import taxProfilesRouter from './routes/taxProfiles.js';
 import recurringExpensesRouter from './routes/recurringExpenses.js';
 import levyPaymentsRouter from './routes/levyPayments.js';
@@ -210,6 +212,10 @@ app.use('/api/recurring-expenses', recurringExpensesRouter);
 app.use('/api/levy-payments', levyPaymentsRouter);
 app.use('/api/forecast', forecastRouter);
 app.use('/api/vat', vatRouter);
+app.use('/api/courses', coursesRouter);
+// Eingereichte Lastschriften abschließen und Mandate widerrufen geht auch ohne gebuchte Erweiterung.
+app.use('/api/direct-debits', settlementRouter);
+app.use('/api/direct-debits', directDebitsRouter);
 
 app.get('/metrics', (req, res) => {
   const accessStatus = metricsAccessStatus(process.env.METRICS_TOKEN, req.get('authorization'));

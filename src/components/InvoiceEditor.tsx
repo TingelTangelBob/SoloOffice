@@ -951,7 +951,8 @@ export function InvoiceEditor({ invoice, initialCustomerId, onClose, onCreateCus
       items,
       globalDiscountType: formData.globalDiscountType,
       globalDiscountValue: formData.globalDiscountValue,
-      globalDiscountAmount: formData.globalDiscountAmount
+      globalDiscountAmount: formData.globalDiscountAmount,
+      agreedTotal: invoice?.agreedTotal,
     };
     
     const calculation = calculateInvoiceWithDiscounts(invoiceData);

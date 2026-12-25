@@ -172,6 +172,7 @@ export async function createInvoice(data, transactionHook) {
     sourceQuoteId = null,
     sourceJobIds = [],
     vatTreatment: requestedVatTreatment = null,
+    agreedTotal = null,
   } = data;
 
   if (!['invoice', 'credit_note'].includes(documentType)) {
@@ -354,10 +355,10 @@ export async function createInvoice(data, transactionHook) {
 
     // Insert invoice
     const invoiceResult = await client.query(`
-      INSERT INTO invoices (invoice_number, document_type, reference_invoice_id, credit_note_reason, recurring_invoice_id, source_quote_id, customer_id, customer_name, issue_date, due_date, service_date, subtotal, tax_amount, total, status, notes, global_discount_type, global_discount_value, global_discount_amount, document_snapshot, vat_treatment)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+      INSERT INTO invoices (invoice_number, document_type, reference_invoice_id, credit_note_reason, recurring_invoice_id, source_quote_id, customer_id, customer_name, issue_date, due_date, service_date, subtotal, tax_amount, total, status, notes, global_discount_type, global_discount_value, global_discount_amount, document_snapshot, vat_treatment, agreed_total)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
       RETURNING *
-    `, [invoiceNumber, documentType, referenceInvoiceId, creditNoteReason, recurringInvoiceId, sourceQuoteId, customerId, documentSnapshot.customer.name, issueDate, dueDate, serviceDate || null, subtotal, taxAmount, total, 'draft', notes, globalDiscountType, globalDiscountValue, globalDiscAmount, JSON.stringify(documentSnapshot), vatTreatment]);
+    `, [invoiceNumber, documentType, referenceInvoiceId, creditNoteReason, recurringInvoiceId, sourceQuoteId, customerId, documentSnapshot.customer.name, issueDate, dueDate, serviceDate || null, subtotal, taxAmount, total, 'draft', notes, globalDiscountType, globalDiscountValue, globalDiscAmount, JSON.stringify(documentSnapshot), vatTreatment, agreedTotal]);
 
     const invoiceId = invoiceResult.rows[0].id;
 
@@ -471,6 +472,7 @@ export async function updateInvoice(id, data) {
       globalDiscountType: value('globalDiscountType', 'global_discount_type'),
       globalDiscountValue: value('globalDiscountValue', 'global_discount_value'),
       globalDiscountAmount: data.globalDiscountType === null ? 0 : value('globalDiscountAmount', 'global_discount_amount'),
+      agreedTotal: current.agreed_total,
     }, { documentType: current.document_type || 'invoice' }) : null;
     const merged = {
       customerId: value('customerId', 'customer_id'), customerName: current.customer_name,

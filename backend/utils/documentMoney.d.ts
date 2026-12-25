@@ -14,6 +14,8 @@ export interface MoneyDocument {
   globalDiscountType?: 'percentage' | 'fixed' | null;
   globalDiscountValue?: number | null;
   globalDiscountAmount?: number | null;
+  /** Vereinbarter Endpreis (brutto); gleicht höchstens einen Cent in der Steuer aus. */
+  agreedTotal?: number | null;
 }
 export function calculateDocumentMoney(data: MoneyDocument, options?: {
   documentType?: 'invoice' | 'credit_note' | 'quote';

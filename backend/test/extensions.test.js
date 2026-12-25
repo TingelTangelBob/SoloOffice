@@ -97,8 +97,8 @@ test('Selbsthosting und Kataloge ohne Zusatzfunktion brauchen weder Datenbank no
   const options = { db: { query: fail }, billing: { addonState: fail } };
   const own = await createExtensionAccessService({ ...options, env: { SIGNUP_ENABLED: 'false' }, catalog }).overview('w1');
   assert.equal(own.get('kurse').access.reason, 'selfhosted');
-  const hosted = await createExtensionAccessService({ ...options, env: { SOLOOFFICE_HOSTED: 'true' } }).overview('w1');
-  assert.equal(hosted.get('taxes').access.allowed, true);
+  const hosted = await createExtensionAccessService({ ...options, env: { SOLOOFFICE_HOSTED: 'true' }, catalog: createExtensionCatalog([base]) }).overview('w1');
+  assert.equal(hosted.get('basis').access.allowed, true);
 });
 
 test('Buchbar ist nur eine Zusatzfunktion mit hinterlegtem Stripe-Preis', () => {

@@ -4,6 +4,7 @@ import type { HelpArticle, HelpBlock, HelpCategoryId } from './types.js';
 import { ersteSchritteArticles } from './articles/erste-schritte.js';
 import { kundenAngeboteArticles } from './articles/kunden-angebote.js';
 import { auftraegeKalenderArticles } from './articles/auftraege-kalender.js';
+import { kurseArticles } from './articles/kurse.js';
 import { rechnungenArticles } from './articles/rechnungen.js';
 import { mahnungenZahlungenArticles } from './articles/mahnungen-zahlungen.js';
 import { belegeAusgabenArticles } from './articles/belege-ausgaben.js';
@@ -19,6 +20,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   ...ersteSchritteArticles,
   ...kundenAngeboteArticles,
   ...auftraegeKalenderArticles,
+  ...kurseArticles,
   ...rechnungenArticles,
   ...mahnungenZahlungenArticles,
   ...belegeAusgabenArticles,

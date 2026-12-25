@@ -33,7 +33,8 @@ export const JSONB_COLUMNS = {
   'receipts': ['extracted_data', 'ocr_extracted_data'],
   'euer_entry_history': ['old_data', 'new_data'],
   'invoice_history': ['old_data', 'new_data'],
-  'incoming_e_invoices': ['extracted_data']
+  'incoming_e_invoices': ['extracted_data'],
+  'direct_debit_batches': ['creditor']
 };
 
 export const BACKUP_TABLES = [
@@ -70,7 +71,8 @@ export const BACKUP_TABLES = [
   'customer_hourly_rates',
   'customer_specific_hourly_rates',
   'customer_specific_materials',
-  'incoming_e_invoices'
+  'incoming_e_invoices',
+  'course_groups', 'course_participants', 'course_enrollments', 'course_sessions', 'course_attendance', 'course_charges', 'sepa_mandates', 'direct_debit_batches', 'direct_debit_items'
 ];
 
 // Änderungshistorien stehen bewusst nicht in dieser Liste. Sie sind per
@@ -79,6 +81,7 @@ export const BACKUP_TABLES = [
 // Nachweis, wer wann was geändert hat, darf durch das Einspielen einer
 // Sicherung nicht verschwinden. Die Sätze aus der Sicherung kommen hinzu.
 const RESTORE_CLEAR_TABLES = [
+  'direct_debit_items', 'direct_debit_batches', 'sepa_mandates', 'course_charges', 'course_attendance', 'course_sessions', 'course_enrollments', 'course_participants', 'course_groups',
   'vat_payments', 'levy_payments', 'recurring_expense_runs', 'recurring_expenses', 'euer_forecasts', 'euer_allowance_series', 'income_tax_items', 'tax_profiles', 'workspace_extensions',
   'email_history', 'customer_emails', 'customer_hourly_rates',
   'customer_specific_hourly_rates', 'customer_specific_materials',
@@ -126,7 +129,8 @@ const RESTORE_ORDER = [
   'email_history',
   'incoming_e_invoices',
   'levy_payments',
-  'vat_payments'
+  'vat_payments',
+  'course_groups', 'course_participants', 'course_enrollments', 'course_sessions', 'course_attendance', 'course_charges', 'sepa_mandates', 'direct_debit_batches', 'direct_debit_items'
 ];
 
 // Historische Sicherungen können die Migrationstabelle enthalten. Sie wird
@@ -154,6 +158,7 @@ const WORKSPACE_SCOPED_TABLES = new Set([
   'receipts', 'email_history', 'smtp_settings', 'customer_hourly_rates',
   'customer_specific_hourly_rates', 'customer_specific_materials', 'incoming_e_invoices',
   'invoice_history',
+  'course_groups', 'course_participants', 'course_enrollments', 'course_sessions', 'course_attendance', 'course_charges', 'sepa_mandates', 'direct_debit_batches', 'direct_debit_items',
 ]);
 
 function prepareBackupRecord(table, record) {

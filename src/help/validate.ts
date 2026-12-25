@@ -9,7 +9,7 @@ import type { HelpArticle, HelpBlock } from './types.js';
  * Test gleicht die Liste mit `pageLoaders.ts` ab.
  */
 export const HELP_LINKABLE_PAGES: readonly string[] = [
-  'dashboard', 'setup', 'customers', 'jobs', 'calendar', 'invoices', 'recurring-invoices', 'credit-notes',
+  'dashboard', 'setup', 'customers', 'jobs', 'calendar', 'courses', 'invoices', 'recurring-invoices', 'credit-notes',
   'taxes', 'euer', 'euer-start', 'vat', 'fixed-costs', 'fixed-assets', 'documents', 'quotes', 'reporting', 'reminders',
   'settings', 'profile', 'workspace', 'support', 'templates', 'positions', 'data-import', 'help',
 ];

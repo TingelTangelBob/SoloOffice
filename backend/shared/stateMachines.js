@@ -213,6 +213,27 @@ export const STATE_MACHINES = {
     notes: ['Bestätigte und übersprungene Fälligkeiten sind endgültig; ein Datenbank-Trigger sperrt jede weitere Änderung.'],
   },
 
+  directDebitItem: {
+    label: 'Lastschrift',
+    kind: 'workflow',
+    db: { table: 'direct_debit_items', column: 'status' },
+    tsType: 'DirectDebitItemStatus',
+    initial: 'submitted',
+    states: {
+      submitted: { label: 'Eingereicht', tone: 'progress' },
+      paid: { label: 'Eingezogen', tone: 'success' },
+      returned: { label: 'Zurückgebucht', tone: 'danger' },
+      cancelled: { label: 'Verworfen', tone: 'neutral' },
+    },
+    transitions: [
+      { from: 'submitted', to: 'paid', trigger: 'action', label: 'Eingang der Sammelgutschrift bestätigen' },
+      { from: 'submitted', to: 'returned', trigger: 'action', label: 'Rücklastschrift erfassen' },
+      { from: 'paid', to: 'returned', trigger: 'action', label: 'Rücklastschrift erfassen' },
+      { from: 'submitted', to: 'cancelled', trigger: 'action', label: 'Datei verwerfen', guard: 'Datei wurde nicht bei der Bank eingereicht' },
+    ],
+    notes: ['Eine Rechnung steht in höchstens einer eingereichten Lastschrift. Bezahlt ist sie erst nach der Bestätigung.'],
+  },
+
   importRun: {
     label: 'Importlauf',
     kind: 'workflow',

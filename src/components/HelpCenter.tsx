@@ -123,6 +123,7 @@ export function HelpCenter({ initialRoute, onNavigate }: HelpCenterProps) {
     jobs: company.jobTrackingEnabled === true,
     quotes: company.quotesEnabled === true,
     vat: isEnabled('taxes'),
+    courses: isEnabled('courses'),
   }), [company.jobTrackingEnabled, company.quotesEnabled, isEnabled]);
   const visible = useMemo(() => HELP_ARTICLES.filter(article => isArticleVisible(article, modules)), [modules]);
   const categories = useMemo(() => HELP_CATEGORIES.map(category => displayCategory(category, terminology)), [terminology]);

@@ -93,15 +93,26 @@ export function calculateDocumentMoney(data, { documentType = data?.documentType
     bucket.reduction += 1n;
     remainder -= 1n;
   }
+  const discountedSubtotal = afterItems - globalDiscount.amount;
+  const taxes = allocations.map(bucket => {
+    const taxable = bucket.base - bucket.reduction;
+    return { rate: bucket.rate, taxable, amount: roundedDivision(taxable * bucket.rate, 10_000n) };
+  });
+  // Vereinbarter Endpreis (brutto): 45,00 € lassen sich mit 19 % aus keinem ganzen Netto-Cent
+  // errechnen. Genau dieser eine Cent wird in der Steuer ausgeglichen. Weicht die Summe
+  // stärker ab, wurde die Rechnung inhaltlich geändert und die Angabe gilt nicht mehr.
+  const agreed = decimal(data.agreedTotal, 'Der vereinbarte Endbetrag', { optional: true, absolute: true, preview: true });
+  const taxed = taxes.filter(entry => entry.rate > 0n && entry.amount > 0n);
+  if (agreed > 0n && taxed.length === 1) {
+    const difference = agreed - discountedSubtotal - taxes.reduce((sum, entry) => sum + entry.amount, 0n);
+    if (difference === 1n || difference === -1n) taxed[0].amount += difference;
+  }
   let tax = 0n;
   const taxBreakdown = {};
-  for (const bucket of allocations) {
-    const taxable = bucket.base - bucket.reduction;
-    const amount = roundedDivision(taxable * bucket.rate, 10_000n);
+  for (const { rate, taxable, amount } of taxes) {
     tax += amount;
-    taxBreakdown[Number(bucket.rate) / 100] = { taxableAmount: asMoney(taxable), taxAmount: asMoney(amount) };
+    taxBreakdown[Number(rate) / 100] = { taxableAmount: asMoney(taxable), taxAmount: asMoney(amount) };
   }
-  const discountedSubtotal = afterItems - globalDiscount.amount;
   boundedMoney(discountedSubtotal + tax, 'Die Gesamtsumme');
   return {
     items, subtotal: asMoney(subtotal), itemDiscountAmount: asMoney(itemDiscountAmount),

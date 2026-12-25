@@ -4,7 +4,7 @@ import { accessFor, betaDiscountOpen, freeReminderStage, freeUntil, isBetaCoupon
 import { readEnv, setupStripe, writeEnv } from '../scripts/stripeSetup.js';
 import { encodeForm, verifyStripeSignature } from '../services/stripeClient.js';
 import { billingConfiguration, hostedStart } from '../utils/billingConfig.js';
-import { createExtensionCatalog } from '../shared/extensions.js';
+import { createExtensionCatalog, EXTENSION_CATALOG } from '../shared/extensions.js';
 import { STRIPE_TEST_ENV, createStripeDouble } from './helpers/stripeDouble.js';
 
 const plans = billingConfiguration(STRIPE_TEST_ENV).plans;
@@ -142,13 +142,15 @@ test('Einrichtung: legt Fehlendes einmal an, erkennt falsche Preise und hält Ge
     },
   };
   const first = await setupStripe(stripe, {}, { webhookUrl: 'https://app.example/api/stripe/webhook' });
-  assert.deepEqual(Object.values(store).slice(0, 5).map(list => list.length), [2, 1, 1, 1, 1]);
+  // Zwei Tarife und jede Zusatzfunktion im Katalog.
+  const addons = EXTENSION_CATALOG.filter(item => item.billing === 'addon').length;
+  assert.deepEqual(Object.values(store).slice(0, 5).map(list => list.length), [2 + addons, 1, 1, 1, 1]);
   assert.equal(first.result.STRIPE_WEBHOOK_SECRET, 'whsec_geheim');
   assert.doesNotMatch(first.log.join(), /whsec/);
   const second = await setupStripe(stripe, first.result, { webhookUrl: 'https://app.example/api/stripe/webhook' });
   assert.deepEqual(second.log, []);
   const withAddon = await setupStripe(stripe, first.result, { catalog: createExtensionCatalog([{ id: 'kurse', name: 'Kurse', description: 'Test', billing: 'addon', priceCents: 1000 }]) });
-  assert.match(withAddon.result.STRIPE_ADDON_PRICES, /^kurse=prices_\d+$/);
+  assert.match(withAddon.result.STRIPE_ADDON_PRICES, /(?:^|,)kurse=prices_\d+$/);
   assert.equal(store.prices.at(-1).lookup_key, 'solooffice_addon_kurse_monat');
   store.prices[0].unit_amount = 900;
   await assert.rejects(setupStripe(stripe, first.result), /6 € netto/);
