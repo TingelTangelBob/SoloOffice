@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Edit, Hash, Plus, Trash2 } from 'lucide-react';
 import { useFeedback } from '../../context/FeedbackContext';
 import { numberSeriesApi, type NumberSeries, type NumberSeriesInput } from '../../services/shopApi';
@@ -17,6 +18,8 @@ function SeriesDialog({ series, onClose, onSaved }: { series: NumberSeries | nul
   const [saving, setSaving] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    // Das Portal trennt nur das DOM; in React liefe das Ereignis ins Einstellungsformular weiter.
+    event.stopPropagation();
     setSaving(true); setError('');
     const { name, invoicePattern, creditNotePattern, startNumber } = form;
     try { await numberSeriesApi.save({ name, invoicePattern, creditNotePattern, startNumber }, series?.id); onSaved(); } catch (saveError) { setError(errorText(saveError)); setSaving(false); }
@@ -27,7 +30,8 @@ function SeriesDialog({ series, onClose, onSaved }: { series: NumberSeries | nul
       <input id={`series-${key}`} required maxLength={50} value={form[key]} onChange={event => setForm(current => ({ ...current, [key]: event.target.value }))} className="form-input font-mono" />
     </SettingsField>;
   };
-  return <DialogShell unsavedChangesGuard titleId={titleId} icon={Hash} title={series ? 'Nummernkreis bearbeiten' : 'Nummernkreis anlegen'} size="md" onClose={onClose} onSubmit={submit} fitContent simpleTitle footer={<DialogActions onCancel={onClose} primaryDisabled={saving} />}>
+  // Die Einstellungen sind selbst ein Formular, der Dialog muss deshalb außerhalb liegen.
+  return createPortal(<DialogShell unsavedChangesGuard titleId={titleId} icon={Hash} title={series ? 'Nummernkreis bearbeiten' : 'Nummernkreis anlegen'} size="md" onClose={onClose} onSubmit={submit} fitContent simpleTitle footer={<DialogActions onCancel={onClose} primaryDisabled={saving} />}>
     <div className="space-y-4">
       {error && <Notice variant="error">{error}</Notice>}
       <SettingsField id="series-name" label="Name" required><input id="series-name" required maxLength={80} value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} className="form-input" /></SettingsField>
@@ -35,7 +39,7 @@ function SeriesDialog({ series, onClose, onSaved }: { series: NumberSeries | nul
       {pattern('creditNotePattern', 'Muster für Gutschriften')}
       <SettingsField id="series-start" label="Startnummer" required><input id="series-start" type="number" required min={1} max={9999999} value={form.startNumber || ''} onChange={event => setForm(current => ({ ...current, startNumber: Number(event.target.value) }))} className="form-input" /></SettingsField>
     </div>
-  </DialogShell>;
+  </DialogShell>, document.getElementById('app-shell') ?? document.body);
 }
 
 /** Weitere Nummernkreise neben dem Standard, etwa für den Onlineshop. */
