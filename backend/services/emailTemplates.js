@@ -253,6 +253,13 @@ export const accountMails = {
 };
 
 /** Die Systemmails der Fachanwendung. Jede liefert {subject, html, text}. */
+/** AGB 9.4: Hinweis auf die Löschung nach dem Vertragsende. */
+function deletionNotice(deletableFrom) {
+  if (!deletableFrom) return [];
+  const day = new Date(deletableFrom).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
+  return [`Wenn Sie nicht weitermachen möchten, exportieren Sie Ihre Daten bitte rechtzeitig. Ab dem ${day} löschen wir den Arbeitsbereich endgültig.`];
+}
+
 export const systemMails = {
   verification({ email, link, name, signup = false }) {
     const body = renderSystemEmail({
@@ -364,7 +371,7 @@ export const systemMails = {
     return { subject: beta ? `SoloOffice: Kostenlose Beta-Zeit bis ${date}` : `SoloOffice: Ihre Testphase endet am ${date}`, ...body };
   },
 
-  freePeriodEnded({ email, link, beta = false }) {
+  freePeriodEnded({ email, link, beta = false, deletableFrom = null }) {
     const body = renderSystemEmail({
       title: 'Ihr Arbeitsbereich ist im Lesemodus',
       preheader: 'Ihre Daten bleiben sichtbar und exportierbar.',
@@ -372,6 +379,7 @@ export const systemMails = {
       paragraphs: [
         beta ? 'Ihre kostenlose Beta-Zeit bei SoloOffice ist abgelaufen.' : 'Ihre kostenlose Testphase bei SoloOffice ist abgelaufen.',
         'Ihr Arbeitsbereich ist deshalb jetzt im Lesemodus. Alle Daten bleiben sichtbar und lassen sich exportieren. Sobald Sie einen Tarif buchen, können Sie sofort weiterarbeiten.',
+        ...deletionNotice(deletableFrom),
       ],
       cta: { label: 'Tarif wählen', url: link },
       reason: 'Sie erhalten diese E-Mail, weil Sie unter dieser Adresse einen SoloOffice-Arbeitsbereich verwalten.',
@@ -380,7 +388,7 @@ export const systemMails = {
     return { subject: 'SoloOffice: Ihr Arbeitsbereich ist im Lesemodus', ...body };
   },
 
-  billingLocked({ email, link, ended = false }) {
+  billingLocked({ email, link, ended = false, deletableFrom = null }) {
     const body = renderSystemEmail({
       title: 'Ihr Arbeitsbereich ist im Lesemodus',
       preheader: 'Ihre Daten bleiben sichtbar und exportierbar.',
@@ -388,6 +396,7 @@ export const systemMails = {
       paragraphs: [
         ended ? 'Ihr SoloOffice-Abo ist beendet.' : 'für Ihr SoloOffice-Abo ist weiterhin eine Zahlung offen.',
         `Ihr Arbeitsbereich ist deshalb jetzt im Lesemodus. Alle Daten bleiben sichtbar und lassen sich exportieren. ${ended ? 'Sobald Sie wieder einen Tarif buchen, können Sie weiterarbeiten.' : 'Sobald die Zahlung eingegangen ist, geben wir ihn automatisch wieder frei.'}`,
+        ...deletionNotice(deletableFrom),
       ],
       cta: { label: 'Tarif & Abrechnung öffnen', url: link },
       reason: 'Sie erhalten diese E-Mail, weil unter dieser Adresse ein SoloOffice-Abo abgerechnet wird.',
