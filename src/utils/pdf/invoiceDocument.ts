@@ -265,7 +265,7 @@ export function prepareInvoiceDocument(invoice: Invoice, options: PDFOptions, is
   // === ZAHLUNG ===
   const paymentInfo = getEffectivePaymentInformation(company);
   const paymentTerms = template.paymentTerms || paymentInfo.paymentTerms;
-  const prepaid = invoice.prepaidOn ? `Der Betrag ist bereits bezahlt (${format.date(`${invoice.prepaidOn}T12:00:00`)}). Bitte nicht überweisen.` : '';
+  const prepaid = invoice.prepaidOn ? `Der Betrag ist bereits bezahlt (${format.date(`${String(invoice.prepaidOn).slice(0, 10)}T12:00:00`)}). Bitte nicht überweisen.` : '';
   const payment: PdfDocumentModel['payment'] = !prepaid && template.showPaymentInformation && paymentInfo.bankAccount
     ? {
         heading: 'Zahlungsinformationen',

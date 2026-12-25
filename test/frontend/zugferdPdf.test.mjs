@@ -16,10 +16,11 @@ globalThis.DOMParser ??= class {
 };
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 
-let vite, generateInvoicePDF, generateXRechnungXML, generateZUGFeRDXML, documentFontSource;
+let vite, prepareInvoiceDocument, generateInvoicePDF, generateXRechnungXML, generateZUGFeRDXML, documentFontSource;
 before(async () => {
   vite = await createServer({ configFile: false, logLevel: 'silent', server: { middlewareMode: true }, appType: 'custom' });
   ({ generateInvoicePDF } = await vite.ssrLoadModule('/src/utils/pdfGenerator.ts'));
+  ({ prepareInvoiceDocument } = await vite.ssrLoadModule('/src/utils/pdf/invoiceDocument.ts'));
   ({ generateXRechnungXML } = await vite.ssrLoadModule('/src/utils/pdf/xrechnungGenerator.ts'));
   ({ generateZUGFeRDXML } = await vite.ssrLoadModule('/src/utils/pdf/zugferdGenerator.ts'));
   ({ documentFontSource } = await vite.ssrLoadModule('/src/utils/pdf/documentFonts.ts'));
@@ -80,4 +81,20 @@ test('ohne USt-IdNr. steht die Steuernummer als Steuerkennung in beiden Formaten
   const both = generateZUGFeRDXML(invoice, { format: 'zugferd', company: { ...company, taxId: 'DE 123 456 789' }, customer });
   assert.match(both, /<ram:ID schemeID="VA">DE123456789</);
   assert.doesNotMatch(both, /schemeID="FC"/);
+});
+
+test('im Shop bezahlt: kein Konto, nichts mehr zu zahlen, Datum aus Server und Demo lesbar', async () => {
+  const withBank = { ...company, locale: 'de-DE', bankAccount: 'DE02120300000000202051', bic: 'BYLADEM1001' };
+  for (const prepaidOn of ['2026-10-14', '2026-10-14T00:00:00.000Z']) {
+    const paid = { ...invoice, prepaidOn };
+    const model = JSON.stringify(prepareInvoiceDocument(paid, { format: 'pdf', company: withBank, customer }));
+    assert.match(model, /bereits bezahlt \([^)]*14[^)]*2026\)/);
+    assert.doesNotMatch(model, /Invalid Date|NaN/);
+    const ubl = await (await generateXRechnungXML(paid, { format: 'xrechnung', company: withBank, customer })).text();
+    assert.match(ubl, /PrepaidAmount currencyID="EUR">100\.00<.*PayableAmount currencyID="EUR">0\.00</s);
+    assert.doesNotMatch(ubl, /DE02120300000000202051/);
+    const cii = generateZUGFeRDXML(paid, { format: 'zugferd', company: withBank, customer });
+    assert.match(cii, /TotalPrepaidAmount>100\.00<.*DuePayableAmount>0\.00</s);
+    assert.doesNotMatch(cii, /DE02120300000000202051/);
+  }
 });

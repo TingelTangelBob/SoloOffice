@@ -86,8 +86,8 @@ test('Versand löst genau eine Rechnung aus, auch bei gleichzeitigen Meldungen',
   const invoice = await invoiceOf(done.invoiceId);
   assert.match(invoice.invoice_number, /^SHOP-\d{4}-001$/);
   assert.equal(Math.round(Number(invoice.total) * 100), 5480);
-  assert.equal(String(invoice.service_date).slice(0, 10), '2026-12-03');
-  assert.equal(String(invoice.prepaid_on).slice(0, 10), '2026-12-01');
+  assert.equal(invoice.service_date.toISOString().slice(0, 10), '2026-12-03');
+  assert.equal(invoice.prepaid_on.toISOString().slice(0, 10), '2026-12-01');
   // Zahlungen kommen aus dem Import: bezahlt, aber keine Buchung.
   assert.equal(invoice.status, 'paid');
   assert.equal((await query('SELECT 1 FROM euer_entries WHERE source_id = $1', [invoice.id])).rows.length, 0);

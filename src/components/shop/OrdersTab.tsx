@@ -63,8 +63,8 @@ export function OrdersTab({ writable, onNavigate }: { writable: boolean; onNavig
             <span className="min-w-0"><span className="block truncate font-medium text-gray-900">{customerName(order)}</span><span className="block truncate text-xs text-gray-500">{order.orderNumber} · {order.connectionName}</span></span>
             <span className="hidden text-gray-700 md:block">{date(order.orderedOn)}</span>
             <span className="col-start-1 row-start-2 min-w-0 md:col-start-auto md:row-start-auto"><StatusBadge label={badge.label} tone={badge.tone} /></span>
-            <span className="col-start-2 row-start-1 whitespace-nowrap text-right font-medium tabular-nums text-gray-900 md:col-start-auto">{order.currency === 'EUR' ? money(order.totalCents) : `${(order.totalCents / 100).toFixed(2)} ${order.currency}`}</span>
-            <ChevronRight className="col-start-3 row-span-2 row-start-1 h-4 w-4 text-gray-400 md:col-start-auto md:row-span-1" aria-hidden="true" />
+            <span className="col-start-2 row-start-1 whitespace-nowrap text-right font-medium tabular-nums text-gray-900 md:col-start-auto md:row-start-auto">{order.currency === 'EUR' ? money(order.totalCents) : `${(order.totalCents / 100).toFixed(2)} ${order.currency}`}</span>
+            <ChevronRight className="col-start-3 row-span-2 row-start-1 h-4 w-4 text-gray-400 md:col-start-auto md:row-span-1 md:row-start-auto" aria-hidden="true" />
           </button>
         </li>; })}
       </ul>}

@@ -1,6 +1,6 @@
 // @generated – nicht von Hand ändern.
 // Quelle: src/utils/pdf/serverInvoicePdf.ts, erzeugt mit `node scripts/build-server-pdf.mjs`.
-// Quellen-Prüfsumme: 52788d2891b4566ddc7a6d79a7453b71f8a7a3ba478817a53f1711c42a580818
+// Quellen-Prüfsumme: 32199ead9050f11780b17cb82c3d9aa7a7c2f097884a0ba5323bcd899a934080
 /* eslint-disable */
 import { jsPDF } from "jspdf";
 import { calculateDocumentMoney } from "../documentMoney.js";
@@ -1872,7 +1872,7 @@ function prepareInvoiceDocument(invoice, options, isLegacyReprint = false) {
 	} else totalLines.push(...taxLines(calculateTaxBreakdown(invoice.items, invoice), invoice.taxAmount, format.money));
 	const paymentInfo = getEffectivePaymentInformation(company);
 	const paymentTerms = template.paymentTerms || paymentInfo.paymentTerms;
-	const prepaid = invoice.prepaidOn ? `Der Betrag ist bereits bezahlt (${format.date(`${invoice.prepaidOn}T12:00:00`)}). Bitte nicht überweisen.` : "";
+	const prepaid = invoice.prepaidOn ? `Der Betrag ist bereits bezahlt (${format.date(`${String(invoice.prepaidOn).slice(0, 10)}T12:00:00`)}). Bitte nicht überweisen.` : "";
 	const payment = !prepaid && template.showPaymentInformation && paymentInfo.bankAccount ? {
 		heading: "Zahlungsinformationen",
 		emphasis: isImmediatePayment ? company.immediatePaymentClause : void 0,

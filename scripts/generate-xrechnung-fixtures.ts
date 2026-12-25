@@ -164,6 +164,13 @@ const scenarios: Array<{ filename: string; company: Company; customer: Customer;
     subtotal: 9000, taxAmount: 0, total: 9000,
     document: { vatTreatment: 'zero_rate' },
   },
+  {
+    // SO-113: im Shop schon bezahlt, zu zahlen bleibt nichts.
+    filename: 'shop-bereits-bezahlt.xml', company, customer: { ...customer, name: 'Kunde Onlineshop' },
+    items: [item('shop', 'Tischleuchte', 100, 19, 1)],
+    subtotal: 100, taxAmount: 19, total: 119,
+    document: { prepaidOn: '2026-10-14' },
+  },
 ];
 
 // Schriften liegen im Repository; ohne Webserver werden sie direkt gelesen.

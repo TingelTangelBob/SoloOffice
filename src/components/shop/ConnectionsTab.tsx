@@ -57,7 +57,7 @@ export function ConnectionsTab({ writable }: { writable: boolean }) {
       return <li key={connection.id} className="flex items-start gap-3 px-4 py-4 text-sm">
         <div className="min-w-0 flex-1 space-y-1">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="font-medium text-gray-900">{connection.name}</span><StatusBadge label={status.label} tone={status.tone} /></p>
-          <p className="text-gray-600">{shopSystem(connection.system)?.name ?? 'Shop'} · Rechnung: {SHOP_TRIGGERS[connection.trigger].toLowerCase()}{connection.sendMail ? ', per E-Mail an den Kunden' : ''}</p>
+          <p className="text-gray-600">{shopSystem(connection.system)?.name ?? 'Shop'} · Rechnung {SHOP_TRIGGERS[connection.trigger].replace(/^./, letter => letter.toLowerCase())}{connection.sendMail ? ', per E-Mail an den Kunden' : ''}</p>
           <p className="text-xs text-gray-500">{connection.lastEventAt ? `Letzte Meldung: ${date(connection.lastEventAt.slice(0, 10))}, ${new Date(connection.lastEventAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })} Uhr` : 'Noch keine Meldung vom Shop'}</p>
           {connection.lastError && <p className="text-xs text-red-600">{connection.lastError}</p>}
         </div>
