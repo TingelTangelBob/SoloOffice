@@ -136,7 +136,7 @@ export const einstellungenKontoArticles: HelpArticle[] = [
         ],
       },
       { type: 'note', tone: 'info', text: 'Beim Passwortwechsel werden die anderen Sitzungen beendet. Mit **Alle Sitzungen beenden** endet die Anmeldung auf allen Geräten.' },
-      { type: 'note', tone: 'warning', text: 'Die Löschung Ihres Kontos steht unter **Konto löschen**. Sie bestätigen sie mit Ihrem Passwort und **Konto endgültig löschen**. Eigene Workspaces müssen Sie vorher einzeln im Bereich **Workspace** löschen. Sichern Sie vorher Ihre Daten, siehe Datensicherung und Export.' },
+      { type: 'note', tone: 'warning', text: 'Die Löschung Ihres Kontos steht unter **Konto löschen**. Sie bestätigen sie mit Ihrem Passwort und **Konto endgültig löschen**. Eigene Workspaces müssen Sie vorher einzeln im Bereich **Workspace** löschen. Im gehosteten Angebot wird mit Ihrem letzten Workspace auch das Konto gelöscht. Das geht auch, wenn der Arbeitsbereich nach Testphase oder Abo im Lesemodus ist. Sichern Sie vorher Ihre Daten, siehe Datensicherung und Export.' },
       { type: 'link', label: 'Zu den Benutzerdaten', page: 'settings/account' },
     ],
     related: ['einstellungen-aufbau', 'datensicherung-und-export'],

@@ -29,7 +29,7 @@ export interface AuthContextValue {
   createWorkspace: (name: string) => Promise<WorkspaceSummary>;
   updateWorkspace: (name: string) => Promise<void>;
   resetWorkspace: (currentPassword: string, workspaceName: string, resetOptions: WorkspaceResetOptions) => Promise<void>;
-  deleteWorkspace: (currentPassword: string, workspaceName: string) => Promise<void>;
+  deleteWorkspace: (currentPassword: string, workspaceName: string, withAccount?: boolean) => Promise<void>;
   can: (permission: string) => boolean;
   canManageWorkspace: boolean;
   getWorkspaceMembers: () => Promise<WorkspaceMember[]>;

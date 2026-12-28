@@ -402,7 +402,7 @@ export function BillingArea() {
         {free && kind === 'ended' && (
           <div className="mt-3"><Notice variant="warning" icon={AlertTriangle} title={freeBeta ? 'Die kostenlose Beta-Zeit ist abgelaufen' : 'Die Testphase ist abgelaufen'}>
             {freeDay ? `Seit ${day(freeDay)} ist Ihr Arbeitsbereich im Lesemodus. ` : 'Ihr Arbeitsbereich ist im Lesemodus. '}
-            Ihre Daten bleiben sichtbar und exportierbar. Wählen Sie unten einen Tarif, dann können Sie sofort weiterarbeiten.
+            Ihre Daten bleiben sichtbar und exportierbar. Wählen Sie unten einen Tarif, dann können Sie sofort weiterarbeiten. Möchten Sie nicht weitermachen, löschen Sie den Arbeitsbereich in den Einstellungen unter „Workspace“.
           </Notice></div>
         )}
         {kind === 'active' && subscription?.currentPeriodEnd && !scheduledPlanId && <p className="mt-2 text-sm text-gray-600">{activePeriodText(subscription, day(subscription.currentPeriodEnd))}</p>}

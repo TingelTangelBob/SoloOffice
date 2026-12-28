@@ -386,7 +386,7 @@ class ApiService {
     await this.request(`/workspaces/${workspaceId}/reset`, { method: 'POST', body: JSON.stringify(payload) });
   }
 
-  async deleteWorkspace(workspaceId: string, payload: { currentPassword: string; workspaceName: string }): Promise<{ signedOut: boolean; workspace: WorkspaceSummary | null; workspaces: WorkspaceSummary[] }> {
+  async deleteWorkspace(workspaceId: string, payload: { currentPassword: string; workspaceName: string; deleteAccount?: boolean }): Promise<{ signedOut: boolean; workspace: WorkspaceSummary | null; workspaces: WorkspaceSummary[] }> {
     return this.request(`/workspaces/${workspaceId}`, { method: 'DELETE', body: JSON.stringify(payload) });
   }
 

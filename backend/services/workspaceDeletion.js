@@ -21,6 +21,14 @@ export async function deleteWorkspaceData(client, workspaceId) {
   await client.query('DELETE FROM workspaces WHERE id = $1', [workspaceId]);
 }
 
+/** Konten entfernen, die zu keinem Workspace mehr gehören. Liefert die Zahl der gelöschten Konten. */
+export async function deleteAccountsWithoutWorkspace(client, userIds) {
+  const orphaned = 'NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.user_id = u.id)';
+  // Einladungen in fremde Workspaces verweisen fest auf das einladende Konto und verfallen mit ihm.
+  await client.query(`DELETE FROM workspace_invitations i USING users u WHERE i.invited_by = u.id AND u.id = ANY($1::uuid[]) AND ${orphaned}`, [userIds]);
+  return (await client.query(`DELETE FROM users u WHERE u.id = ANY($1::uuid[]) AND ${orphaned}`, [userIds])).rowCount;
+}
+
 /** Sicherungsdateien des Workspaces, erst nach dem Commit der Löschung aufrufen. */
 export async function removeWorkspaceBackupFiles(workspaceId) {
   const backupDir = path.join(__dirname, '../../backups');

@@ -17,7 +17,7 @@ import { systemMails } from '../services/emailTemplates.js';
 import logger from '../utils/logger.js';
 import { clearWorkspaceBusinessData } from '../services/workspaceData.js';
 import { BillingError, createBillingService } from '../services/billing.js';
-import { deleteWorkspaceData, removeWorkspaceBackupFiles } from '../services/workspaceDeletion.js';
+import { deleteAccountsWithoutWorkspace, deleteWorkspaceData, removeWorkspaceBackupFiles } from '../services/workspaceDeletion.js';
 import { assertWorkspaceCapacity, getWorkspaceCapacity, WorkspaceLimitError, WorkspaceSelfServiceError, workspaceSelfServiceAllowed } from '../services/workspaceQuota.js';
 
 const router = express.Router();
@@ -259,13 +259,21 @@ router.delete('/:workspaceId', requireWorkspaceFromParam('workspaceId'), require
       ORDER BY w.created_at ASC LIMIT 1 FOR UPDATE OF w
     `, [req.auth.userId, workspaceId]);
     nextWorkspaceId = alternatives.rows[0]?.id || null;
-    if (!nextWorkspaceId) {
+    // Gehostet lässt sich kein Ersatz anlegen. Dort endet mit dem letzten Workspace auch
+    // das Konto, aber nur, wenn die Anfrage das ausdrücklich bestätigt (SO-119).
+    const lastHosted = !nextWorkspaceId && !workspaceSelfServiceAllowed();
+    if (lastHosted && req.body.deleteAccount !== true) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Das ist Ihr letzter Workspace. Mit ihm wird auch Ihr Konto gelöscht. Bitte laden Sie die Seite neu und bestätigen Sie das.', code: 'LAST_WORKSPACE_DELETES_ACCOUNT' });
+    }
+    if (!nextWorkspaceId && !lastHosted) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'Legen Sie zuerst einen Ersatz-Workspace an. Danach können Sie diesen Workspace löschen und werden in den Ersatz gewechselt.', code: 'LAST_WORKSPACE' });
     }
     await billing.assertDeletable(client, workspaceId);
-    await client.query('UPDATE sessions SET workspace_id = $1 WHERE id = $2 AND user_id = $3', [nextWorkspaceId, req.auth.sessionId, req.auth.userId]);
+    if (nextWorkspaceId) await client.query('UPDATE sessions SET workspace_id = $1 WHERE id = $2 AND user_id = $3', [nextWorkspaceId, req.auth.sessionId, req.auth.userId]);
     await runWithRequestContext({ userId: req.auth.userId, workspaceId }, () => deleteWorkspaceData(client, workspaceId));
+    if (lastHosted) await deleteAccountsWithoutWorkspace(client, [req.auth.userId]);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
