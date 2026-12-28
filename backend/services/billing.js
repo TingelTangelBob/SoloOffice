@@ -222,10 +222,11 @@ export function createBillingService({ env = process.env, db = pool, send = send
       const suspended = await client.query('UPDATE workspaces SET suspended_at = NOW(), suspended_reason = $2, updated_at = NOW() WHERE id = $1 AND suspended_at IS NULL RETURNING id', [next.workspace_id, BILLING_LOCK_REASON]);
       if (suspended.rows.length) {
         const neverBooked = !next.stripe_subscription_id;
-        const deletableFrom = access === 'ended' ? new Date(now().getTime() + EXPORT_DAYS * DAY_MS) : null;
+        // Eine abgelaufene Testphase oder Beta beendet den Vertrag nicht (AGB 4.6): kein Löschdatum.
+        const deletableFrom = access === 'ended' && !neverBooked ? new Date(now().getTime() + EXPORT_DAYS * DAY_MS) : null;
         await audit(client, next.workspace_id, 'suspend', 'active', 'suspended', `${BILLING_LOCK_REASON} (${neverBooked ? (free?.beta ? 'Beta-Zeit abgelaufen' : 'Testphase abgelaufen') : next.status})`);
         mails.push(neverBooked
-          ? { kind: 'freePeriodEnded', to: await recipient(client, next), beta: Boolean(free?.beta), deletableFrom }
+          ? { kind: 'freePeriodEnded', to: await recipient(client, next), beta: Boolean(free?.beta) }
           : { kind: 'billingLocked', to: await recipient(client, next), ended: access === 'ended', deletableFrom });
       }
     } else if (!locked && next.locked_at) {
@@ -246,20 +247,21 @@ export function createBillingService({ env = process.env, db = pool, send = send
   }
 
   /**
-   * Beendeter Vertrag im Lesemodus (AGB 9.4) mit seinen Fristen, sonst `null`. Die 30 Tage
+   * Beendetes Abo im Lesemodus (AGB 9.4) mit seinen Fristen, sonst `null`. Eine abgelaufene
+   * Testphase oder Beta ohne Buchung zählt nicht: Der kostenlose Vertrag läuft weiter, bis
+   * jemand kündigt, und so lange bleiben die Daten im Lesemodus (AGB 4.6). Die 30 Tage
    * zum Exportieren zählen ab dem Tag, an dem der Lesemodus wirklich begann. Hat der
    * Betreiber von Hand entsperrt oder läuft ein Bezahlvorgang, gilt der Vertrag nicht als beendet.
    */
   async function contractEnd(client, row, suspendedAt) {
-    if (row.livemode !== config.livemode || RUNNING.has(row.status) || row.checkout_session_id || !row.locked_at || !suspendedAt) return null;
+    if (!row.stripe_subscription_id || row.livemode !== config.livemode || RUNNING.has(row.status) || row.checkout_session_id || !row.locked_at || !suspendedAt) return null;
     const free = await freePeriod(client, row.workspace_id);
     if (accessOf(row, free) !== 'ended') return null;
-    const booked = Boolean(row.stripe_subscription_id);
-    const ends = [booked ? row.ended_at : null, row.ended_unpaid ? null : free.until].filter(Boolean).map(value => new Date(value).getTime());
+    const ends = [row.ended_at, row.ended_unpaid ? null : free.until].filter(Boolean).map(value => new Date(value).getTime());
     const readOnlySince = Math.max(...ends, new Date(row.locked_at).getTime(), new Date(suspendedAt).getTime());
     const deletableFrom = new Date(readOnlySince + EXPORT_DAYS * DAY_MS);
     return {
-      reason: booked ? (row.ended_unpaid ? 'unpaid' : 'cancelled') : (free.beta ? 'beta' : 'trial'),
+      reason: row.ended_unpaid ? 'unpaid' : 'cancelled',
       endedAt: new Date(ends.length ? Math.max(...ends) : readOnlySince),
       deletableFrom,
       deleteBy: new Date(deletableFrom.getTime() + DELETION_DAYS * DAY_MS),
@@ -650,7 +652,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
         : `Im Tarif ${plan.name} sind bis zu ${plan.maxMembers} Nutzer enthalten, offene Einladungen zählen mit.`);
     },
 
-    /** Workspaces mit beendetem Vertrag, älteste zuerst. Liest nur den gespeicherten Stand. */
+    /** Workspaces mit beendetem Abo, älteste zuerst. Liest nur den gespeicherten Stand. */
     async endedContracts({ limit = 500 } = {}) {
       if (!config.enabled) return [];
       const { rows } = await db.query(`
@@ -658,7 +660,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
           (SELECT u.email FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = w.id AND m.role = 'owner' ORDER BY m.created_at, u.id LIMIT 1) AS owner_email,
           (SELECT MAX(s.last_seen_at) FROM sessions s WHERE s.workspace_id = w.id) AS last_seen_at
         FROM workspace_billing b JOIN workspaces w ON w.id = b.workspace_id
-        WHERE b.livemode = $1 AND b.locked_at IS NOT NULL AND w.suspended_at IS NOT NULL AND b.checkout_session_id IS NULL
+        WHERE b.livemode = $1 AND b.stripe_subscription_id IS NOT NULL AND b.locked_at IS NOT NULL AND w.suspended_at IS NOT NULL AND b.checkout_session_id IS NULL
           AND (b.status IS NULL OR NOT (b.status = ANY($2::text[])))
         ORDER BY GREATEST(b.locked_at, w.suspended_at), w.id LIMIT $3`, [config.livemode, [...RUNNING], limit]);
       const ended = [];

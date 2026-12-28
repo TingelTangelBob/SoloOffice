@@ -74,16 +74,47 @@ after(async () => {
   } finally { await pool.end(); }
 });
 
-test('Testphase vorbei: 30 Tage Lesemodus, dann löschbar, aber nur mit richtigem Namen', async () => {
+for (const [name, ageDays] of [['Testphase', 60], ['Beta', 200]]) {
+  test(`${name} vorbei: Lesemodus ohne Löschung, auch nach langer Zeit`, async () => {
+    const billing = service();
+    const id = await workspace('Probiert', { ageDays });
+    const due = async () => (await leseKennzahlen({ now: new Date(clock.getTime() + 400 * DAY) })).warnungen.filter(item => item.id === 'loeschung_faellig');
+    const before = await due();
+    await billing.maintain({ workspaceIds: [id] });
+    assert.equal((await pool.query('SELECT suspended_at FROM workspaces WHERE id = $1', [id])).rows[0].suspended_at instanceof Date, true);
+    assert.equal(mails.length, 1);
+    assert.match(mails[0].text, name === 'Beta' ? /Beta-Zeit/ : /Testphase/);
+    assert.doesNotMatch(mails[0].text, /löschen/);
+    assert.deepEqual(await due(), before);
+    later(400);
+    assert.equal(await entry(billing, id), undefined);
+    await refused(remove(billing, id, 'Probiert'), 409);
+    assert.equal(await exists('workspaces', id), true);
+
+    // Wer danach bucht und kündigt, hat ein beendetes Abo wie jeder andere.
+    const subscription = await book(billing, id);
+    stripe.cancel(subscription);
+    await billing.syncWorkspace(id);
+    assert.equal((await entry(billing, id)).grund, 'gekuendigt');
+    later(31);
+    assert.equal((await entry(billing, id)).faellig, true);
+  });
+}
+
+test('Abo gekündigt: 30 Tage Lesemodus, dann löschbar, aber nur mit richtigem Namen', async () => {
   const billing = service();
   const [owner, shared] = [await user(), await user()];
-  const id = await workspace('Alte Firma', { members: [owner, shared] });
+  const id = await workspace('Alte Firma', { members: [owner] });
   const other = await workspace('Andere Firma', { ageDays: 1, members: [shared] });
+  stripe.cancel(await book(billing, id));
+  await pool.query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'member')", [id, shared]);
+  mails = [];
   await billing.maintain({ workspaceIds: [id, other] });
+  await billing.syncWorkspace(id);
   assert.match(mails[0].text, /löschen wir den Arbeitsbereich endgültig/);
 
   const listed = await entry(billing, id);
-  assert.deepEqual([listed.grund, listed.faellig, listed.name], ['testphase', false, 'Alte Firma']);
+  assert.deepEqual([listed.grund, listed.faellig, listed.name], ['gekuendigt', false, 'Alte Firma']);
   assert.equal(new Date(listed.loeschenBis) - new Date(listed.loeschbarAb), 30 * DAY);
   assert.equal(await entry(billing, other), undefined, 'laufende Testphase steht nicht in der Liste');
   later(29.9);

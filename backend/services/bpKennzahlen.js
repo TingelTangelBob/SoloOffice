@@ -132,7 +132,7 @@ export const ABSCHNITTE = [
     params: now => [ago(now, EXPORT_DAYS * DAY_MS), [...RUNNING]],
     sql: `SELECT COUNT(*)::int AS faellig, MIN(GREATEST(b.locked_at, w.suspended_at)) + INTERVAL '30 days' AS faellig_seit
       FROM workspace_billing b JOIN workspaces w ON w.id = b.workspace_id
-      WHERE b.locked_at <= $1 AND w.suspended_at <= $1 AND b.checkout_session_id IS NULL
+      WHERE b.stripe_subscription_id IS NOT NULL AND b.locked_at <= $1 AND w.suspended_at <= $1 AND b.checkout_session_id IS NULL
         AND (b.status IS NULL OR NOT (b.status = ANY($2::text[])))`,
   },
 ];

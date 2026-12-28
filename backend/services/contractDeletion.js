@@ -7,14 +7,15 @@ import { createBillingService } from './billing.js';
 import { deleteWorkspaceData, removeWorkspaceBackupFiles } from './workspaceDeletion.js';
 
 /**
- * Löschliste für beendete Verträge (SO-116, AGB 9.4). Von selbst wird nichts
+ * Löschliste für beendete Abos (SO-116, AGB 9.4). Eine abgelaufene Testphase oder Beta
+ * gehört nicht dazu (AGB 4.6, SO-117). Von selbst wird nichts
  * gelöscht: Der Betreiber bestätigt jeden Workspace einzeln im BP-Dashboard und
  * tippt dafür dessen Namen ein. Ob der Vertrag wirklich beendet und die Frist zum
  * Exportieren vorbei ist, prüft die Fachapp dabei selbst noch einmal.
  */
 
 const OPERATION = 'workspace-loeschen';
-const GRUND = { cancelled: 'gekuendigt', unpaid: 'nicht_bezahlt', trial: 'testphase', beta: 'beta' };
+const GRUND = { cancelled: 'gekuendigt', unpaid: 'nicht_bezahlt' };
 const iso = value => (value ? new Date(value).toISOString() : null);
 
 export class LoeschFehler extends Error {
