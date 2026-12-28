@@ -38,6 +38,9 @@ export function workspaceSuspensionGuard(req, res, next) {
   if (req.method === 'DELETE' && req.auth.billingSuspended && req.auth.role === 'owner') {
     const target = /^\/workspaces\/([^/]+)\/(?:members|invitations)\/[^/]+$/.exec(req.path);
     if (target && target[1] === req.auth.workspaceId) return next();
+    // Wer nicht weitermacht, darf seine Daten auch im Lesemodus löschen (SO-119).
+    // Ein laufendes Abo verhindert das in der Route.
+    if (req.path === `/workspaces/${req.auth.workspaceId}`) return next();
   }
 
   return res.status(403).json({

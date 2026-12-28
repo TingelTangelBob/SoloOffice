@@ -4,7 +4,7 @@ import { pool } from '../database.js';
 import logger from '../utils/logger.js';
 import { runWithRequestContext } from '../utils/requestContext.js';
 import { createBillingService } from './billing.js';
-import { deleteWorkspaceData, removeWorkspaceBackupFiles } from './workspaceDeletion.js';
+import { deleteAccountsWithoutWorkspace, deleteWorkspaceData, removeWorkspaceBackupFiles } from './workspaceDeletion.js';
 
 /**
  * Löschliste für beendete Abos (SO-116, AGB 9.4). Eine abgelaufene Testphase oder Beta
@@ -71,15 +71,14 @@ export async function loescheWorkspace({ workspaceId, vorgangId, name, akteur },
 
     const members = (await client.query('SELECT user_id FROM workspace_members WHERE workspace_id = $1', [workspaceId])).rows.map(row => row.user_id);
     await runWithRequestContext({ workspaceId }, () => deleteWorkspaceData(client, workspaceId));
-    const accounts = await client.query(`
-      DELETE FROM users u WHERE u.id = ANY($1::uuid[]) AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.user_id = u.id)`, [members]);
+    const accounts = await deleteAccountsWithoutWorkspace(client, members);
     // Nachweis ohne Namen und Adressen.
     await client.query(`
       INSERT INTO control_plane_audit_events (operation, workspace_id, idempotency_key, operation_id, previous_state, next_state, reason)
       VALUES ('delete', $1, $2, $3, 'suspended', 'deleted', $4)`,
     [workspaceId, `bp-dashboard:${vorgangId}`, vorgangId, `Vertragsende ${ende.endedAt.toISOString().slice(0, 10)} (${GRUND[ende.reason]}), bestätigt im Dashboard`]);
     await client.query('COMMIT');
-    logger.info('Workspace nach Vertragsende gelöscht', { workspaceId, akteur, accounts: accounts.rowCount });
+    logger.info('Workspace nach Vertragsende gelöscht', { workspaceId, akteur, accounts });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;

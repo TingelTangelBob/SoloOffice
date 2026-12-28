@@ -6,6 +6,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Löschen: Im gehosteten Angebot können Eigentümer jetzt auch ihren letzten Workspace löschen, das Konto wird dabei mit gelöscht. Das geht auch im Lesemodus nach Testphase, Beta oder Abo-Ende. Ein laufendes Abo muss vorher gekündigt sein (SO-119).
 - Testphase und Beta: Ist die kostenlose Zeit ohne Buchung abgelaufen, bleiben die Daten im Lesemodus gespeichert. Die Mail kündigt keine Löschung mehr an, und der Arbeitsbereich steht nicht auf der Löschliste. Dort stehen nur noch beendete Abos (SO-117).
 - Löschliste nach Vertragsende: Der Betreiber sieht im BP-Dashboard, welche Arbeitsbereiche nach 30 Tagen Lesemodus zu löschen sind, und bestätigt jede Löschung einzeln. Die Mail zum Lesemodus nennt dem Kunden jetzt das Datum, ab dem gelöscht wird (SO-116).
 - Löschfristen: Im gehosteten Angebot entfernt der Server unbestätigte Registrierungen nach 30 Tagen, Support-Anfragen zwölf Monate nach Abschluss und Beta-Anfragen zwölf Monate nach dem Start. Registrierungen gelöschter Konten verschwinden ebenfalls. Selbst betriebene Installationen sind nicht betroffen (SO-115).

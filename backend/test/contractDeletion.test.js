@@ -62,7 +62,7 @@ test('Mail zum Lesemodus nennt das Löschdatum nur bei beendetem Abo', () => {
   for (const beta of [false, true]) {
     const { text, html } = systemMails.freePeriodEnded({ ...input, beta, deletableFrom });
     assert.match(text, /bleiben Ihre Daten im Lesemodus gespeichert, bis der Vertrag gekündigt wird/);
-    for (const body of [text, html]) assert.doesNotMatch(body, /löschen|01\.07\.2027/);
+    for (const body of [text, html]) assert.doesNotMatch(body, /löschen wir|01\.07\.2027/);
   }
   assert.match(systemMails.billingLocked({ ...input, ended: true, deletableFrom }).text, /Ab dem 01\.07\.2027 löschen wir/);
   assert.doesNotMatch(systemMails.billingLocked(input).text, /löschen/);

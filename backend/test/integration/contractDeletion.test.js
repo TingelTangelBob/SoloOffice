@@ -84,7 +84,7 @@ for (const [name, ageDays] of [['Testphase', 60], ['Beta', 200]]) {
     assert.equal((await pool.query('SELECT suspended_at FROM workspaces WHERE id = $1', [id])).rows[0].suspended_at instanceof Date, true);
     assert.equal(mails.length, 1);
     assert.match(mails[0].text, name === 'Beta' ? /Beta-Zeit/ : /Testphase/);
-    assert.doesNotMatch(mails[0].text, /löschen/);
+    assert.doesNotMatch(mails[0].text, /löschen wir/);
     assert.deepEqual(await due(), before);
     later(400);
     assert.equal(await entry(billing, id), undefined);

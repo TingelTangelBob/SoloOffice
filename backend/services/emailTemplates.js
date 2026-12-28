@@ -379,7 +379,7 @@ export const systemMails = {
       paragraphs: [
         beta ? 'Ihre kostenlose Beta-Zeit bei SoloOffice ist abgelaufen.' : 'Ihre kostenlose Testphase bei SoloOffice ist abgelaufen.',
         'Ihr Arbeitsbereich ist deshalb jetzt im Lesemodus. Alle Daten bleiben sichtbar und lassen sich exportieren. Sobald Sie einen Tarif buchen, können Sie sofort weiterarbeiten.',
-        'Ohne Buchung bleiben Ihre Daten im Lesemodus gespeichert, bis der Vertrag gekündigt wird.',
+        'Ohne Buchung bleiben Ihre Daten im Lesemodus gespeichert, bis der Vertrag gekündigt wird. Möchten Sie nicht weitermachen, können Sie Ihren Arbeitsbereich jederzeit in den Einstellungen unter „Workspace“ löschen.',
       ],
       cta: { label: 'Tarif wählen', url: link },
       reason: 'Sie erhalten diese E-Mail, weil Sie unter dieser Adresse einen SoloOffice-Arbeitsbereich verwalten.',

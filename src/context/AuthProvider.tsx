@@ -245,7 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionRevision(sessionWriteBoundary.capture());
   }, [workspace, runSessionChange]);
 
-  const deleteWorkspace = useCallback(async (currentPassword: string, workspaceName: string) => {
+  const deleteWorkspace = useCallback(async (currentPassword: string, workspaceName: string, withAccount = false) => {
     if (!workspace) return;
     if (isDemoMode) {
       const remaining = readDemoWorkspaces().filter(item => item.id !== workspace.id);
@@ -260,7 +260,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setWorkspaces(remaining);
       return;
     }
-    const result = await runSessionChange(() => apiService.deleteWorkspace(workspace.id, { currentPassword, workspaceName }));
+    const result = await runSessionChange(() => apiService.deleteWorkspace(workspace.id, { currentPassword, workspaceName, ...(withAccount ? { deleteAccount: true } : {}) }));
     setSessionRevision(sessionWriteBoundary.capture());
     if (result.signedOut || !result.workspace) {
       setUser(null);

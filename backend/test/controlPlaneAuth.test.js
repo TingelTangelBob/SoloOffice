@@ -143,16 +143,16 @@ test('ein gesperrter Arbeitsbereich bleibt lesbar und exportierbar', () => {
   assert.equal(guardResult({ auth: suspended, method: 'DELETE', path: '/customers/1' }).statusCode, 403);
 });
 
-test('nur der Eigentümer kann bei einer Abrechnungssperre Tarifplätze freigeben', () => {
+test('nur der Eigentümer kann bei einer Abrechnungssperre Tarifplätze freigeben und den Workspace löschen', () => {
   const auth = { workspace: { suspendedAt: '2027-05-01' }, workspaceId: 'ws', billingSuspended: true, role: 'owner' };
-  for (const path of ['/workspaces/ws/members/1', '/workspaces/ws/invitations/2']) {
+  for (const path of ['/workspaces/ws/members/1', '/workspaces/ws/invitations/2', '/workspaces/ws']) {
     const req = { auth, method: 'DELETE', path };
     assert.equal(guardResult(req).passed, true);
     assert.equal(guardResult({ ...req, auth: { ...auth, billingSuspended: false } }).statusCode, 403);
     assert.equal(guardResult({ ...req, auth: { ...auth, role: 'admin' } }).statusCode, 403);
     assert.equal(guardResult({ ...req, method: 'PATCH' }).statusCode, 403);
   }
-  for (const path of ['/workspaces/ws', '/workspaces/other/members/1', '/workspaces/ws/invitations', '/customers/1']) {
+  for (const path of ['/workspaces/other', '/workspaces/ws/reset', '/workspaces/other/members/1', '/workspaces/ws/invitations', '/customers/1']) {
     assert.equal(guardResult({ auth, method: 'DELETE', path }).statusCode, 403);
   }
 });

@@ -174,6 +174,9 @@ export function WorkspaceManagement({ embedded = false }: WorkspaceManagementPro
     resetOptions.takeover ? 'Umzugsstatus' : null,
   ].filter(Boolean).join(', ');
 
+  // Gehostet lässt sich kein Ersatz anlegen: Mit dem letzten Workspace endet auch das Konto.
+  const deletesAccount = capacity?.selfService === false && workspaces.length <= 1;
+
   const finishDangerAction = async () => {
     if (!dangerAction || !workspace) return;
     setError('');
@@ -183,7 +186,7 @@ export function WorkspaceManagement({ embedded = false }: WorkspaceManagementPro
         setMessage(`Workspace zurückgesetzt (${resetScopeSummary}). Mitglieder und Workspace-Identität bleiben erhalten.`);
         window.setTimeout(() => window.location.reload(), 750);
       } else {
-        await deleteWorkspace(dangerPassword, dangerName);
+        await deleteWorkspace(dangerPassword, dangerName, deletesAccount);
         setMessage('Workspace gelöscht.');
       }
       setDangerAction(null);
@@ -334,13 +337,13 @@ export function WorkspaceManagement({ embedded = false }: WorkspaceManagementPro
         <p className="mt-1 text-sm text-gray-600">Beide Aktionen verlangen Ihr Passwort, den exakten Workspace-Namen und eine zweite Bestätigung.</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-4"><h3 className="font-medium text-gray-900">Workspace zurücksetzen</h3><p className="mt-1 text-sm text-gray-600">Löscht Fachdaten, Belege und Importläufe.</p><details className="mt-2 text-sm text-gray-600"><summary className="cursor-pointer font-medium text-gray-700">Details anzeigen</summary><p className="mt-1">Löscht außerdem Sicherungen und offene Einladungen. Im nächsten Schritt wählen Sie, ob Firmendaten und der Umzugsstatus mit zurückgesetzt werden. Team und Workspace-Identität bleiben.</p></details><button type="button" onClick={() => beginDangerAction('reset')} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-500 px-3 py-2 text-sm font-medium text-amber-900"><RotateCcw className="h-4 w-4" />Zurücksetzen</button></div>
-          <div className="rounded-lg border border-red-200 bg-red-50 p-4"><h3 className="font-medium text-gray-900">Workspace löschen</h3><p className="mt-1 text-sm text-gray-600">Löscht Daten und Team dauerhaft. Bei weiteren Mitgliedern ist die Löschung gesperrt.</p><details className="mt-2 text-sm text-gray-600"><summary className="cursor-pointer font-medium text-gray-700">Details anzeigen</summary><p className="mt-1">Löscht außerdem Einladungen, Umzugs-/Setup-Zustand und Sicherungsdateien. Legen Sie zuerst einen Ersatz-Workspace an, wenn dies Ihr letzter ist; danach werden Sie dorthin gewechselt.</p></details><button type="button" onClick={() => beginDangerAction('delete')} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-red-700 px-3 py-2 text-sm font-medium text-white"><Trash2 className="h-4 w-4" />Workspace löschen</button></div>
+          <div className="rounded-lg border border-red-200 bg-red-50 p-4"><h3 className="font-medium text-gray-900">Workspace löschen</h3><p className="mt-1 text-sm text-gray-600">{deletesAccount ? 'Löscht alle Daten und Ihr Konto dauerhaft. Erstellen Sie vorher eine Sicherung. Bei weiteren Mitgliedern oder laufendem Abo ist die Löschung gesperrt.' : 'Löscht Daten und Team dauerhaft. Bei weiteren Mitgliedern ist die Löschung gesperrt.'}</p><details className="mt-2 text-sm text-gray-600"><summary className="cursor-pointer font-medium text-gray-700">Details anzeigen</summary><p className="mt-1">Löscht außerdem Einladungen, Umzugs-/Setup-Zustand und Sicherungsdateien. {deletesAccount ? 'Danach werden Sie abgemeldet und können sich mit diesem Konto nicht mehr anmelden.' : 'Legen Sie zuerst einen Ersatz-Workspace an, wenn dies Ihr letzter ist; danach werden Sie dorthin gewechselt.'}</p></details><button type="button" onClick={() => beginDangerAction('delete')} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-red-700 px-3 py-2 text-sm font-medium text-white"><Trash2 className="h-4 w-4" />Workspace löschen</button></div>
         </div>
       </section>}
 
       {dangerAction && dangerStep === 1 && <DialogShell
         title={dangerAction === 'reset' ? 'Workspace zurücksetzen' : 'Workspace löschen'}
-        description={`Geben Sie Ihr aktuelles Passwort und zur Bestätigung exakt „${workspace?.name}“ ein.`}
+        description={`${dangerAction === 'delete' && deletesAccount ? 'Das ist Ihr letzter Workspace. Mit ihm wird auch Ihr Konto gelöscht. ' : ''}Geben Sie Ihr aktuelles Passwort und zur Bestätigung exakt „${workspace?.name}“ ein.`}
         titleId="workspace-danger-title"
         onClose={() => setDangerAction(null)}
         onSubmit={event => { event.preventDefault(); setDangerStep(2); }}
@@ -374,7 +377,7 @@ export function WorkspaceManagement({ embedded = false }: WorkspaceManagementPro
           )}
           <div className="form-consistent-fields mt-5 space-y-3"><label className="block text-sm font-medium text-gray-700">Aktuelles Passwort<input type="password" autoFocus autoComplete="current-password" required value={dangerPassword} onChange={event => setDangerPassword(event.target.value)} className="form-input mt-1 w-full" /></label><label className="block text-sm font-medium text-gray-700">Workspace-Name<input autoComplete="off" required value={dangerName} onChange={event => setDangerName(event.target.value)} className="form-input mt-1 w-full" /></label></div>
       </DialogShell>}
-      <ConfirmationModal isOpen={Boolean(dangerAction && dangerStep === 2)} onClose={() => setDangerAction(null)} onConfirm={() => void finishDangerAction()} title={dangerAction === 'reset' ? 'Zurücksetzen endgültig bestätigen' : 'Löschen endgültig bestätigen'} message={dangerAction === 'reset' ? `In „${workspace?.name}“ werden zurückgesetzt: ${resetScopeSummary}. Mitglieder und Workspace-Identität bleiben erhalten.` : `„${workspace?.name}“ und seine Daten werden dauerhaft gelöscht. Bei weiteren Mitgliedern oder ohne Ersatz-Workspace wird die Aktion abgewiesen.`} confirmText="Jetzt endgültig bestätigen" cancelText="Zurück" isDestructive />
+      <ConfirmationModal isOpen={Boolean(dangerAction && dangerStep === 2)} onClose={() => setDangerAction(null)} onConfirm={() => void finishDangerAction()} title={dangerAction === 'reset' ? 'Zurücksetzen endgültig bestätigen' : 'Löschen endgültig bestätigen'} message={dangerAction === 'reset' ? `In „${workspace?.name}“ werden zurückgesetzt: ${resetScopeSummary}. Mitglieder und Workspace-Identität bleiben erhalten.` : deletesAccount ? `„${workspace?.name}“, alle Daten darin und Ihr Konto werden dauerhaft gelöscht. Das lässt sich nicht rückgängig machen.` : `„${workspace?.name}“ und seine Daten werden dauerhaft gelöscht. Bei weiteren Mitgliedern oder ohne Ersatz-Workspace wird die Aktion abgewiesen.`} confirmText="Jetzt endgültig bestätigen" cancelText="Zurück" isDestructive />
     </div>
   );
 }

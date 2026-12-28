@@ -112,7 +112,7 @@ export function ProfileManagement({ embedded = false }: ProfileManagementProps) 
 
       <section id={settingsSectionElementId('konto-loeschen')} className="rounded-xl border border-red-200 bg-red-50 p-5">
         <h2 className="font-semibold text-red-900">Konto löschen</h2>
-        <p className="mt-1 text-sm text-red-800">Eigene Workspaces müssen vorher einzeln im Bereich Workspace der Einstellungen gelöscht werden. Dort werden Teamstatus, Workspace-Name und Folgeaktion geprüft.</p>
+        <p className="mt-1 text-sm text-red-800">Eigene Workspaces müssen vorher einzeln im Bereich Workspace der Einstellungen gelöscht werden. Dort werden Teamstatus, Workspace-Name und Folgeaktion geprüft. Im gehosteten Angebot wird mit Ihrem letzten Workspace auch das Konto gelöscht.</p>
         <form onSubmit={event => { event.preventDefault(); void handleDeleteAccount(); }} className="form-consistent-fields mt-3 flex flex-wrap gap-2">
           <input type="password" required minLength={10} value={deletePassword} onChange={event => setDeletePassword(event.target.value)} placeholder="Aktuelles Passwort bestätigen" className="form-input min-w-[240px] flex-1 border-red-300" />
           <button type="submit" className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800">Konto endgültig löschen</button>

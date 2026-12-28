@@ -15,7 +15,7 @@ weiter „Abrechnung folgt“. Ein Abo gehört zu genau einem Workspace.
 | Zusatzfunktionen | einzeln zum laufenden Tarif, sofort nutzbar, angebrochener Monat anteilig. Kündigung zum Ende des bezahlten Zeitraums, danach nur noch Ansehen. Der Beta-Rabatt hängt am Abo und gilt auch für sie. In der kostenlosen Zeit frei. Siehe [`erweiterungen.md`](erweiterungen.md) |
 | Zahlungsausfall | Mail an den Kunden, 14 Tage nach Fälligkeit Lesemodus, nach Zahlung automatisch frei |
 | Kündigung | im Kundenportal zum Monatsende. Danach gilt die kostenlose Zeit wie ohne Abo, ist sie vorbei, der Lesemodus |
-| Löschen | erst nach bestätigter Kündigung. Die App schließt offene Checkout-Links und blockiert die Löschung bei noch ungeklärter Zahlung |
+| Löschen | durch den Eigentümer, auch im Lesemodus und beim letzten Workspace (dann samt Konto). Mit Abo erst nach bestätigter Kündigung. Die App schließt offene Checkout-Links und blockiert die Löschung bei noch ungeklärter Zahlung |
 
 Der Starttermin ist ein Kalendertag in Berlin. Das Ende der Beta ist exklusiv
 am 1. Mai 2027 um 00:00 Uhr. Als letzten kostenlosen Tag zeigt die App den
