@@ -1,9 +1,9 @@
 # Wiedervorlage: manuelle Release-Prüfung
 
-**Stand:** 2026-12-22 · geprüft für `v1.0.0` / `222aa7f`,
-davor `v1.0.0-beta.1.12` / `4a655c1` und `v1.0.0-beta.1.13` / `3e0b178`
+**Stand:** 2026-12-28 · ergänzt für `v1.0.1`,
+davor `v1.0.0` / `222aa7f`, `v1.0.0-beta.1.12` / `4a655c1` und `v1.0.0-beta.1.13` / `3e0b178`
 **Status:** vor dem nächsten öffentlichen Release erneut vorlegen (v1.0.0 am
-22.12.2026 von Steffen beauftragt, offene Punkte stehen unten)
+22.12.2026 und v1.0.1 am 28.12.2026 von Steffen beauftragt, offene Punkte stehen unten)
 **Verantwortung:** gemeinsame Prüfung mit dem Nutzer
 
 > Erinnerung für jeden Agenten: Beim nächsten Projektstand ausdrücklich sagen,
@@ -36,6 +36,15 @@ und auf einer neuen Wegwerf-Instanz mit `3e0b178` nachgeprüft.
 Durch einen Agenten auf einer lokalen Wegwerf-Instanz (echtes Backend und
 PostgreSQL, Produktions-Build mit CSP) in headless Chromium. Die Prüfung
 ersetzt keine Abnahme durch einen Menschen und keine Steuerberatung.
+
+## Prüfstand vom 28. Dezember 2026 (`v1.0.1`)
+
+Durch einen Agenten: automatisierte Prüfungen, Ansichten in headless Chromium mit
+Beispieldaten und die Migrationen 080 bis 082 an einer Kopie echter Daten von
+`v1.0.0-beta.1.15`. Die manuellen Punkte unten wurden für `v1.0.1` nicht
+wiederholt. Nicht nachgewiesen: Shop-Anbindung mit echten Shops, SEPA-Datei bei
+einer echten Bank, Buchung von Zusatzfunktionen mit echter Stripe-Zahlung,
+Löschen eines echten Kontos im gehosteten Angebot.
 
 ## Manuell zu prüfen
 

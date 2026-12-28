@@ -85,6 +85,8 @@ Bestehende Instanzen verwaltest du so:
 - Gutschriften mit Bezug zur Ursprungsrechnung, wiederkehrende Rechnungen und Mahnwesen in drei Stufen mit optionalen Gebühren und Verzugszinsen
 - Aufträge mit Zeiterfassung, Kalender mit Monats-, Wochen- und Tagesansicht
 - Begriffe nach Branche: Kunden, Mandanten, Patienten, Klienten oder Schüler
+- **Erweiterung Kurse & Unterricht:** Gruppen mit Teilnehmern, Terminen und Anwesenheit, Monatsbeiträge als Rechnungen und SEPA-Lastschriftdateien, siehe [Kurse und Unterricht](docs/kurse-unterricht.md)
+- **Erweiterung Shop-Anbindung:** Bestellungen aus WooCommerce und Shopify oder über eine [offene Schnittstelle](docs/shop-schnittstelle.md) werden zu Rechnungen, bisher nicht mit echten Shops erprobt
 
 ### E-Rechnungen und Belege
 
@@ -179,7 +181,7 @@ Noch offen oder bewusst nicht enthalten:
 - [ ] DATEV-Export
 - Nicht enthalten: ELSTER-Übertragung, Live-Bankverbindung (Kontoauszüge kommen als Datei), Kassenbuch und doppelte Buchführung
 
-Was für v1.0.0 geprüft wurde und was offen ist, steht in der [Release-Prüfung](docs/manual-release-checklist.md). Den aktuellen Versionsstand zeigen die [Releases](https://github.com/TingelTangelBob/SoloOffice/releases), die Pläne die [Roadmap](https://solooffice.de/roadmap/).
+Was für v1.0.1 geprüft wurde und was offen ist, steht in der [Release-Prüfung](docs/manual-release-checklist.md). Den aktuellen Versionsstand zeigen die [Releases](https://github.com/TingelTangelBob/SoloOffice/releases), die Pläne die [Roadmap](https://solooffice.de/roadmap/).
 
 ## Tests und Qualität
 

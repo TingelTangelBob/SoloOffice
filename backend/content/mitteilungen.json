@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.1",
+      "version": "1.0.1",
+      "title": "Neu in Version 1.0.1",
+      "body": "- Kurse & Unterricht: Gruppen mit Teilnehmern, Terminen und Anwesenheit verwalten, Monatsbeiträge in einem Lauf als Rechnungen vorbereiten und Lastschriftdateien für die Bank erzeugen. Bitte testen Sie die erste Datei mit einem kleinen Betrag.\n- Shop-Anbindung: Bestellungen aus WooCommerce, Shopify und anderen Shops werden zu Rechnungen. Bitte prüfen Sie die ersten Rechnungen aus Ihrem Shop.\n- Beide Zusatzfunktionen schalten Sie unter „Einstellungen → Erweiterungen“ ein.\n- Nummernkreise: Für Rechnungen lassen sich weitere Nummernkreise anlegen, etwa für den Shop.\n- Smartphone: Mehrere Ansichten zu EÜR und Umsatzsteuer sind besser lesbar.",
+      "released_at": "2026-12-28T14:00:00Z"
+    },
+    {
       "id": "release-1.0.0",
       "version": "1.0.0",
       "title": "SoloOffice 1.0 ist da",
