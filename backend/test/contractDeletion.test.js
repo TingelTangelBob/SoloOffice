@@ -56,10 +56,14 @@ test('Ohne eingerichtete Abrechnung: leere Liste, nichts löschbar', async () =>
   assert.equal(files, 0);
 });
 
-test('Mail zum Lesemodus nennt das Löschdatum nur bei beendetem Vertrag', () => {
+test('Mail zum Lesemodus nennt das Löschdatum nur bei beendetem Abo', () => {
   const deletableFrom = new Date('2027-06-30T22:30:00Z');
   const input = { email: 'a@example.invalid', link: 'https://app.example.test' };
-  assert.match(systemMails.freePeriodEnded({ ...input, deletableFrom }).text, /Ab dem 01\.07\.2027 löschen wir/);
+  for (const beta of [false, true]) {
+    const { text, html } = systemMails.freePeriodEnded({ ...input, beta, deletableFrom });
+    assert.match(text, /bleiben Ihre Daten im Lesemodus gespeichert, bis der Vertrag gekündigt wird/);
+    for (const body of [text, html]) assert.doesNotMatch(body, /löschen|01\.07\.2027/);
+  }
   assert.match(systemMails.billingLocked({ ...input, ended: true, deletableFrom }).text, /Ab dem 01\.07\.2027 löschen wir/);
   assert.doesNotMatch(systemMails.billingLocked(input).text, /löschen/);
 });

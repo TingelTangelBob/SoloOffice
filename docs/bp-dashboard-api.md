@@ -23,7 +23,7 @@ Basis: `/api/bp-dashboard/v1`, Authentifizierung mit `Authorization: Bearer <Sch
 | `GET /workspaces` | Administration | `{ workspaces: [{ id, name, status }] }`, höchstens 500 |
 | `POST /workspaces/anlegen` | Administration | Body `{ accountId, reason, akteur, vorgangId? }`, Antwort `{ status: 'created' \| 'exists' \| 'in_progress' \| 'skipped' \| 'failed', grund, workspaceId }` |
 | `POST /workspaces/:id/status` | Administration | Body `{ vorgangId, reason, status: 'active' \| 'suspended', akteur }`, Antwort `{ verfuegbar: true, vorgangId, workspace: { id, status } }` |
-| `GET /loeschungen` | Administration | `{ abrechnungAktiv, eintraege: [{ id, name, email, grund: 'gekuendigt' \| 'nicht_bezahlt' \| 'testphase' \| 'beta', vertragsende, loeschbarAb, loeschenBis, faellig, zuletztAktiv }] }`, älteste zuerst |
+| `GET /loeschungen` | Administration | `{ abrechnungAktiv, eintraege: [{ id, name, email, grund: 'gekuendigt' \| 'nicht_bezahlt', vertragsende, loeschbarAb, loeschenBis, faellig, zuletztAktiv }] }`, älteste zuerst |
 | `POST /loeschungen/:id` | Administration | Body `{ vorgangId, name, akteur }`, Antwort `{ geloescht: true, vorgangId, workspaceId }` |
 | `GET /tickets?offset=<n>` | Lesen | `{ verfuegbar: true, tickets: Ticket[], total, limit: 200, offset }`, neueste Änderung zuerst |
 | `GET /tickets/:id` | Lesen | `{ verfuegbar: true, ticket: Ticket, nachrichten: [{ id, authorType, authorName, body, createdAt }] }` |
@@ -35,7 +35,7 @@ Basis: `/api/bp-dashboard/v1`, Authentifizierung mit `Authorization: Bearer <Sch
 
 - **Kunden:** Ein Kunde ist ein Workspace, so festgelegt in Entscheidung E1. `email` ist die Adresse des Eigentümers. Ist der Eigentümer noch nicht angemeldet, bleibt `email` leer.
 - **Sperren:** Die Fachapp setzt den Status in einer Datenbanktransaktion und ruft dabei nichts außerhalb auf. `vorgangId` dient als Idempotenz-Schlüssel (`bp-dashboard:<vorgangId>`). Dieselbe `vorgangId` mit gleichem Inhalt wird als Wiederholung behandelt. Dieselbe `vorgangId` mit anderem Inhalt ergibt `409`. Ein unbekannter Workspace ergibt `404`. Gesperrte Workspaces bleiben lesbar und exportierbar.
-- **Löschliste (AGB 9.4):** `GET /loeschungen` nennt Workspaces, deren Vertrag oder kostenlose Zeit beendet ist und die im Lesemodus stehen. Löschbar sind sie 30 Tage nach Beginn des Lesemodus. **Von selbst löscht die Fachapp nichts.** `POST /loeschungen/:id` löscht genau einen Workspace endgültig, samt Benutzerkonten, die nur zu ihm gehörten.
+- **Löschliste (AGB 9.4):** `GET /loeschungen` nennt Workspaces, deren Abo beendet ist und die im Lesemodus stehen. Eine abgelaufene Testphase oder Beta ohne Buchung gehört nicht dazu: Diese Daten bleiben im Lesemodus, bis der Vertrag gekündigt wird (AGB 4.6). Löschbar sind sie 30 Tage nach Beginn des Lesemodus. **Von selbst löscht die Fachapp nichts.** `POST /loeschungen/:id` löscht genau einen Workspace endgültig, samt Benutzerkonten, die nur zu ihm gehörten.
   - `name` muss dem Namen des Workspaces entsprechen, sonst `400`.
   - Vorher holt die Fachapp den Stand frisch bei Stripe. Läuft ein Abo oder ein Bezahlvorgang, ist die Frist nicht vorbei oder hat der Betreiber von Hand entsperrt, kommt `409`. Ist Stripe nicht erreichbar, wird nicht gelöscht.
   - Dieselbe `vorgangId` mit gleichem Inhalt ist eine Wiederholung. Als Nachweis bleibt ein Eintrag in `control_plane_audit_events` ohne Namen und Adressen.

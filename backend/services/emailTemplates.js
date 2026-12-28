@@ -253,7 +253,7 @@ export const accountMails = {
 };
 
 /** Die Systemmails der Fachanwendung. Jede liefert {subject, html, text}. */
-/** AGB 9.4: Hinweis auf die Löschung nach dem Vertragsende. */
+/** AGB 9.4: Hinweis auf die Löschung nach dem Ende eines Abos. */
 function deletionNotice(deletableFrom) {
   if (!deletableFrom) return [];
   const day = new Date(deletableFrom).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
@@ -371,7 +371,7 @@ export const systemMails = {
     return { subject: beta ? `SoloOffice: Kostenlose Beta-Zeit bis ${date}` : `SoloOffice: Ihre Testphase endet am ${date}`, ...body };
   },
 
-  freePeriodEnded({ email, link, beta = false, deletableFrom = null }) {
+  freePeriodEnded({ email, link, beta = false }) {
     const body = renderSystemEmail({
       title: 'Ihr Arbeitsbereich ist im Lesemodus',
       preheader: 'Ihre Daten bleiben sichtbar und exportierbar.',
@@ -379,7 +379,7 @@ export const systemMails = {
       paragraphs: [
         beta ? 'Ihre kostenlose Beta-Zeit bei SoloOffice ist abgelaufen.' : 'Ihre kostenlose Testphase bei SoloOffice ist abgelaufen.',
         'Ihr Arbeitsbereich ist deshalb jetzt im Lesemodus. Alle Daten bleiben sichtbar und lassen sich exportieren. Sobald Sie einen Tarif buchen, können Sie sofort weiterarbeiten.',
-        ...deletionNotice(deletableFrom),
+        'Ohne Buchung bleiben Ihre Daten im Lesemodus gespeichert, bis der Vertrag gekündigt wird.',
       ],
       cta: { label: 'Tarif wählen', url: link },
       reason: 'Sie erhalten diese E-Mail, weil Sie unter dieser Adresse einen SoloOffice-Arbeitsbereich verwalten.',
