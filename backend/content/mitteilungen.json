@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.2",
+      "version": "1.0.2",
+      "title": "Neu in Version 1.0.2",
+      "body": "- Rechnungen und Angebote verschicken: Der Dialog hat im hellen und dunklen Modus ruhigere Farben.\n- Tarif & Abrechnung: Ist für Sie ein eigener Rabatt oder ein kostenloser Zugang hinterlegt, steht das jetzt dort.",
+      "released_at": "2026-12-30T08:00:00Z"
+    },
+    {
       "id": "release-1.0.1",
       "version": "1.0.1",
       "title": "Neu in Version 1.0.1",
