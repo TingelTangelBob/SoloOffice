@@ -316,6 +316,12 @@ export function DynamicColors() {
         #app-shell .border-primary-custom\\/15 {
           border-color: color-mix(in srgb, var(--primary-color) 15%, transparent) !important;
         }
+        #app-shell .border-primary-custom\\/20 {
+          border-color: color-mix(in srgb, var(--primary-on-surface, var(--primary-color)) 20%, transparent) !important;
+        }
+        #app-shell .border-primary-custom\\/30 {
+          border-color: color-mix(in srgb, var(--primary-on-surface, var(--primary-color)) 30%, transparent) !important;
+        }
         #app-shell .bg-secondary-custom {
           background-color: var(--secondary-color) !important;
           color: var(--secondary-text-color) !important;
