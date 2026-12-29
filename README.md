@@ -199,6 +199,8 @@ Details und Grenzen stehen in [Automatisierte Tests](docs/automated-tests.md). A
 
 Eine Support-Zusage für selbst gehostete Instanzen gibt es nicht. Wenn dir SoloOffice gefällt, hilft ein ⭐ anderen, das Projekt zu finden.
 
+<a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives" height="20"></a>
+
 ## Herkunft und Lizenz
 
 SoloOffice ist eine Fork-Weiterentwicklung der AGPL-v3-lizenzierten Codebasis von Belego, das inzwischen unter dem Namen [OpenBills](https://github.com/jnamyslo/OpenBills) weitergeführt wird. Der ursprüngliche Copyright-Vermerk und die Lizenzbedingungen bleiben erhalten; Einzelheiten stehen in [NOTICE.md](NOTICE.md).
