@@ -1,9 +1,9 @@
 # Wiedervorlage: manuelle Release-Prüfung
 
-**Stand:** 2026-12-28 · ergänzt für `v1.0.1`,
-davor `v1.0.0` / `222aa7f`, `v1.0.0-beta.1.12` / `4a655c1` und `v1.0.0-beta.1.13` / `3e0b178`
+**Stand:** 2026-12-29 · ergänzt für `v1.0.2`,
+davor `v1.0.1`, `v1.0.0` / `222aa7f`, `v1.0.0-beta.1.12` / `4a655c1` und `v1.0.0-beta.1.13` / `3e0b178`
 **Status:** vor dem nächsten öffentlichen Release erneut vorlegen (v1.0.0 am
-22.12.2026 und v1.0.1 am 28.12.2026 von Steffen beauftragt, offene Punkte stehen unten)
+22.12.2026 und v1.0.1 am 28.12.2026 von Steffen beauftragt, v1.0.2 am 29.12.2026 vorbereitet, offene Punkte stehen unten)
 **Verantwortung:** gemeinsame Prüfung mit dem Nutzer
 
 > Erinnerung für jeden Agenten: Beim nächsten Projektstand ausdrücklich sagen,
@@ -45,6 +45,14 @@ Beispieldaten und die Migrationen 080 bis 082 an einer Kopie echter Daten von
 wiederholt. Nicht nachgewiesen: Shop-Anbindung mit echten Shops, SEPA-Datei bei
 einer echten Bank, Buchung von Zusatzfunktionen mit echter Stripe-Zahlung,
 Löschen eines echten Kontos im gehosteten Angebot.
+
+## Prüfstand vom 29. Dezember 2026 (`v1.0.2`)
+
+Durch einen Agenten: automatisierte Prüfungen und der Ablauf Dashboard, App und
+Buchung mit kostenlosen Tarifen und Rabatten in headless Chromium gegen einen
+nachgebauten Stripe-Dienst. Die manuellen Punkte unten wurden für `v1.0.2` nicht
+wiederholt. Nicht nachgewiesen: Rabattgutscheine im echten Stripe-Konto sowie die
+offenen Punkte aus `v1.0.1`.
 
 ## Manuell zu prüfen
 
