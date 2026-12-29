@@ -190,3 +190,28 @@ test('Dienst: Statuswechsel nutzt die vorgangId als Idempotenz-Schlüssel und me
   assert.notEqual(aufruf.requestHash, statusAnfrageHash({ workspaceId: WS, status: 'suspended', reason: 'Zahlung eingegangen' }));
   assert.deepEqual(ergebnis, { verfuegbar: true, vorgangId: VORGANG, workspace: { id: WS, status: 'active' } });
 });
+
+test('Konditionen: nur mit Administrationsschlüssel und gültigen Angaben', async () => {
+  const aufrufe = [];
+  const dienst = dienstAttrappe({
+    setzeKonditionen: async args => { aufrufe.push(args); return { ok: true }; },
+    setzeFreischaltung: async args => { aufrufe.push(args); return { ok: true }; },
+    leseKunde: async () => { throw Object.assign(new Error('Workspace nicht gefunden.'), { status: 404 }); },
+  });
+  await mitServer({ dienst }, async ruf => {
+    const pfad = `${BP_DASHBOARD_BASIS}/workspaces/${WS}/konditionen`;
+    const body = JSON.stringify({ kostenlos: false, rabattProzent: 20, notiz: ' Testkunde ', akteur: 'steffen' });
+    assert.equal((await ruf(pfad, { method: 'POST', token: LESEN, body })).status, 401);
+    assert.equal((await ruf(pfad, { method: 'POST', token: ADMIN, body })).status, 200);
+    assert.deepEqual(aufrufe[0], { workspaceId: WS, kostenlos: false, kostenlosBis: null, rabattProzent: 20, notiz: 'Testkunde', akteur: 'steffen' });
+    for (const falsch of [{ rabattProzent: 100 }, { rabattProzent: 1.5 }, { kostenlos: 'ja' }, { unbekannt: 1 }]) {
+      const antwort = await ruf(pfad, { method: 'POST', token: ADMIN, body: JSON.stringify({ kostenlos: false, rabattProzent: 0, akteur: 'x', ...falsch }) });
+      assert.equal(antwort.status, 400);
+    }
+    const frei = await ruf(`${BP_DASHBOARD_BASIS}/workspaces/${WS}/erweiterungen/courses`, { method: 'POST', token: ADMIN, body: JSON.stringify({ freigeschaltet: true, bis: '2099-01-01', akteur: 'steffen' }) });
+    assert.equal(frei.status, 200);
+    const fehlt = await ruf(`${BP_DASHBOARD_BASIS}/kunden/${WS}`, { token: LESEN });
+    assert.equal(fehlt.status, 404);
+    assert.equal((await fehlt.json()).message, 'Workspace nicht gefunden.');
+  });
+});

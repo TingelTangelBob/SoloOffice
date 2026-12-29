@@ -6,6 +6,8 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+- Der Betreiber kann über das BP-Dashboard je Arbeitsbereich Zusatzfunktionen freischalten, den Tarif kostenlos stellen oder einen dauerhaften Rabatt geben (Migration 083, `GET /kunden/:id`, `GET /erweiterungen`, `POST /workspaces/:id/konditionen`).
+
 ## v1.0.1 – Shop-Anbindung, Kurse und selbst löschen (28. Dezember 2026)
 
 Vor dem Update bitte ein Backup erstellen; die Migrationen 080 bis 082 laufen beim Start automatisch.

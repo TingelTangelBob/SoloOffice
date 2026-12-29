@@ -352,32 +352,32 @@ export const systemMails = {
   },
 
   /** Arbeitsbereich ist im Lesemodus: Zahlung offen oder (`ended`) Abo beendet. */
-  freePeriodEnding({ email, link, until, beta = false, discountPercent = 0 }) {
+  freePeriodEnding({ email, link, until, beta = false, operator = false, discountPercent = 0 }) {
     const date = new Date(until).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
     const body = renderSystemEmail({
-      title: beta ? 'Ihre kostenlose Beta-Zeit endet bald' : 'Ihre Testphase endet bald',
+      title: beta ? 'Ihre kostenlose Beta-Zeit endet bald' : operator ? 'Ihre kostenlose Zeit endet bald' : 'Ihre Testphase endet bald',
       preheader: `Kostenlos bis zum ${date}. Danach bleiben Ihre Daten sichtbar und exportierbar.`,
       greeting: 'Guten Tag,',
       paragraphs: [
         beta
           ? `danke, dass Sie SoloOffice schon in der Beta nutzen. Bis zum ${date} bleibt es für Sie kostenlos.${discountPercent > 0 ? ` Wenn Sie bis dahin einen Tarif buchen, erhalten Sie dauerhaft ${discountPercent} % Rabatt.` : ''}`
-          : `Ihre kostenlose Testphase von SoloOffice läuft noch bis zum ${date}.`,
+          : `${operator ? `Ihr Arbeitsbereich ist noch bis zum ${date} kostenlos freigeschaltet.` : `Ihre kostenlose Testphase von SoloOffice läuft noch bis zum ${date}.`}${discountPercent > 0 ? ` Für Ihren Tarif ist ein dauerhafter Rabatt von ${discountPercent} % hinterlegt.` : ''}`,
         'Danach wechselt Ihr Arbeitsbereich ohne Tarif in den Lesemodus: Alle Daten bleiben sichtbar und lassen sich exportieren, neue Eingaben sind erst nach der Buchung wieder möglich. Die Buchung dauert eine Minute, kündigen können Sie monatlich.',
       ],
       cta: { label: 'Tarif wählen', url: link },
       reason: 'Sie erhalten diese E-Mail, weil Sie unter dieser Adresse einen SoloOffice-Arbeitsbereich verwalten.',
       recipient: email,
     });
-    return { subject: beta ? `SoloOffice: Kostenlose Beta-Zeit bis ${date}` : `SoloOffice: Ihre Testphase endet am ${date}`, ...body };
+    return { subject: beta ? `SoloOffice: Kostenlose Beta-Zeit bis ${date}` : operator ? `SoloOffice: Kostenlos freigeschaltet bis ${date}` : `SoloOffice: Ihre Testphase endet am ${date}`, ...body };
   },
 
-  freePeriodEnded({ email, link, beta = false }) {
+  freePeriodEnded({ email, link, beta = false, operator = false }) {
     const body = renderSystemEmail({
       title: 'Ihr Arbeitsbereich ist im Lesemodus',
       preheader: 'Ihre Daten bleiben sichtbar und exportierbar.',
       greeting: 'Guten Tag,',
       paragraphs: [
-        beta ? 'Ihre kostenlose Beta-Zeit bei SoloOffice ist abgelaufen.' : 'Ihre kostenlose Testphase bei SoloOffice ist abgelaufen.',
+        operator ? 'Die kostenlose Freischaltung Ihres Arbeitsbereichs bei SoloOffice ist beendet.' : beta ? 'Ihre kostenlose Beta-Zeit bei SoloOffice ist abgelaufen.' : 'Ihre kostenlose Testphase bei SoloOffice ist abgelaufen.',
         'Ihr Arbeitsbereich ist deshalb jetzt im Lesemodus. Alle Daten bleiben sichtbar und lassen sich exportieren. Sobald Sie einen Tarif buchen, können Sie sofort weiterarbeiten.',
         'Ohne Buchung bleiben Ihre Daten im Lesemodus gespeichert, bis der Vertrag gekündigt wird. Möchten Sie nicht weitermachen, können Sie Ihren Arbeitsbereich jederzeit in den Einstellungen unter „Workspace“ löschen.',
       ],

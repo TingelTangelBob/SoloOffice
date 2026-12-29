@@ -57,6 +57,10 @@ export function createStripeDouble({ now = () => Math.floor(Date.now() / 1000) }
   function respond(method, path, params) {
     const [, resource, key, action] = path.match(/^\/v1\/([a-z_]+(?:\/sessions)?)(?:\/([^/]+))?(?:\/([a-z]+))?$/) || [];
     const missing = [404, { error: { code: 'resource_missing', message: 'No such object' } }];
+    if (resource === 'coupons' && method === 'POST') {
+      state.coupons[params.id] = { id: params.id, valid: true, duration: params.duration, percent_off: Number(params.percent_off), amount_off: null, redeem_by: null, max_redemptions: null };
+      return [200, state.coupons[params.id]];
+    }
     if (resource === 'prices' || resource === 'coupons') return state[resource][key] ? [200, state[resource][key]] : missing;
     if (resource === 'customers') {
       const customer = key ? state.customers[key] : { id: id('cus'), object: 'customer' };
@@ -84,6 +88,10 @@ export function createStripeDouble({ now = () => Math.floor(Date.now() / 1000) }
         // Wie Stripe: Steuersätze gehören nicht in eine ausstehende Aktualisierung.
         if (params.payment_behavior === 'pending_if_incomplete' && (params.default_tax_rates || Object.values(params.items || {}).some(item => item.tax_rates))) {
           return [400, { error: { code: 'parameter_invalid', message: 'tax_rates not supported with pending_if_incomplete' } }];
+        }
+        if (params.discounts !== undefined) {
+          const coupon = state.coupons[params.discounts?.[0]?.coupon];
+          subscription.discount = coupon ? { coupon } : null;
         }
         if (params.default_tax_rates) subscription.default_tax_rates = Object.values(params.default_tax_rates).map(rate => ({ id: rate }));
         const total = () => subscription.items.data.reduce((sum, item) => sum + item.price.unit_amount, 0);
