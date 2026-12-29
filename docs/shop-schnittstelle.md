@@ -101,50 +101,76 @@ entscheiden muss, etwa bei einem Kunden im Ausland.
 ## Beispiel: Medusa
 
 `src/subscribers/solooffice.ts`, für Medusa v2. `SOLOOFFICE_URL` und `SOLOOFFICE_KEY` stehen in der `.env`.
-Das Beispiel ist ein Ausgangspunkt und muss zu Steuereinstellung und Ereignissen des Shops passen. Es geht von
-Bestellungen aus, die beim Kauf bezahlt werden.
+Das Beispiel ist ein Ausgangspunkt und muss zu den Steuereinstellungen des Shops passen. Schlägt ein Aufruf fehl,
+geht die Meldung verloren. Wer das nicht will, gleicht zusätzlich in einem geplanten Job ab.
 
 ```ts
 import type { SubscriberArgs, SubscriberConfig } from '@medusajs/framework';
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 
-const cents = (value: unknown) => Math.round(Number(value ?? 0) * 100);
+const day = (value: unknown) => value ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date(value as string)) : null;
 
-export default async function sendToSoloOffice({ event, container }: SubscriberArgs<{ id?: string; order_id?: string }>) {
-  const id = event.data.order_id ?? event.data.id;
-  const query = container.resolve(ContainerRegistrationKeys.QUERY);
-  const { data: [order] } = await query.graph({
-    entity: 'order',
-    fields: ['*', 'total', 'items.*', 'items.total', 'items.discount_total', 'items.tax_lines.*', 'shipping_methods.*',
-      'shipping_methods.total', 'shipping_methods.tax_lines.*', 'billing_address.*', 'fulfillments.*'],
-    filters: { id },
-  });
-  const rate = (lines: Array<{ rate: number }> = []) => lines.reduce((sum, line) => sum + Number(line.rate), 0);
-  const address = order.billing_address;
-  const shipped = order.fulfillments?.map(item => item.shipped_at).filter(Boolean).sort().at(-1);
-  const day = (value: unknown) => value ? new Date(value as string).toISOString().slice(0, 10) : null;
-
-  const response = await fetch(`${process.env.SOLOOFFICE_URL}/api/shop/v1/orders/${order.id}`, {
-    method: 'PUT',
-    headers: { authorization: `Bearer ${process.env.SOLOOFFICE_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      orderNumber: String(order.display_id), currency: order.currency_code.toUpperCase(), updatedAt: new Date(order.updated_at).toISOString(),
-      orderedOn: day(order.created_at), paidOn: day(order.created_at), shippedOn: day(shipped), cancelled: order.status === 'canceled',
-      customer: {
-        externalId: order.customer_id, name: `${address?.first_name ?? ''} ${address?.last_name ?? ''}`.trim() || order.email, company: address?.company, email: order.email,
-        address: address?.address_1, addressSupplement: address?.address_2, postalCode: address?.postal_code, city: address?.city, country: address?.country_code?.toUpperCase(),
-      },
-      lines: [
-        ...order.items.map(item => ({ description: item.title, quantity: Number(item.quantity), totalCents: cents(item.total), discountCents: cents(item.discount_total), taxRate: rate(item.tax_lines) })),
-        ...order.shipping_methods.filter(item => cents(item.total)).map(item => ({ description: `Versand: ${item.name}`, quantity: 1, totalCents: cents(item.total), taxRate: rate(item.tax_lines) })),
-      ],
-      totalCents: cents(order.total),
-    }),
-  });
-  if (!response.ok) throw new Error(`SoloOffice antwortet mit ${response.status}: ${await response.text()}`);
+/** Endpreis der ganzen Zeile. `total` von Medusa sinkt nach einer Rücksendung und passt dann nicht mehr zur Rechnung. */
+function line(description: string, quantity: number, price: number, source: any) {
+  const taxRate = (source.tax_lines ?? []).reduce((sum: number, tax: any) => sum + Number(tax.rate), 0);
+  const gross = (value: number, inclusive: boolean) => inclusive ? value : value * (1 + taxRate / 100);
+  const discount = (source.adjustments ?? []).reduce((sum: number, entry: any) => sum + gross(Number(entry.amount), entry.is_tax_inclusive), 0);
+  return { description, quantity, taxRate, totalCents: Math.round((gross(price * quantity, source.is_tax_inclusive) - discount) * 100), discountCents: Math.round(discount * 100) };
 }
 
-export const config: SubscriberConfig = { event: ['order.placed', 'order.fulfillment_created', 'order.canceled'] };
+export default async function sendToSoloOffice({ event, container }: SubscriberArgs<{ id: string }>) {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY);
+  // Versand und Zahlung melden ihre eigene Kennung, nicht die der Bestellung.
+  let id: string | undefined = event.data.id;
+  if (event.name === 'shipment.created') {
+    id = ((await query.graph({ entity: 'fulfillment', fields: ['order.id'], filters: { id } })).data[0] as any)?.order?.id;
+  } else if (event.name.startsWith('payment.')) {
+    id = ((await query.graph({ entity: 'payment', fields: ['payment_collection.order.id'], filters: { id } })).data[0] as any)?.payment_collection?.order?.id;
+  }
+  if (!id) return;
+  const order = (await query.graph({
+    entity: 'order',
+    fields: ['*', 'customer.has_account', 'billing_address.*', 'shipping_address.*', 'items.*', 'items.detail.*', 'items.tax_lines.*', 'items.adjustments.*',
+      'shipping_methods.*', 'shipping_methods.detail.*', 'shipping_methods.tax_lines.*', 'shipping_methods.adjustments.*',
+      'fulfillments.shipped_at', 'fulfillments.canceled_at', 'payment_collections.payments.*', 'payment_collections.payments.refunds.*'],
+    filters: { id },
+  })).data[0] as any;
+  const address = order.billing_address ?? order.shipping_address;
+  const payments = (order.payment_collections ?? []).flatMap((collection: any) => collection.payments ?? []).filter((payment: any) => !payment.canceled_at);
+  const last = (values: unknown[]) => day(values.filter(Boolean).map(value => new Date(value as string).toISOString()).sort().at(-1));
+  // Die Rechnung „Beim Versand“ entsteht erst, wenn alle Stücke unterwegs sind.
+  const shipped = order.items.every((item: any) => Number(item.detail.shipped_quantity) >= Number(item.quantity));
+  const lines = [
+    ...order.items.map((item: any) => line(item.product_title ?? item.title, Number(item.quantity), Number(item.unit_price), item)),
+    // Versandarten einer Rücksendung gehören nicht auf die Rechnung.
+    ...order.shipping_methods.filter((method: any) => Number(method.amount) > 0 && !method.detail?.return_id).map((method: any) => line(`Versand: ${method.name}`, 1, Number(method.amount), method)),
+  ];
+
+  const send = async (method: string, path: string, body: unknown) => {
+    const response = await fetch(`${process.env.SOLOOFFICE_URL}/api/shop/v1/orders/${path}`, {
+      method, headers: { authorization: `Bearer ${process.env.SOLOOFFICE_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`SoloOffice antwortet mit ${response.status}: ${await response.text()}`);
+  };
+  await send('PUT', order.id, {
+    orderNumber: String(order.display_id), currency: order.currency_code.toUpperCase(), cancelled: order.status === 'canceled',
+    orderedOn: day(order.created_at),
+    paidOn: payments.length && payments.every((payment: any) => payment.captured_at) ? last(payments.map((payment: any) => payment.captured_at)) : null,
+    shippedOn: shipped ? last(order.fulfillments.filter((entry: any) => !entry.canceled_at).map((entry: any) => entry.shipped_at)) : null,
+    customer: {
+      // Medusa führt Gäste über die E-Mail-Adresse zusammen, deshalb nur Kunden mit Konto mit Kennung senden.
+      externalId: order.customer?.has_account ? order.customer_id : undefined,
+      name: `${address?.first_name ?? ''} ${address?.last_name ?? ''}`.trim() || order.email, company: address?.company, email: order.email,
+      address: address?.address_1, addressSupplement: address?.address_2, postalCode: address?.postal_code, city: address?.city, country: address?.country_code?.toUpperCase(),
+    },
+    lines, totalCents: lines.reduce((sum, entry) => sum + entry.totalCents, 0),
+  });
+  for (const refund of payments.flatMap((payment: any) => payment.refunds ?? [])) {
+    await send('POST', `${order.id}/refunds`, { externalId: refund.id, totalCents: Math.round(Number(refund.amount) * 100), refundedOn: day(refund.created_at) });
+  }
+}
+
+export const config: SubscriberConfig = { event: ['order.placed', 'payment.captured', 'shipment.created', 'order.canceled', 'payment.refunded'] };
 ```
 
 ## Regeln in SoloOffice
