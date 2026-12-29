@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Mail, FileText, Send, Plus, Trash2, Upload, CheckCircle } from 'lucide-react';
+import { X, Mail, FileText, Send, Plus, Trash2, Upload, CheckCircle, Info } from 'lucide-react';
 import { Invoice, Quote } from '../types';
 import { AttachmentFile, formatFileSize, getFileIcon, validateFile } from '../utils/fileUtils';
 import { generateUUID } from '../utils/uuid';
@@ -140,6 +140,11 @@ export function EmailSendModal(props: EmailSendModalProps) {
     onSend(selectedFormats, showCustomText ? customText : undefined, attachments, selectedDocumentAttachmentIds, selectedEmails, finalManualEmails);
   };
 
+  // Auswahlkarten: gewählt mit Akzentrahmen auf ruhiger Fläche, sonst neutral (wie im Download-Dialog).
+  const optionClass = (selected: boolean) => selected
+    ? 'border-primary-custom bg-primary-custom/10'
+    : 'border-gray-200 hover:border-gray-300';
+
   // Get document labels
   const documentLabel = isQuote ? 'Angebot' : 'Rechnung';
   const documentNumber = isQuote ? (document as Quote).quoteNumber : (document as Invoice).invoiceNumber;
@@ -183,8 +188,8 @@ export function EmailSendModal(props: EmailSendModalProps) {
       >
         <div className="flex flex-shrink-0 items-center justify-between p-4 lg:p-6 border-b border-gray-200">
           <div className="flex items-center space-x-2 lg:space-x-3">
-            <div className="p-2 rounded-full bg-purple-100">
-              <Mail className="h-5 w-5 lg:h-6 lg:w-6 text-purple-600" />
+            <div className="p-2 rounded-full bg-primary-custom/10">
+              <Mail className="h-5 w-5 lg:h-6 lg:w-6 text-primary-custom" />
             </div>
             <h3 id="email-send-modal-title" className="text-base lg:text-lg font-semibold text-gray-900">
               {dialogTitle}
@@ -203,18 +208,20 @@ export function EmailSendModal(props: EmailSendModalProps) {
         <div className="form-consistent-fields p-4 lg:p-6 space-y-4 lg:space-y-6 flex-1 min-h-0 overflow-y-auto">
           <p className="text-xs leading-5 text-gray-600">Eine Kopie geht automatisch per BCC an die in der E-Mail-Einrichtung gespeicherte Absenderadresse.</p>
           {/* E-Mail Details */}
-          <div className="bg-primary-custom/10 border border-primary-custom/30 rounded-lg p-3 lg:p-4">
-            <h4 className="text-sm font-semibold text-primary-custom mb-2">
-              📧 {isBulkMode ? 'Sammelversand' : `${documentLabel}sdetails`}
+          <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 lg:p-4">
+            <h4 className="text-sm font-semibold text-gray-900 mb-1">
+              {isBulkMode ? 'Sammelversand' : `${documentLabel}sdetails`}
             </h4>
             {isBulkMode ? (
-              <p className="text-sm text-primary-custom">
-                <strong>{bulkCount} {bulkDocumentLabel}</strong> werden jeweils separat an die aktiven E-Mail-Adressen des jeweiligen Kunden geschickt.
+              <p className="text-sm text-gray-600">
+                {bulkCount === 1
+                  ? <><strong className="text-gray-900">1 {bulkDocumentLabel}</strong> wird an die aktiven E-Mail-Adressen des Kunden geschickt.</>
+                  : <><strong className="text-gray-900">{bulkCount} {bulkDocumentLabel}</strong> werden jeweils separat an die aktiven E-Mail-Adressen des jeweiligen Kunden geschickt.</>}
               </p>
             ) : (
-              <p className="text-sm text-primary-custom">
-                <strong>{documentLabel}:</strong> {documentNumber}<br/>
-                <strong>Betrag:</strong> {formatCurrency(document.total, company.locale, company.numberFormat, company.currency)}
+              <p className="text-sm text-gray-600">
+                <strong className="text-gray-900">{documentLabel}:</strong> {documentNumber}<br/>
+                <strong className="text-gray-900">Betrag:</strong> {formatCurrency(document.total, company.locale, company.numberFormat, company.currency)}
               </p>
             )}
           </div>
@@ -230,7 +237,7 @@ export function EmailSendModal(props: EmailSendModalProps) {
               <div className="space-y-2 mb-4">
                 {/* Primary Email - only show if exists */}
                 {customer.email && customer.email.trim() ? (
-                  <label className="flex items-center space-x-3 p-3 bg-blue-50 border border-blue-200 rounded-lg cursor-pointer hover:bg-blue-100">
+                  <label className={`flex items-center space-x-3 p-3 border rounded-lg cursor-pointer transition-colors ${optionClass(selectedEmails.includes(normalizeEmail(customer.email)))}`}>
                     <input
                       type="checkbox"
                       checked={selectedEmails.includes(normalizeEmail(customer.email))}
@@ -245,7 +252,7 @@ export function EmailSendModal(props: EmailSendModalProps) {
                       className="custom-checkbox"
                     />
                     <div className="flex items-center space-x-2 flex-1 min-w-0">
-                      <Mail className="h-4 w-4 text-blue-600 flex-shrink-0" />
+                      <Mail className="h-4 w-4 text-gray-400 flex-shrink-0" />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-gray-900 truncate">
                           {customer.email}
@@ -255,12 +262,12 @@ export function EmailSendModal(props: EmailSendModalProps) {
                     </div>
                   </label>
                 ) : (
-                  <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg">
+                  <div className="notice notice-warning rounded-lg p-3">
                     <div className="flex items-center space-x-2">
-                      <Mail className="h-4 w-4 text-orange-500 flex-shrink-0" />
+                      <Mail className="h-4 w-4 flex-shrink-0" />
                       <div className="flex-1">
-                        <p className="text-sm font-medium text-orange-800">Keine Haupt-E-Mail-Adresse hinterlegt</p>
-                        <p className="text-xs text-orange-600">Fügen Sie eine E-Mail-Adresse in der {terminology.entity.managementLabel} hinzu oder nutzen Sie die manuelle Eingabe unten.</p>
+                        <p className="text-sm font-medium">Keine Haupt-E-Mail-Adresse hinterlegt</p>
+                        <p className="text-xs">Fügen Sie eine E-Mail-Adresse in der {terminology.entity.managementLabel} hinzu oder nutzen Sie die manuelle Eingabe unten.</p>
                       </div>
                     </div>
                   </div>
@@ -270,7 +277,7 @@ export function EmailSendModal(props: EmailSendModalProps) {
                 {customer.additionalEmails && customer.additionalEmails.filter(e => e.isActive).map((additionalEmail) => (
                   <label 
                     key={additionalEmail.id}
-                    className="flex items-center space-x-3 p-3 bg-gray-50 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-100"
+                    className={`flex items-center space-x-3 p-3 border rounded-lg cursor-pointer transition-colors ${optionClass(selectedEmails.includes(normalizeEmail(additionalEmail.email)))}`}
                   >
                     <input
                       type="checkbox"
@@ -309,7 +316,7 @@ export function EmailSendModal(props: EmailSendModalProps) {
                   <button
                     type="button"
                     onClick={() => setShowManualEmails(!showManualEmails)}
-                    className="text-sm text-blue-600 hover:text-blue-800 flex items-center space-x-1"
+                    className="text-sm text-primary-custom hover:underline flex items-center space-x-1"
                   >
                     <Plus className="h-4 w-4" />
                     <span>Hinzufügen</span>
@@ -348,7 +355,7 @@ export function EmailSendModal(props: EmailSendModalProps) {
                     <button
                       type="button"
                       onClick={() => setManualEmails([...manualEmails, ''])}
-                      className="text-sm text-blue-600 hover:text-blue-800 flex items-center space-x-1"
+                      className="text-sm text-primary-custom hover:underline flex items-center space-x-1"
                     >
                       <Plus className="h-4 w-4" />
                       <span>Weitere E-Mail hinzufügen</span>
@@ -358,9 +365,9 @@ export function EmailSendModal(props: EmailSendModalProps) {
               </div>
 
               {/* Summary */}
-              <div className="bg-green-50 border border-green-200 rounded-lg p-3 mt-4">
-                <p className="text-sm text-green-800">
-                  <strong>📨 Versand an:</strong> {selectedEmails.length + manualEmails.filter(e => e.trim()).length} E-Mail-Adresse{selectedEmails.length + manualEmails.filter(e => e.trim()).length !== 1 ? 'n' : ''}
+              <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 mt-4">
+                <p className="text-sm text-gray-600">
+                  <strong className="text-gray-900">Versand an:</strong> {selectedEmails.length + manualEmails.filter(e => e.trim()).length} E-Mail-Adresse{selectedEmails.length + manualEmails.filter(e => e.trim()).length !== 1 ? 'n' : ''}
                 </p>
                 {selectedEmails.length === 0 && manualEmails.filter(e => e.trim()).length === 0 && (
                   <p className="text-sm text-red-600 mt-1">
@@ -391,8 +398,8 @@ export function EmailSendModal(props: EmailSendModalProps) {
                       isDisabled 
                         ? 'border-gray-200 bg-gray-50 cursor-not-allowed opacity-50'
                         : isSelected
-                        ? 'border-purple-500 bg-purple-50'
-                        : 'border-gray-200 hover:border-gray-300'
+                        ? optionClass(true)
+                        : optionClass(false)
                     }`}
                   >
                     <div className="flex items-start space-x-3">
@@ -422,9 +429,9 @@ export function EmailSendModal(props: EmailSendModalProps) {
             </div>
             
             {selectedFormats.length > 1 && (
-              <div className="mt-3 p-3 bg-green-50 border border-green-200 rounded-lg">
-                <p className="text-xs text-green-800">
-                  <strong>✓ Ausgewählt:</strong> {selectedFormats.map(f => {
+              <div className="mt-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
+                <p className="text-xs text-gray-600">
+                  <strong className="text-gray-900">Ausgewählt:</strong> {selectedFormats.map(f => {
                     const option = formatOptions.find(opt => opt.value === f);
                     return option?.label;
                   }).join(', ')}
@@ -443,7 +450,7 @@ export function EmailSendModal(props: EmailSendModalProps) {
               <button
                 type="button"
                 onClick={() => setShowCustomText(!showCustomText)}
-                className="text-sm text-purple-600 hover:text-purple-700 font-medium self-start sm:self-auto"
+                className="text-sm text-primary-custom hover:underline font-medium self-start sm:self-auto"
               >
                 {showCustomText ? 'Standard-Text verwenden' : 'Eigenen Text hinzufügen'}
               </button>
@@ -455,7 +462,7 @@ export function EmailSendModal(props: EmailSendModalProps) {
                   value={customText}
                   onChange={(e) => setCustomText(e.target.value)}
                   placeholder="Geben Sie hier Ihren eigenen E-Mail-Text ein. Dieser wird zusätzlich zu den Standard-Rechnungsdetails angezeigt..."
-                  className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-sm"
+                  className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-custom text-sm"
                   rows={4}
                 />
                 <p className="text-xs text-gray-500">
@@ -539,7 +546,7 @@ export function EmailSendModal(props: EmailSendModalProps) {
                       setSelectedDocumentAttachmentIds(document.attachments!.map(att => att.id));
                     }
                   }}
-                  className="text-sm text-blue-600 hover:text-blue-800 flex items-center"
+                  className="text-sm text-primary-custom hover:underline flex items-center"
                 >
                   {document.attachments.length > 0 && 
                    document.attachments.every(att => selectedDocumentAttachmentIds.includes(att.id)) ? (
@@ -560,7 +567,7 @@ export function EmailSendModal(props: EmailSendModalProps) {
                 {document.attachments.map((attachment) => (
                   <label
                     key={attachment.id}
-                    className="flex items-center space-x-3 p-3 bg-blue-50 border border-blue-200 rounded-lg cursor-pointer hover:bg-blue-100"
+                    className={`flex items-center space-x-3 p-3 border rounded-lg cursor-pointer transition-colors ${optionClass(selectedDocumentAttachmentIds.includes(attachment.id))}`}
                   >
                     <input
                       type="checkbox"
@@ -598,10 +605,12 @@ export function EmailSendModal(props: EmailSendModalProps) {
           )}
           
           {/* Summary */}
-          <div className="bg-green-50 border border-green-200 rounded-lg p-3">
-            <p className="text-xs text-green-800">
-              <strong>💡 Hinweis:</strong> Nach erfolgreichem Versand wird die Rechnung automatisch 
-              als "Versendet" markiert, falls sie sich noch im Entwurf-Status befindet.
+          <div className="guidance-panel flex items-start gap-2 rounded-lg p-3">
+            <Info className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
+            <p className="text-xs leading-5">
+              {isQuote
+                ? 'Nach erfolgreichem Versand wird das Angebot automatisch als „Versendet“ markiert, falls es noch ein Entwurf ist.'
+                : 'Nach erfolgreichem Versand wird die Rechnung automatisch als „Versendet“ markiert, falls sie noch ein Entwurf ist.'}
             </p>
           </div>
         </div>
@@ -617,11 +626,11 @@ export function EmailSendModal(props: EmailSendModalProps) {
           <button
             onClick={handleSend}
             disabled={isLoading || (!isBulkMode && selectedEmails.length === 0 && manualEmails.filter(e => e.trim()).length === 0)}
-            className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50"
+            className="btn-primary px-4 py-2 rounded-lg transition disabled:opacity-50"
           >
             {isLoading ? (
               <>
-                <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></div>
+                <div className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full"></div>
                 <span className="hidden sm:inline">Wird versendet...</span>
                 <span className="sm:hidden">Wird gesendet …</span>
               </>
