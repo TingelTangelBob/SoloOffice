@@ -407,6 +407,21 @@ export function createBillingService({ env = process.env, db = pool, send = send
     return null;
   }
 
+  /**
+   * Kostenloser Tarif im laufenden Abo: Der Gutschein über 100 % hängt an der Position des
+   * Tarifs, nicht am Abo. Zusatzfunktionen werden weiter berechnet, mit dem Rabatt des Abos.
+   */
+  async function applyFreePlan(row, free) {
+    const path = `/subscriptions/${row.stripe_subscription_id}`;
+    const item = planItem(await stripe.get(path, { expand: ['items.data.discounts'] }), config.plans);
+    const isFree = Boolean(item.discounts?.length);
+    if (free === isFree) return;
+    await stripe.post(path, { items: [{ id: item.id, discounts: free ? [{ coupon: await operatorCoupon(100) }] : '' }], proration_behavior: 'none' });
+  }
+
+  /** Im laufenden Abo gilt „kostenlos“ nur auf Widerruf; eine Befristung stammt aus der Zeit davor. */
+  const planIsFree = terms => Boolean(terms?.free && !terms.free_until);
+
   return {
     config,
     syncWorkspace,
@@ -432,7 +447,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
         freeUntil: isFree ? free.until : null,
         currentPeriodEnd: running ? row.current_period_end : null,
         cancelAtPeriodEnd: running && Boolean(row.cancel_at_period_end),
-        discountPercent: running ? row.discount_percent : await bookingDiscount(db, row),
+        discountPercent: running ? (planIsFree(await readTerms(db, workspaceId)) ? 100 : row.discount_percent) : await bookingDiscount(db, row),
       };
     },
 
@@ -454,7 +469,10 @@ export function createBillingService({ env = process.env, db = pool, send = send
           throw new BillingError(409, 'FREE_UNTIL_WITH_SUBSCRIPTION', 'Bei laufendem Abo lässt sich der Tarif nur auf Widerruf kostenlos stellen, nicht befristet.');
         }
         let previousCoupon = old?.previous_coupon ?? null;
-        if (running) previousCoupon = await applyOperatorCoupon(row, free ? 100 : discountPercent, previousCoupon);
+        if (running) {
+          previousCoupon = await applyOperatorCoupon(row, discountPercent, previousCoupon);
+          await applyFreePlan(row, free);
+        }
         // Ein offener Bezahlvorgang trägt noch den alten Preis.
         if (row && !running && row.checkout_session_id) {
           await closeCheckout(row);
@@ -571,9 +589,9 @@ export function createBillingService({ env = process.env, db = pool, send = send
         const freeView = free && (access === 'active' || !row.stripe_subscription_id);
         const terms = await readTerms(client, row.workspace_id);
         const betaOpen = running ? false : await discountOpen(client, row);
-        const byOperator = [terms?.free ? 100 : 0, terms?.discount_percent || 0].includes(row.discount_percent);
+        const byOperator = (terms?.discount_percent || 0) === row.discount_percent;
         const ownDiscount = running
-          ? (byOperator || row.discount_percent !== BETA_DISCOUNT_PERCENT ? row.discount_percent : 0)
+          ? (planIsFree(terms) ? 100 : byOperator || row.discount_percent !== BETA_DISCOUNT_PERCENT ? row.discount_percent : 0)
           : (terms?.discount_percent || 0) > (betaOpen ? BETA_DISCOUNT_PERCENT : 0) ? terms.discount_percent : 0;
         return {
           account: { email: user.email, name: user.name, status: 'active' },

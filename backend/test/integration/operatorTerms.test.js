@@ -6,6 +6,7 @@ import { pool } from '../../database.js';
 import { createBillingService } from '../../services/billing.js';
 import { createOperatorService } from '../../services/bpOperator.js';
 import { createStripeClient } from '../../services/stripeClient.js';
+import { getExtensionDefinition } from '../../shared/extensions.js';
 import { STRIPE_TEST_ENV, createStripeDouble } from '../helpers/stripeDouble.js';
 
 if (!/(?:^|[_-])(integration|test)(?:$|[_-])/i.test(String(process.env.DB_NAME || ''))) {
@@ -86,11 +87,37 @@ test('Laufendes Abo: Rabatt und Kostenlos wirken bei Stripe, Zurücksetzen nimmt
   assert.equal((await set(operator, id, { rabattProzent: 25 })).abrechnung.rabattProzent, 25);
   assert.equal(subscription.discount.coupon.id, 'so-rabatt-25');
   await set(operator, id, { kostenlos: true });
-  assert.equal(subscription.discount.coupon.percent_off, 100);
+  // Nur der Tarif ist kostenlos, nicht das ganze Abo mit seinen Zusatzfunktionen.
+  assert.equal(subscription.discount, null);
+  assert.equal(subscription.items.data[0].discounts[0].coupon.percent_off, 100);
+  assert.equal((await billing.overview(id)).ownDiscountPercent, 100);
+  assert.equal((await operator.kunde(id)).abrechnung.rabattProzent, 100);
   await assert.rejects(set(operator, id, { kostenlos: true, kostenlosBis: '2099-01-01' }), error => error.status === 409);
   await set(operator, id, {});
   assert.equal(subscription.discount, null);
+  assert.deepEqual(subscription.items.data[0].discounts, []);
   assert.equal((await row(id)).discount_percent, 0);
+  assert.equal((await billing.overview(id)).ownDiscountPercent, 0);
+});
+
+test('Kostenloser Tarif lässt den Beta-Rabatt für Zusatzfunktionen stehen', async () => {
+  const { billing, operator } = services({ HOSTED_START_AT: '', STRIPE_ADDON_PRICES: 'courses=price_courses' });
+  stripe.state.prices.price_courses = { ...stripe.state.prices.price_solo, id: 'price_courses', unit_amount: getExtensionDefinition('courses').priceCents };
+  const id = await workspace();
+  await billing.saveProfile(id, PROFILE);
+  await billing.checkout(id, 'solo');
+  const subscription = stripe.pay((await row(id)).checkout_session_id);
+  await set(operator, id, { kostenlos: true });
+  await billing.bookAddon(id, 'courses');
+  assert.equal(subscription.discount.coupon.id, STRIPE_TEST_ENV.STRIPE_BETA_COUPON);
+  const [free, paid] = ['price_solo', 'price_courses'].map(price => subscription.items.data.find(item => item.price.id === price));
+  assert.equal(free.discounts[0].coupon.percent_off, 100);
+  assert.equal(paid.discounts?.length || 0, 0);
+  assert.equal((await billing.addonState(id)).discountPercent, 30);
+  await billing.changePlan(id, 'team');
+  assert.equal(subscription.items.data.find(item => item.price.id === 'price_team').discounts[0].coupon.percent_off, 100);
+  await set(operator, id, {});
+  assert.equal((await billing.overview(id)).beta.eligible, true);
 });
 
 test('Beta-Kunde mit eigenem Rabatt behält beim Zurücksetzen seinen Beta-Rabatt', async () => {

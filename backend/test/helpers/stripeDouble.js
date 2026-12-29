@@ -99,7 +99,10 @@ export function createStripeDouble({ now = () => Math.floor(Date.now() / 1000) }
         for (const change of Object.values(params.items || {})) {
           const item = subscription.items.data.find(entry => entry.id === change.id);
           if (change.deleted === 'true') subscription.items.data = subscription.items.data.filter(entry => entry !== item);
-          else if (item) item.price = state.prices[change.price];
+          else if (item) {
+            if (change.price) item.price = state.prices[change.price];
+            if (change.discounts !== undefined) item.discounts = Object.values(change.discounts || {}).map(({ coupon }) => ({ coupon: state.coupons[coupon] }));
+          }
           // Vorn einfügen: Der Tarif darf nicht über die Reihenfolge gefunden werden.
           else subscription.items.data.unshift({ id: id('si'), price: state.prices[change.price] });
         }

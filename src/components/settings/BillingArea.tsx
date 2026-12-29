@@ -449,7 +449,7 @@ export function BillingArea() {
         {kind === 'ended' && !free && <p className="mt-2 text-sm text-gray-600">Ihr Abo ist beendet. Wählen Sie unten einen Tarif, um es neu zu starten.</p>}
         {kind === 'none' && <p className="mt-2 text-sm text-gray-600">Es besteht noch kein Abo.</p>}
         {!freeForGood && ownPercent > betaOnly && <p className="mt-2 text-sm text-gray-600">{running && ownPercent === 100
-          ? 'Ihr Tarif ist für Sie kostenlos. Es wird nichts abgebucht.'
+          ? 'Ihr Tarif ist für Sie kostenlos. Berechnet werden nur Zusatzfunktionen, die Sie dazubuchen.'
           : `Für Sie ist ein dauerhafter Rabatt von ${ownPercent} % auf Ihren Tarif hinterlegt.`}</p>}
         {!freeForGood && betaOnly > 0 && betaOnly >= ownPercent && (
           <p className="mt-2 text-sm text-gray-600">
