@@ -3,6 +3,13 @@
   "announcements": [],
   "releaseNotes": [
     {
+      "id": "release-1.0.3",
+      "version": "1.0.3",
+      "title": "Neu in Version 1.0.3",
+      "body": "- Tarif & Abrechnung: Ist Ihr Tarif kostenlos, steht dort jetzt, dass nur dazugebuchte Zusatzfunktionen berechnet werden.\n- Erweiterungen: Ein eigener Rabatt heißt beim Preis nicht mehr „Beta-Rabatt“.",
+      "released_at": "2026-12-29T21:59:00Z"
+    },
+    {
       "id": "release-1.0.2",
       "version": "1.0.2",
       "title": "Neu in Version 1.0.2",

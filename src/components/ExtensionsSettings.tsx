@@ -98,7 +98,7 @@ export function ExtensionsSettings({ onNavigate }: ExtensionsSettingsProps) {
     return (
       <>
         <span className="font-medium text-gray-900">{money(cents, extension.price.currency)}</span> pro Monat zzgl. USt.
-        {extension.price.discountPercent > 0 && <> (statt <s>{money(extension.price.cents, extension.price.currency)}</s>, dauerhaft −{extension.price.discountPercent} % Beta-Rabatt)</>}
+        {extension.price.discountPercent > 0 && <> (statt <s>{money(extension.price.cents, extension.price.currency)}</s>, dauerhaft −{extension.price.discountPercent} % Rabatt)</>}
       </>
     );
   };

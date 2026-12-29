@@ -6,6 +6,13 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
+## v1.0.3 – Zusatzfunktionen bei kostenlosem Tarif (29. Dezember 2026)
+
+Keine Änderung an der Datenbank.
+
+- Gehostetes Angebot: Stellt der Betreiber bei laufendem Abo den Tarif kostenlos, werden dazugebuchte Zusatzfunktionen weiter berechnet. Bisher wären auch sie kostenlos gewesen. Ein Beta-Rabatt gilt für sie weiter.
+- Erweiterungen: Ein eigener Rabatt heißt beim Preis einer Zusatzfunktion nicht mehr „Beta-Rabatt“.
+
 ## v1.0.2 – Tarife je Kunde und ruhigere Farben (29. Dezember 2026)
 
 Vor dem Update bitte ein Backup erstellen; die Migration 083 läuft beim Start automatisch.
