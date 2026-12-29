@@ -26,6 +26,8 @@ import { StripeError, createStripeClient } from './stripeClient.js';
 
 export { BILLING_LOCK_REASON };
 const DAY_MS = 86_400_000;
+/** Gutscheine für Rabatte des Betreibers (SO-123), je Satz einer. */
+const OPERATOR_COUPON = 'so-rabatt-';
 
 export class BillingError extends Error {
   constructor(status, code, message) {
@@ -99,8 +101,29 @@ export function createBillingService({ env = process.env, db = pool, send = send
     joinedBeforeStart: await joinedBeforeStart(client, row.workspace_id), forfeited: Boolean(row.discount_forfeited_at), startsAt: config.startsAt,
   }, now());
 
-  /** Kostenlose Zeit ohne Abo: `{ until, beta }`, `until` ist `null`, solange die Beta läuft. */
-  async function freePeriod(client, workspaceId) {
+  const readTerms = async (client, workspaceId) => (await client.query('SELECT * FROM workspace_operator_terms WHERE workspace_id = $1', [workspaceId])).rows[0] || null;
+  /** Rabatt bei der nächsten Buchung: der höhere aus Beta und Konditionen des Betreibers. */
+  const bookingDiscount = async (client, row) => Math.max(
+    (await readTerms(client, row.workspace_id))?.discount_percent || 0, await discountOpen(client, row) ? BETA_DISCOUNT_PERCENT : 0,
+  );
+  const freeByOperator = terms => Boolean(terms?.free && (!terms.free_until || new Date(terms.free_until) > now()));
+
+  /**
+   * Kostenlose Zeit ohne Abo: `{ until, beta }`, `until` ist `null`, solange die Beta läuft.
+   * Hat der Betreiber den Tarif kostenlos gestellt und endet das später, ist `operator` gesetzt
+   * und `until` sein Ende (`null` auf Widerruf). `granted` heißt: Die Freischaltung gilt jetzt.
+   */
+  async function freePeriod(client, workspaceId, { withoutOperator = false } = {}) {
+    const regular = await regularFreePeriod(client, workspaceId);
+    const terms = withoutOperator ? null : await readTerms(client, workspaceId);
+    if (!terms?.free) return regular;
+    const granted = freeByOperator(terms);
+    // Eine Befristung darf Beta und Testphase nicht verkürzen.
+    if (terms.free_until && (!regular.until || regular.until >= terms.free_until)) return { ...regular, granted };
+    return { until: terms.free_until, beta: false, operator: true, granted };
+  }
+
+  async function regularFreePeriod(client, workspaceId) {
     const beta = await joinedBeforeStart(client, workspaceId);
     if (!config.startsAt) return { until: null, beta };
     const createdAt = (await client.query('SELECT created_at FROM workspaces WHERE id = $1', [workspaceId])).rows[0]?.created_at || null;
@@ -116,7 +139,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
   const paidPlanOf = row => planById(pendingOf(row)?.fromPlanId ?? row.plan_id);
 
   const viewOf = row => ({ status: row.status, endedUnpaid: row.ended_unpaid, endedAt: row.ended_at, graceUntil: row.grace_until });
-  const accessOf = (row, free) => accessFor(viewOf(row), { startsAt: config.startsAt, now: now(), freeUntil: free?.until || null });
+  const accessOf = (row, free) => free?.granted ? 'active' : accessFor(viewOf(row), { startsAt: config.startsAt, now: now(), freeUntil: free?.until || null });
 
   async function memberCount(client, workspaceId) {
     return (await client.query(`
@@ -154,7 +177,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
   /** Stand bei Stripe abholen und Zugang angleichen. Läuft in der Transaktion des Aufrufers. */
   async function syncLocked(client, row, mails) {
     if (!row.stripe_customer_id) return applyAccess(client, row, mails);
-    const list = await stripe.get('/subscriptions', { customer: row.stripe_customer_id, status: 'all', limit: 100, expand: ['data.latest_invoice'] });
+    const list = await stripe.get('/subscriptions', { customer: row.stripe_customer_id, status: 'all', limit: 100, expand: ['data.latest_invoice', 'data.discounts'] });
     const subscription = pickSubscription(list.data || [], config.plans);
     if (row.checkout_session_id && (RUNNING.has(subscription?.status) || await checkoutSettled(row, list.data || []))) {
       await client.query('UPDATE workspace_billing SET checkout_session_id = NULL WHERE workspace_id = $1', [row.workspace_id]);
@@ -211,7 +234,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
    * kostenlosen Zeit erinnern. Hat der Betreiber von Hand entsperrt, bleibt `locked_at`
    * stehen und dieselbe Sperre kommt nicht wieder.
    */
-  async function applyAccess(client, row, mails, { paymentFailed = null } = {}) {
+  async function applyAccess(client, row, mails, { paymentFailed = null, revoked = false } = {}) {
     let next = row;
     const running = RUNNING.has(next.status);
     const free = running ? null : await freePeriod(client, next.workspace_id);
@@ -222,11 +245,12 @@ export function createBillingService({ env = process.env, db = pool, send = send
       const suspended = await client.query('UPDATE workspaces SET suspended_at = NOW(), suspended_reason = $2, updated_at = NOW() WHERE id = $1 AND suspended_at IS NULL RETURNING id', [next.workspace_id, BILLING_LOCK_REASON]);
       if (suspended.rows.length) {
         const neverBooked = !next.stripe_subscription_id;
+        const operatorEnded = revoked || Boolean(free?.operator);
         // Eine abgelaufene Testphase oder Beta beendet den Vertrag nicht (AGB 4.6): kein Löschdatum.
         const deletableFrom = access === 'ended' && !neverBooked ? new Date(now().getTime() + EXPORT_DAYS * DAY_MS) : null;
-        await audit(client, next.workspace_id, 'suspend', 'active', 'suspended', `${BILLING_LOCK_REASON} (${neverBooked ? (free?.beta ? 'Beta-Zeit abgelaufen' : 'Testphase abgelaufen') : next.status})`);
+        await audit(client, next.workspace_id, 'suspend', 'active', 'suspended', `${BILLING_LOCK_REASON} (${neverBooked ? (operatorEnded ? 'kostenlose Freischaltung beendet' : free?.beta ? 'Beta-Zeit abgelaufen' : 'Testphase abgelaufen') : next.status})`);
         mails.push(neverBooked
-          ? { kind: 'freePeriodEnded', to: await recipient(client, next), beta: Boolean(free?.beta) }
+          ? { kind: 'freePeriodEnded', to: await recipient(client, next), beta: Boolean(free?.beta), operator: operatorEnded }
           : { kind: 'billingLocked', to: await recipient(client, next), ended: access === 'ended', deletableFrom });
       }
     } else if (!locked && next.locked_at) {
@@ -238,9 +262,9 @@ export function createBillingService({ env = process.env, db = pool, send = send
       const stage = freeReminderStage(free, now());
       if (stage > next.free_reminder_stage) {
         next = (await client.query('UPDATE workspace_billing SET free_reminder_stage = $2, updated_at = NOW() WHERE workspace_id = $1 RETURNING *', [next.workspace_id, stage])).rows[0];
-        // Die Mail nennt den letzten kostenlosen Tag. Die Beta endet exakt um Mitternacht.
-        const until = free.beta ? new Date(free.until.getTime() - 1) : free.until;
-        mails.push({ kind: 'freePeriodEnding', to: await recipient(client, next), until, beta: free.beta, discountPercent: (await discountOpen(client, next)) ? BETA_DISCOUNT_PERCENT : 0 });
+        // Die Mail nennt den letzten kostenlosen Tag. Beta und Freischaltung enden exakt um Mitternacht.
+        const until = free.beta || free.operator ? new Date(free.until.getTime() - 1) : free.until;
+        mails.push({ kind: 'freePeriodEnding', to: await recipient(client, next), until, beta: free.beta, operator: Boolean(free.operator), discountPercent: await bookingDiscount(client, next) });
       }
     }
     return next;
@@ -339,23 +363,147 @@ export function createBillingService({ env = process.env, db = pool, send = send
     return addon;
   };
 
+  /** Dauerhafter Gutschein über genau diesen Satz; wird beim ersten Gebrauch bei Stripe angelegt. */
+  async function operatorCoupon(percent) {
+    const id = `${OPERATOR_COUPON}${percent}`;
+    let coupon;
+    try { coupon = await stripe.get(`/coupons/${id}`); } catch (error) {
+      if (!(error instanceof StripeError) || error.stripeStatus !== 404) throw error;
+      coupon = await stripe.post('/coupons', { id, percent_off: percent, duration: 'forever', name: `Rabatt ${percent} %` }, id);
+    }
+    if (coupon.valid !== true || coupon.duration !== 'forever' || coupon.percent_off !== percent || coupon.amount_off != null || coupon.applies_to?.products?.length) {
+      logger.error('Stripe-Gutschein für den Betreiberrabatt passt nicht', { percent });
+      throw new BillingError(503, 'DISCOUNT_UNAVAILABLE', 'Der Rabatt ist gerade nicht verfügbar. Bitte versuchen Sie es später erneut.');
+    }
+    return id;
+  }
+
+  /** Satz eines Gutscheins, `null`, wenn es ihn bei Stripe nicht mehr gibt. */
+  async function couponPercent(id) {
+    try { return (await stripe.get(`/coupons/${encodeURIComponent(id)}`)).percent_off || 0; } catch (error) {
+      if (error instanceof StripeError && error.stripeStatus === 404) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Gutschein eines laufenden Abos an die Konditionen angleichen. Der höhere Rabatt gilt;
+   * entfällt der eigene, kommt der vorherige Gutschein (etwa Beta) zurück.
+   */
+  async function applyOperatorCoupon(row, percent, previousCoupon) {
+    const path = `/subscriptions/${row.stripe_subscription_id}`;
+    const subscription = await stripe.get(path, { expand: ['discounts'] });
+    const current = (subscription.discount || subscription.discounts?.find?.(entry => typeof entry === 'object'))?.coupon?.id || null;
+    const own = current?.startsWith(OPERATOR_COUPON);
+    let previous = current && !own ? current : previousCoupon;
+    const base = previous ? await couponPercent(previous) : 0;
+    if (base === null) previous = null;
+    if (percent > (base || 0)) {
+      const coupon = await operatorCoupon(percent);
+      if (coupon !== current) await stripe.post(path, { discounts: [{ coupon }] });
+      return previous;
+    }
+    if (own) await stripe.post(path, { discounts: previous ? [{ coupon: previous }] : '' });
+    return null;
+  }
+
   return {
     config,
     syncWorkspace,
+    freeByOperator,
+
+    /** Stand für das Dashboard. Liest nur: keine Sperre, keine Mail, kein Aufruf bei Stripe. */
+    async snapshot(workspaceId) {
+      if (!config.enabled) return null;
+      const row = (await db.query('SELECT * FROM workspace_billing WHERE workspace_id = $1 AND livemode = $2', [workspaceId, config.livemode])).rows[0] || { workspace_id: workspaceId };
+      const running = RUNNING.has(row.status);
+      const free = running ? null : await freePeriod(db, workspaceId);
+      const access = accessOf(row, free);
+      const isFree = Boolean(free && (access === 'active' || !row.stripe_subscription_id));
+      const plan = isFree ? null : paidPlanOf(row);
+      return {
+        testMode: !config.livemode,
+        running,
+        planName: isFree ? (free.operator ? 'Kostenlos freigeschaltet' : free.beta ? 'Beta-Zugang' : 'Testphase') : plan?.name ?? null,
+        priceCents: plan?.priceCents ?? null,
+        status: row.status ?? null,
+        access,
+        freeKind: isFree ? (free.operator ? 'operator' : free.beta ? 'beta' : 'trial') : null,
+        freeUntil: isFree ? free.until : null,
+        currentPeriodEnd: running ? row.current_period_end : null,
+        cancelAtPeriodEnd: running && Boolean(row.cancel_at_period_end),
+        discountPercent: running ? row.discount_percent : await bookingDiscount(db, row),
+      };
+    },
+
+    /**
+     * Konditionen des Betreibers setzen (SO-123). `free` stellt den Tarif kostenlos, ohne
+     * `freeUntil` auf Widerruf. Bei laufendem Abo wirkt beides als Gutschein bei Stripe;
+     * eine Befristung ist dann nicht möglich, weil der Gutschein dauerhaft gilt.
+     */
+    async setOperatorTerms(workspaceId, { free = false, freeUntil: until = null, discountPercent = 0, note = null, actor = null }) {
+      const mails = [];
+      const save = async client => {
+        if (!(await client.query('SELECT 1 FROM workspaces WHERE id = $1', [workspaceId])).rows.length) {
+          throw new BillingError(404, 'WORKSPACE_NOT_FOUND', 'Workspace nicht gefunden.');
+        }
+        const old = await readTerms(client, workspaceId);
+        let row = config.enabled ? await syncLocked(client, await lockRow(client, workspaceId), mails) : null;
+        const running = Boolean(row && RUNNING.has(row.status));
+        if (running && free && until) {
+          throw new BillingError(409, 'FREE_UNTIL_WITH_SUBSCRIPTION', 'Bei laufendem Abo lässt sich der Tarif nur auf Widerruf kostenlos stellen, nicht befristet.');
+        }
+        let previousCoupon = old?.previous_coupon ?? null;
+        if (running) previousCoupon = await applyOperatorCoupon(row, free ? 100 : discountPercent, previousCoupon);
+        // Ein offener Bezahlvorgang trägt noch den alten Preis.
+        if (row && !running && row.checkout_session_id) {
+          await closeCheckout(row);
+          row = (await client.query('UPDATE workspace_billing SET checkout_session_id = NULL WHERE workspace_id = $1 RETURNING *', [workspaceId])).rows[0];
+        }
+        await client.query(`
+          INSERT INTO workspace_operator_terms (workspace_id, free, free_until, discount_percent, previous_coupon, note, updated_by, updated_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+          ON CONFLICT (workspace_id) DO UPDATE SET free = EXCLUDED.free, free_until = EXCLUDED.free_until, discount_percent = EXCLUDED.discount_percent,
+            previous_coupon = EXCLUDED.previous_coupon, note = EXCLUDED.note, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+        [workspaceId, free, free ? until : null, discountPercent, previousCoupon, note, actor]);
+        const describe = (isFree, percent) => (isFree ? 'free' : `discount:${percent}`);
+        await audit(client, workspaceId, 'operator-terms', describe(old?.free, old?.discount_percent || 0), describe(free, discountPercent), note || 'Konditionen geändert');
+        if (running) {
+          // Der Gutschein steht schon bei Stripe: Ein Fehler beim Abholen darf ihn hier nicht verwerfen, der tägliche Abgleich holt den Stand nach.
+          try { await syncLocked(client, row, mails); } catch (error) {
+            if (!(error instanceof StripeError)) throw error;
+            logger.warn('Abgleich nach geänderten Konditionen fehlgeschlagen', { workspaceId, code: error.code });
+          }
+        } else if (row) {
+          const period = await freePeriod(client, workspaceId);
+          // Neues Ende der Freischaltung: wieder daran erinnern, auch wenn die Mails zur Testphase schon verschickt sind.
+          if (period.operator && period.until && period.until.getTime() !== (old?.free && old.free_until?.getTime())) {
+            row = (await client.query('UPDATE workspace_billing SET free_reminder_stage = 0 WHERE workspace_id = $1 RETURNING *', [workspaceId])).rows[0];
+          }
+          await applyAccess(client, row, mails, { revoked: freeByOperator(old) && !free });
+        }
+      };
+      try { await inTransaction(db, save); } catch (error) {
+        if (!(error instanceof StripeError)) throw error;
+        logger.warn('Konditionen konnten bei Stripe nicht gesetzt werden', { workspaceId, code: error.code });
+        throw new BillingError(503, 'STRIPE_UNAVAILABLE', 'Stripe hat die Änderung nicht angenommen. Bitte versuchen Sie es später erneut.');
+      }
+      await deliver(mails);
+    },
 
     /** Abostand für die Freischaltung von Zusatzfunktionen; liest nur, ohne Stripe zu fragen. */
     async addonState(workspaceId) {
       if (!config.enabled) return { billingEnabled: false };
       const row = (await db.query('SELECT * FROM workspace_billing WHERE workspace_id = $1 AND livemode = $2', [workspaceId, config.livemode])).rows[0] || { workspace_id: workspaceId };
       const running = RUNNING.has(row.status);
-      const free = running ? null : await freePeriod(db, workspaceId);
+      const free = running ? null : await freePeriod(db, workspaceId, { withoutOperator: true });
       return {
         billingEnabled: true,
         free: !running && accessOf(row, free) === 'active',
         freeUntil: free?.until || null,
         canBook: row.status === 'active' && !row.cancel_at_period_end,
         bookableIds: config.addons.map(addon => addon.id),
-        discountPercent: running ? row.discount_percent : (await discountOpen(db, row)) ? BETA_DISCOUNT_PERCENT : 0,
+        discountPercent: running ? row.discount_percent : await bookingDiscount(db, row),
       };
     },
 
@@ -421,12 +569,20 @@ export function createBillingService({ env = process.env, db = pool, send = send
         const access = accessOf(row, free);
         // Ohne laufendes Abo: kostenlose Zeit, solange sie läuft. Nie gebucht und abgelaufen: Lesemodus ohne Vertrag.
         const freeView = free && (access === 'active' || !row.stripe_subscription_id);
+        const terms = await readTerms(client, row.workspace_id);
+        const betaOpen = running ? false : await discountOpen(client, row);
+        const byOperator = [terms?.free ? 100 : 0, terms?.discount_percent || 0].includes(row.discount_percent);
+        const ownDiscount = running
+          ? (byOperator || row.discount_percent !== BETA_DISCOUNT_PERCENT ? row.discount_percent : 0)
+          : (terms?.discount_percent || 0) > (betaOpen ? BETA_DISCOUNT_PERCENT : 0) ? terms.discount_percent : 0;
         return {
           account: { email: user.email, name: user.name, status: 'active' },
+          // Vom Betreiber eingeräumter Rabatt; der höhere von ihm und dem Beta-Rabatt gilt.
+          ownDiscountPercent: ownDiscount,
           subscription: freeView
             ? {
-              planName: free.beta ? 'Beta-Zugang' : 'Testphase', status: access === 'active' ? 'active' : 'canceled', access,
-              free: true, freeUntil: free.until, freeKind: free.beta ? 'beta' : 'trial', stripeCustomerConfigured: Boolean(row.stripe_customer_id),
+              planName: free.operator ? 'Kostenlos freigeschaltet' : free.beta ? 'Beta-Zugang' : 'Testphase', status: access === 'active' ? 'active' : 'canceled', access,
+              free: true, freeUntil: free.until, freeKind: free.operator ? 'operator' : free.beta ? 'beta' : 'trial', stripeCustomerConfigured: Boolean(row.stripe_customer_id),
             }
             : row.status ? {
               planId: plan?.id ?? row.plan_id, planName: plan?.name || null, status: row.status, access, currentPeriodEnd: row.current_period_end,
@@ -439,8 +595,8 @@ export function createBillingService({ env = process.env, db = pool, send = send
           planChange: running && row.status === 'active' && !row.cancel_at_period_end,
           testMode: !config.livemode,
           beta: running
-            ? { eligible: row.discount_percent === BETA_DISCOUNT_PERCENT, discountPercent: row.discount_percent }
-            : { eligible: await discountOpen(client, row), discountPercent: BETA_DISCOUNT_PERCENT },
+            ? { eligible: row.discount_percent === BETA_DISCOUNT_PERCENT && !ownDiscount, discountPercent: row.discount_percent }
+            : { eligible: betaOpen, discountPercent: BETA_DISCOUNT_PERCENT },
         };
       });
     },
@@ -479,8 +635,14 @@ export function createBillingService({ env = process.env, db = pool, send = send
         if (RUNNING.has(row.status)) return { running: true };
         // Seit der Anlage des Stripe-Kunden können Einladungen hinzugekommen sein.
         await assertPlanFits(client, workspaceId, plan);
+        const terms = await readTerms(client, workspaceId);
+        if (freeByOperator(terms) && !terms.free_until) {
+          throw new BillingError(409, 'FREE_BY_OPERATOR', 'Ihr Arbeitsbereich ist kostenlos freigeschaltet. Eine Buchung ist nicht nötig.');
+        }
         const discount = await discountOpen(client, row);
-        if (discount && !isBetaCoupon(await stripe.get(`/coupons/${encodeURIComponent(config.betaCoupon)}`), config.betaCoupon)) {
+        const own = terms?.discount_percent || 0;
+        const ownCoupon = own > (discount ? BETA_DISCOUNT_PERCENT : 0) ? await operatorCoupon(own) : null;
+        if (!ownCoupon && discount && !isBetaCoupon(await stripe.get(`/coupons/${encodeURIComponent(config.betaCoupon)}`), config.betaCoupon)) {
           logger.error('Stripe-Gutschein für Beta-Teilnehmer ist nicht dauerhaft 30 %');
           throw new BillingError(503, 'BETA_DISCOUNT_UNAVAILABLE', 'Ihr Beta-Rabatt ist gerade nicht verfügbar. Bitte versuchen Sie es später erneut, damit Sie nicht zum vollen Preis buchen.');
         }
@@ -492,7 +654,7 @@ export function createBillingService({ env = process.env, db = pool, send = send
           customer: row.stripe_customer_id,
           client_reference_id: workspaceId,
           line_items: [{ price: plan.stripePriceId, quantity: 1, ...(config.automaticTax ? {} : { tax_rates: [config.taxRate] }) }],
-          ...(discount ? { discounts: [{ coupon: config.betaCoupon }] } : {}),
+          ...(ownCoupon || discount ? { discounts: [{ coupon: ownCoupon || config.betaCoupon }] } : {}),
           ...(config.automaticTax ? { automatic_tax: { enabled: true }, tax_id_collection: { enabled: true }, customer_update: { name: 'auto', address: 'auto' } } : {}),
           locale: 'de',
           success_url: `${base}?checkout=success`,
@@ -501,6 +663,8 @@ export function createBillingService({ env = process.env, db = pool, send = send
           subscription_data: { metadata: { workspace_id: workspaceId } },
         });
         await client.query('UPDATE workspace_billing SET checkout_session_id = $2, updated_at = NOW() WHERE workspace_id = $1', [workspaceId, session.id]);
+        // Fällt der eigene Rabatt später weg, lebt der zugesagte Beta-Rabatt wieder auf, sonst keiner aus einem früheren Abo.
+        await client.query('UPDATE workspace_operator_terms SET previous_coupon = $2 WHERE workspace_id = $1', [workspaceId, ownCoupon && discount ? config.betaCoupon : null]);
         return { url: session.url };
       }).then(result => {
         if (result.running) throw new BillingError(409, 'SUBSCRIPTION_EXISTS', 'Für diesen Workspace läuft bereits ein Abo. Bitte laden Sie die Seite neu.');

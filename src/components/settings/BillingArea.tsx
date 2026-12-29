@@ -322,14 +322,20 @@ export function BillingArea() {
   const free = Boolean(subscription?.free);
   const freeBeta = subscription?.freeKind === 'beta';
   const freeUntil = subscription?.freeUntil ?? null;
-  const freeDay = freeBeta && freeUntil ? betaDisplayDate(freeUntil, kind === 'active') : freeUntil;
+  const freeOperator = subscription?.freeKind === 'operator';
+  const freeDay = (freeBeta || freeOperator) && freeUntil ? betaDisplayDate(freeUntil, kind === 'active') : freeUntil;
   const badge = free
-    ? (kind === 'active' ? { label: freeBeta ? 'Kostenlos' : 'Testphase', className: KIND_BADGE.trial.className } : { ...KIND_BADGE.ended, label: 'Abgelaufen' })
+    ? (kind === 'active' ? { label: freeBeta || freeOperator ? 'Kostenlos' : 'Testphase', className: KIND_BADGE.trial.className } : { ...KIND_BADGE.ended, label: 'Abgelaufen' })
     : KIND_BADGE[kind];
   const stripeReady = overview.stripeConfigured;
   const running = hasRunningSubscription(kind) && !free;
-  const betaPercent = overview.beta?.eligible ? overview.beta.discountPercent : 0;
-  const canCheckout = stripeReady && !running && kind !== 'suspended';
+  const betaOnly = overview.beta?.eligible ? overview.beta.discountPercent : 0;
+  const ownPercent = overview.ownDiscountPercent ?? 0;
+  const betaPercent = Math.max(betaOnly, ownPercent);
+  const discountLabel = ownPercent > betaOnly ? 'für Sie' : 'Beta-Rabatt';
+  // Auf Widerruf kostenlos: nichts zu buchen, also auch keine Hinweise auf Rabatt und Kundenportal.
+  const freeForGood = freeOperator && !freeUntil;
+  const canCheckout = stripeReady && !running && kind !== 'suspended' && !freeForGood;
   const showPortal = stripeReady && Boolean(subscription?.hasStripeCustomer);
   const bookablePlans = (plans ?? []).filter(plan => plan.checkoutAvailable);
   const currentPlan = (plans ?? []).find(plan => plan.id === subscription?.planId);
@@ -339,7 +345,7 @@ export function BillingArea() {
   const planPrice = (plan: AccountPlan) => plan.priceCents !== null && (betaPercent > 0 ? (
     <p className="text-sm text-gray-800">
       {money(Math.round(plan.priceCents * (100 - betaPercent) / 100), plan.currency)} {perInterval(plan)}{' '}
-      <span className="text-gray-500">(statt <s>{money(plan.priceCents, plan.currency)}</s>, dauerhaft −{betaPercent} % Beta-Rabatt)</span>
+      <span className="text-gray-500">(statt <s>{money(plan.priceCents, plan.currency)}</s>, dauerhaft −{betaPercent} % {discountLabel})</span>
     </p>
   ) : <p className="text-sm text-gray-800">{money(plan.priceCents, plan.currency)} {perInterval(plan)}</p>);
 
@@ -394,13 +400,15 @@ export function BillingArea() {
 
         {free && kind === 'active' && (
           <p className="mt-2 text-sm text-gray-600">
-            {freeBeta
+            {freeOperator
+              ? `Ihr Arbeitsbereich ist kostenlos freigeschaltet${freeUntil ? ` bis einschließlich ${day(freeDay)}. Danach arbeiten Sie mit einem Tarif weiter` : ''}.`
+              : freeBeta
               ? `Sie nutzen SoloOffice kostenlos in der Beta${freeDay ? `, noch bis einschließlich ${day(freeDay)}. Danach arbeiten Sie mit einem Tarif weiter` : ''}.`
               : `Ihre kostenlose Testphase läuft bis ${day(freeUntil)}. Danach bleiben Ihre Daten sichtbar und exportierbar, zum Weiterarbeiten buchen Sie einen Tarif.`}
           </p>
         )}
         {free && kind === 'ended' && (
-          <div className="mt-3"><Notice variant="warning" icon={AlertTriangle} title={freeBeta ? 'Die kostenlose Beta-Zeit ist abgelaufen' : 'Die Testphase ist abgelaufen'}>
+          <div className="mt-3"><Notice variant="warning" icon={AlertTriangle} title={freeBeta ? 'Die kostenlose Beta-Zeit ist abgelaufen' : freeOperator ? 'Die kostenlose Freischaltung ist beendet' : 'Die Testphase ist abgelaufen'}>
             {freeDay ? `Seit ${day(freeDay)} ist Ihr Arbeitsbereich im Lesemodus. ` : 'Ihr Arbeitsbereich ist im Lesemodus. '}
             Ihre Daten bleiben sichtbar und exportierbar. Wählen Sie unten einen Tarif, dann können Sie sofort weiterarbeiten. Möchten Sie nicht weitermachen, löschen Sie den Arbeitsbereich in den Einstellungen unter „Workspace“.
           </Notice></div>
@@ -440,7 +448,10 @@ export function BillingArea() {
         )}
         {kind === 'ended' && !free && <p className="mt-2 text-sm text-gray-600">Ihr Abo ist beendet. Wählen Sie unten einen Tarif, um es neu zu starten.</p>}
         {kind === 'none' && <p className="mt-2 text-sm text-gray-600">Es besteht noch kein Abo.</p>}
-        {betaPercent > 0 && (
+        {!freeForGood && ownPercent > betaOnly && <p className="mt-2 text-sm text-gray-600">{running && ownPercent === 100
+          ? 'Ihr Tarif ist für Sie kostenlos. Es wird nichts abgebucht.'
+          : `Für Sie ist ein dauerhafter Rabatt von ${ownPercent} % auf Ihren Tarif hinterlegt.`}</p>}
+        {!freeForGood && betaOnly > 0 && betaOnly >= ownPercent && (
           <p className="mt-2 text-sm text-gray-600">
             Als Beta-Teilnehmer erhalten Sie dauerhaft {betaPercent} % Rabatt auf Ihren Tarif, solange Ihr Abo läuft.
           </p>
@@ -461,7 +472,7 @@ export function BillingArea() {
         {stripeReady && kind === 'overdue' && showPortal && <div className="mt-3">{portalButton('Zahlungsart aktualisieren', true)}</div>}
       </SettingsCard>
 
-      {stripeReady && (
+      {stripeReady && (!freeForGood || showPortal) && (
         <SettingsCard
           sectionId="zahlungsart"
           icon={Wallet}

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { pool } from '../database.js';
 import logger from '../utils/logger.js';
+import { operatorService } from './bpOperator.js';
 import { setWorkspaceSuspension } from './controlPlaneWorkspaces.js';
 import { ensureWorkspaceForRegistration } from './localSignup.js';
 
@@ -25,7 +26,7 @@ function ownerName(row) {
 }
 
 /** Kunden für `GET /kunden`, nach Workspace-ID sortiert und seitenweise. */
-export async function listeKunden({ cursor = null } = {}, db = pool) {
+export async function listeKunden({ cursor = null } = {}, db = pool, operator = db === pool ? operatorService : null) {
   const { rows } = await db.query(`
     SELECT w.id, w.name, w.created_at,
            owner.email AS owner_email, owner.first_name, owner.last_name,
@@ -44,9 +45,13 @@ export async function listeKunden({ cursor = null } = {}, db = pool) {
   `, [cursor, KUNDEN_SEITE + 1]);
 
   const seite = rows.slice(0, KUNDEN_SEITE);
+  const angaben = operator ? await operator.kurzangaben(seite.map(row => row.id)) : new Map();
   return {
     verfuegbar: true,
     kunden: seite.map(row => ({
+      ...angaben.get(row.id),
+      // „Gekauft“ heißt hier: ein laufendes Abo oder eine bezahlte Zusatzfunktion.
+      ...(angaben.has(row.id) ? { gekauft: Boolean(angaben.get(row.id).tarif || angaben.get(row.id).bezahlt.length) } : {}),
       id: row.id,
       name: row.name || ownerName(row) || '',
       email: row.owner_email || '',
@@ -95,6 +100,13 @@ export async function setzeWorkspaceStatus({ workspaceId, vorgangId, status, rea
     workspace: { id: ergebnis.body.workspaceId, status: ergebnis.body.status },
   };
 }
+
+// ---------------------------------------------------------------- Konditionen und Erweiterungen (Vertrag Abschnitt 5, SO-123)
+
+export const leseKunde = workspaceId => operatorService.kunde(workspaceId);
+export const listeErweiterungen = () => operatorService.erweiterungen();
+export const setzeFreischaltung = eingabe => operatorService.freischaltung(eingabe);
+export const setzeKonditionen = eingabe => operatorService.konditionen(eingabe);
 
 // ---------------------------------------------------------------- Tickets (Vertrag Abschnitt 1)
 

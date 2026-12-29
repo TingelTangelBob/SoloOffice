@@ -250,6 +250,13 @@ test('mapAccountResponse: Form von GET /api/account des Control Plane, ohne inte
   assert.equal(empty.stripeConfigured, false);
 });
 
+test('SO-123: Freischaltung und Rabatt des Betreibers kommen beim Kunden an', () => {
+  const mapped = mapAccountResponse({ subscription: { planName: 'Kostenlos freigeschaltet', status: 'active', free: true, freeUntil: null, freeKind: 'operator' }, ownDiscountPercent: 25 });
+  assert.equal(mapped.subscription.freeKind, 'operator');
+  assert.equal(mapped.ownDiscountPercent, 25);
+  assert.equal(mapAccountResponse({ ownDiscountPercent: 500, subscription: { free: true, freeKind: 'x' } }).ownDiscountPercent, 0);
+});
+
 test('mapPlansResponse und mapBillingHistoryResponse: heutige Formen, unsichere Links entfallen', () => {
   const plans = mapPlansResponse({ plans: [
     { id: 'pro', name: 'Pro', description: 'x', priceCents: 1900, currency: 'eur', interval: 'month', maxWorkspaces: 1, maxMembers: 3, status: 'active', checkoutAvailable: true },

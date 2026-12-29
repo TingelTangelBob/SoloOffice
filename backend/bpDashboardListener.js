@@ -56,6 +56,33 @@ function pruefeStatusAnfrage(body) {
 
 const FEHLER_CODES = { 400: 'invalid_request', 404: 'not_found', 409: 'conflict' };
 
+const TAG_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
+const tagOderNull = wert => wert === null || wert === undefined || (typeof wert === 'string' && TAG_MUSTER.test(wert));
+const konditionenAkteur = wert => typeof wert === 'string' && wert.length >= 1 && wert.length <= 120;
+
+export function pruefeFreischaltung(body) {
+  if (!nurSchluessel(body, ['freigeschaltet', 'bis', 'akteur'])) return null;
+  const { freigeschaltet, bis = null, akteur } = body;
+  if (typeof freigeschaltet !== 'boolean' || !tagOderNull(bis) || !konditionenAkteur(akteur)) return null;
+  return { freigeschaltet, bis, akteur };
+}
+
+export function pruefeKonditionen(body) {
+  if (!nurSchluessel(body, ['kostenlos', 'kostenlosBis', 'rabattProzent', 'notiz', 'akteur'])) return null;
+  const { kostenlos, kostenlosBis = null, rabattProzent, akteur } = body;
+  const notiz = typeof body.notiz === 'string' ? body.notiz.trim() : '';
+  if (typeof kostenlos !== 'boolean' || !tagOderNull(kostenlosBis) || !konditionenAkteur(akteur) || notiz.length > 200) return null;
+  if (!Number.isInteger(rabattProzent) || rabattProzent < 0 || rabattProzent > 99) return null;
+  return { kostenlos, kostenlosBis, rabattProzent, notiz: notiz || null, akteur };
+}
+
+/** Meldungen aus Konditionen und Abrechnung zeigt das Dashboard im Wortlaut. */
+function konditionenFehler(res, error, next) {
+  const status = Number(error?.status);
+  if (!FEHLER_CODES[status] && status !== 503) return next(error);
+  return res.status(status).json({ error: FEHLER_CODES[status] ?? 'unavailable', message: error.message });
+}
+
 /** Fachliche Fehler der Dienste (mit `status`) im Vertragsformat, alles andere ist intern. */
 function dienstFehler(res, error, next) {
   const status = Number(error?.status);
@@ -169,6 +196,24 @@ export function createBpDashboardApp({ leseHash, adminHash = null, dienst = stan
     }
   });
 
+  // Erweiterungen und Stand je Kunde (Vertrag Abschnitt 5): Lesen mit dem Leseschlüssel.
+  router.get('/erweiterungen', lesen, async (_req, res, next) => {
+    try {
+      return res.json(await dienst.listeErweiterungen());
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.get('/kunden/:id', lesen, async (req, res, next) => {
+    if (!isUuid(req.params.id)) return fehler(res, 400, 'invalid_request');
+    try {
+      return res.json(await dienst.leseKunde(req.params.id.toLowerCase()));
+    } catch (error) {
+      return konditionenFehler(res, error, next);
+    }
+  });
+
   // Kennzahlen (Vertrag Abschnitt 3), Format `dashboard-kennzahlen/v1`.
   router.get('/kennzahlen', lesen, async (_req, res, next) => {
     try {
@@ -243,6 +288,26 @@ export function createBpDashboardApp({ leseHash, adminHash = null, dienst = stan
         return res.json(await dienst.setzeTicketStatus({ ticketId: req.params.id, ...eingabe }));
       } catch (error) {
         return dienstFehler(res, error, next);
+      }
+    });
+
+    router.post('/workspaces/:id/konditionen', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      const eingabe = pruefeKonditionen(req.body);
+      if (!isUuid(req.params.id) || !eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.setzeKonditionen({ workspaceId: req.params.id.toLowerCase(), ...eingabe }));
+      } catch (error) {
+        return konditionenFehler(res, error, next);
+      }
+    });
+
+    router.post('/workspaces/:id/erweiterungen/:erweiterung', administration, express.json({ limit: '8kb' }), async (req, res, next) => {
+      const eingabe = pruefeFreischaltung(req.body);
+      if (!isUuid(req.params.id) || !/^[a-z][A-Za-z0-9]{1,39}$/.test(req.params.erweiterung) || !eingabe) return fehler(res, 400, 'invalid_request');
+      try {
+        return res.json(await dienst.setzeFreischaltung({ workspaceId: req.params.id.toLowerCase(), extensionId: req.params.erweiterung, ...eingabe }));
+      } catch (error) {
+        return konditionenFehler(res, error, next);
       }
     });
 

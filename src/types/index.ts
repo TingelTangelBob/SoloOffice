@@ -1429,7 +1429,7 @@ export interface AccountSubscription {
   /** Kostenlose Zeit ohne Abo (Beta oder Testphase); `freeUntil` fehlt, solange die Beta läuft. */
   free?: boolean;
   freeUntil?: string | null;
-  freeKind?: 'beta' | 'trial';
+  freeKind?: 'beta' | 'trial' | 'operator';
   /** Vorgemerkter Wechsel in einen kleineren Tarif (AGB 4.4): gilt ab `scheduledPlanAt`, bis dahin `planId`. */
   scheduledPlanId?: string | null;
   scheduledPlanName?: string | null;
@@ -1447,6 +1447,8 @@ export interface AccountOverview {
   planChange?: boolean;
   /** Stripe läuft im Testmodus, es wird nichts abgebucht. */
   testMode?: boolean;
+  /** Vom Betreiber eingeräumter Rabatt in Prozent, 0 ohne. */
+  ownDiscountPercent?: number;
   /** Beta-Teilnahme: dauerhaft discountPercent Rabatt. */
   beta?: { eligible: boolean; discountPercent: number };
   /** SO-53: Empfehlungslinks verfügbar. */
