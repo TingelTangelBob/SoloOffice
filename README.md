@@ -181,7 +181,7 @@ Noch offen oder bewusst nicht enthalten:
 - [ ] DATEV-Export
 - Nicht enthalten: ELSTER-Übertragung, Live-Bankverbindung (Kontoauszüge kommen als Datei), Kassenbuch und doppelte Buchführung
 
-Was für v1.0.2 geprüft wurde und was offen ist, steht in der [Release-Prüfung](docs/manual-release-checklist.md). Den aktuellen Versionsstand zeigen die [Releases](https://github.com/TingelTangelBob/SoloOffice/releases), die Pläne die [Roadmap](https://solooffice.de/roadmap/).
+Was für v1.0.3 geprüft wurde und was offen ist, steht in der [Release-Prüfung](docs/manual-release-checklist.md). Den aktuellen Versionsstand zeigen die [Releases](https://github.com/TingelTangelBob/SoloOffice/releases), die Pläne die [Roadmap](https://solooffice.de/roadmap/).
 
 ## Tests und Qualität
 
