@@ -6,7 +6,7 @@ Hinweis zur Versionszählung: Seit v1.0.0-beta.1 zählt nur die Beta weiter (Bet
 
 ## Unreleased
 
-## v1.0.2 – Tarife je Kunde und ruhigere Farben (30. Dezember 2026)
+## v1.0.2 – Tarife je Kunde und ruhigere Farben (29. Dezember 2026)
 
 Vor dem Update bitte ein Backup erstellen; die Migration 083 läuft beim Start automatisch.
 

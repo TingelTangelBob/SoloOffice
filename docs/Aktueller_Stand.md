@@ -1,6 +1,6 @@
 # Aktueller Stand SoloOffice
 
-**Stand:** 2026-12-30
+**Stand:** 2026-12-29
 **Release:** `v1.0.2` (siehe [GitHub-Releases](https://github.com/TingelTangelBob/SoloOffice/releases))
 
 Maßgeblich für den aktuellen Funktionsumfang sind das [Changelog](../CHANGELOG.md)
