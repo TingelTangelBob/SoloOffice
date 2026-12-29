@@ -86,6 +86,8 @@ export function mapBillingProfile(raw) {
   };
 }
 
+const percent = value => (Number.isInteger(value) && value > 0 && value <= 100 ? value : 0);
+
 function mapSubscription(raw) {
   if (!raw || typeof raw !== 'object') return null;
   return {
@@ -97,7 +99,7 @@ function mapSubscription(raw) {
     cancelAtPeriodEnd: Boolean(raw.cancelAtPeriodEnd ?? raw.cancel_at_period_end),
     graceUntil: isoOrNull(firstDefined(raw.graceUntil, raw.grace_until, raw.graceEndsAt)),
     hasStripeCustomer: Boolean(firstDefined(raw.stripeCustomerConfigured, raw.hasStripeCustomer)),
-    ...(raw.free === true ? { free: true, freeUntil: isoOrNull(raw.freeUntil), freeKind: raw.freeKind === 'beta' ? 'beta' : 'trial' } : {}),
+    ...(raw.free === true ? { free: true, freeUntil: isoOrNull(raw.freeUntil), freeKind: ['beta', 'operator'].includes(raw.freeKind) ? raw.freeKind : 'trial' } : {}),
     ...(raw.scheduledPlanId ? {
       scheduledPlanId: textOrNull(raw.scheduledPlanId, 80), scheduledPlanName: textOrNull(raw.scheduledPlanName, 120), scheduledPlanAt: isoOrNull(raw.scheduledPlanAt),
     } : {}),
@@ -134,10 +136,12 @@ export function mapAccountResponse(raw) {
     // Abrechnung in der Fachapp (SO-92): Tarifwechsel möglich, Testbetrieb ohne echte Abbuchung.
     ...(typeof data.planChange === 'boolean' ? { planChange: data.planChange } : {}),
     ...(data.testMode ? { testMode: true } : {}),
+    // Vom Betreiber eingeräumter Rabatt (SO-123).
+    ownDiscountPercent: percent(data.ownDiscountPercent),
     // Dauerhafter Rabatt für Beta-Teilnehmer; den Satz nennt die Abrechnung (SO-92: 30 %).
     beta: {
       eligible: Boolean(data.beta?.eligible),
-      discountPercent: Number.isInteger(data.beta?.discountPercent) && data.beta.discountPercent > 0 && data.beta.discountPercent <= 100 ? data.beta.discountPercent : 0,
+      discountPercent: percent(data.beta?.discountPercent),
     },
     // SO-53: Empfehlungslinks nur, wenn das Control Plane Freimonate verbuchen kann.
     referrals: { available: Boolean(data.referrals?.available) },

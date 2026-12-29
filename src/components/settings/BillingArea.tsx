@@ -332,7 +332,7 @@ export function BillingArea() {
   const betaOnly = overview.beta?.eligible ? overview.beta.discountPercent : 0;
   const ownPercent = overview.ownDiscountPercent ?? 0;
   const betaPercent = Math.max(betaOnly, ownPercent);
-  const discountLabel = ownPercent > betaOnly ? 'Ihr Rabatt' : 'Beta-Rabatt';
+  const discountLabel = ownPercent > betaOnly ? 'für Sie' : 'Beta-Rabatt';
   // Auf Widerruf kostenlos: nichts zu buchen, also auch keine Hinweise auf Rabatt und Kundenportal.
   const freeForGood = freeOperator && !freeUntil;
   const canCheckout = stripeReady && !running && kind !== 'suspended' && !freeForGood;
@@ -448,7 +448,9 @@ export function BillingArea() {
         )}
         {kind === 'ended' && !free && <p className="mt-2 text-sm text-gray-600">Ihr Abo ist beendet. Wählen Sie unten einen Tarif, um es neu zu starten.</p>}
         {kind === 'none' && <p className="mt-2 text-sm text-gray-600">Es besteht noch kein Abo.</p>}
-        {!freeForGood && ownPercent > betaOnly && <p className="mt-2 text-sm text-gray-600">Für Sie ist ein Rabatt von {ownPercent} % auf Ihren Tarif hinterlegt.</p>}
+        {!freeForGood && ownPercent > betaOnly && <p className="mt-2 text-sm text-gray-600">{running && ownPercent === 100
+          ? 'Ihr Tarif ist für Sie kostenlos. Es wird nichts abgebucht.'
+          : `Für Sie ist ein dauerhafter Rabatt von ${ownPercent} % auf Ihren Tarif hinterlegt.`}</p>}
         {!freeForGood && betaOnly > 0 && betaOnly >= ownPercent && (
           <p className="mt-2 text-sm text-gray-600">
             Als Beta-Teilnehmer erhalten Sie dauerhaft {betaPercent} % Rabatt auf Ihren Tarif, solange Ihr Abo läuft.
